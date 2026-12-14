@@ -1,0 +1,207 @@
+/*
+ * « Ordre DG » — quand le DG / DGA engage un processus ou prend une décision, la direction concernée
+ * est prévenue (bannière + messagerie + alerte) et le dossier est signé « Ordre DG ».
+ * Ainsi, si le rôle concerné est très occupé, il voit que l'action vient de la Direction Générale.
+ *
+ * Capture automatique : tout enregistrement métier effectué par le DG / DGA passe par
+ * `setWriteObserver` (lib/db.ts) ; aucun écran n'a besoin d'être modifié.
+ */
+import { setWriteObserver, dbInsert, type WriteEvent } from "@/lib/db";
+import { FILIALE } from "@/lib/config";
+import { statutLabel } from "@/lib/statuts";
+import { DATA, commit, saveSetting } from "@/store/data";
+import { currentProfile, currentRole } from "@/store/session";
+import { envoyerAuxRoles } from "@/app/Messagerie";
+
+export type OrdreDG = {
+  id: string;
+  ts: string;            // ISO
+  par: string;           // nom de la personne
+  parRole: "DG" | "DGA";
+  table: string;
+  ref: string;
+  objet: string;         // « Demande d'achat », « Paiement »…
+  action: string;        // « a validé », « a créé »…
+  detail?: string;
+  dir: string;           // direction concernée (clé de rôle.direction)
+  vuPar: { id: string; nom: string; ts: string }[];
+};
+
+/** Table → direction concernée + libellé métier. */
+const TABLES: Record<string, { dir: string; objet: string }> = {
+  demandes_achat: { dir: "achats", objet: "Demande d'achat" },
+  fournisseurs_autres: { dir: "achats", objet: "Fournisseur" },
+  fournisseurs_transport: { dir: "achats", objet: "Fournisseur transport" },
+  fournisseurs: { dir: "achats", objet: "Fournisseur" },
+  autorisations_paiement: { dir: "comptable", objet: "Autorisation de paiement" },
+  decaissements: { dir: "comptable", objet: "Décaissement" },
+  creances: { dir: "comptable", objet: "Créance" },
+  factures_transport: { dir: "comptable", objet: "Facture transport" },
+  factures_sonap: { dir: "comptable", objet: "Facture SONAP" },
+  cheques_fournisseurs: { dir: "comptable", objet: "Chèque fournisseur" },
+  cheques_clients: { dir: "comptable", objet: "Chèque client" },
+  ordres_virement: { dir: "comptable", objet: "Ordre de virement" },
+  rapprochements_bancaires: { dir: "comptable", objet: "Rapprochement bancaire" },
+  anomalies: { dir: "controle", objet: "Anomalie" },
+  risques: { dir: "controle", objet: "Risque" },
+  commandes_clients: { dir: "commercial", objet: "Commande client" },
+  clients: { dir: "commercial", objet: "Compte client" },
+  opportunites: { dir: "commercial", objet: "Opportunité" },
+  contrats: { dir: "commercial", objet: "Contrat" },
+  intentions_commande: { dir: "operations", objet: "Intention de commande" },
+  gapd_dossiers: { dir: "operations", objet: "Dossier GAPD" },
+  stock_carburant: { dir: "operations", objet: "Stock carburant" },
+  mouvements_stock: { dir: "operations", objet: "Mouvement de stock" },
+  decades_douanes: { dir: "operations", objet: "Décade douane" },
+  marches: { dir: "projets_marches", objet: "Marché" },
+  procedures_ao: { dir: "projets_marches", objet: "Appel d'offre" },
+  dossiers_ao: { dir: "projets_marches", objet: "Dossier AO" },
+  projets_extension: { dir: "projets_marches", objet: "Projet" },
+  documents_administratifs: { dir: "projets_marches", objet: "Document administratif" },
+  employes: { dir: "rh", objet: "Dossier employé" },
+  conges: { dir: "rh", objet: "Congé" },
+  contrats_travail: { dir: "rh", objet: "Contrat de travail" },
+  candidats: { dir: "rh", objet: "Candidat" },
+  bulletins_paie: { dir: "rh", objet: "Bulletin de paie" },
+  demandes_impression: { dir: "secretariat_general", objet: "Demande d'impression" },
+  archives: { dir: "secretariat_general", objet: "Archive" },
+  courrier: { dir: "secretariat_general", objet: "Courrier" },
+  proces_verbaux: { dir: "secretariat_general", objet: "Procès-verbal" },
+  notes_service: { dir: "secretariat_general", objet: "Note de service" },
+};
+
+/** Direction → valeurs possibles de profiles.role pour les messages. */
+export const ROLES_BY_DIRECTION: Record<string, string[]> = {
+  achats: ["achats"],
+  comptable: ["comptable", "comptabilite", "daf"],
+  controle: ["controle"],
+  commercial: ["commercial"],
+  operations: ["operations", "directeur_operations", "transitaire"],
+  projets_marches: ["projets_marches"],
+  secretariat_general: ["secretariat_general"],
+  rh: ["rh"],
+};
+
+const DIR_LABEL: Record<string, string> = {
+  achats: "Achats", comptable: "Comptabilité", controle: "Contrôle interne", commercial: "Commercial",
+  operations: "Opérations", projets_marches: "Projets & Marchés", secretariat_general: "Secrétariat général", rh: "Ressources Humaines",
+};
+export function directionLabelOrdre(dir: string) { return DIR_LABEL[dir] || dir; }
+
+const MAX_ORDRES = 150;
+const recent = new Map<string, number>();
+
+export function listOrdresDG(): OrdreDG[] {
+  return ((DATA as any).ordresDG || []) as OrdreDG[];
+}
+
+function actorKind(): "DG" | "DGA" | null {
+  const role = currentRole();
+  if (role?.key === "dg") return "DG";
+  if (role?.key === "dga") return "DGA";
+  return null;
+}
+
+function describe(e: WriteEvent): { action: string; detail?: string } {
+  if (e.op === "insert") return { action: "a créé / lancé" };
+  if (e.op === "delete") return { action: "a supprimé" };
+  const statut = e.patch && (e.patch as any).statut;
+  if (statut) {
+    let label = String(statut);
+    try { label = statutLabel(String(statut)) || label; } catch { /* ignore */ }
+    return { action: "a pris une décision", detail: `Nouveau statut : ${label}` };
+  }
+  return { action: "a modifié" };
+}
+
+function onWrite(e: WriteEvent) {
+  const kind = actorKind();
+  if (!kind) return;
+  const info = TABLES[e.table];
+  if (!info) return;
+  const ref = e.ref != null ? String(e.ref) : "";
+  const key = `${e.table}|${ref}|${e.op}`;
+  const now = Date.now();
+  if ((recent.get(key) || 0) > now - 15_000) return;
+  recent.set(key, now);
+
+  const { action, detail } = describe(e);
+  const profile = currentProfile();
+  const par = currentRole().person;
+  const ordre: OrdreDG = {
+    id: `odg-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    ts: new Date().toISOString(),
+    par, parRole: kind, table: e.table, ref, objet: info.objet, action, detail, dir: info.dir, vuPar: [],
+  };
+  const d = DATA as any;
+  d.ordresDG = [ordre, ...(d.ordresDG || [])].slice(0, MAX_ORDRES);
+  commit();
+  void saveSetting("ordres_dg", d.ordresDG);
+  void dbInsert("journal_validations", {
+    dossier: ref || info.objet, action: `Ordre ${kind} — ${info.objet} ${action}`, motif: detail || null,
+    direction: "dg", filiale: FILIALE,
+  });
+  void prevenirDirection(ordre, profile?.id);
+}
+
+async function prevenirDirection(o: OrdreDG, selfId?: string) {
+  try {
+    const texte = `📌 ORDRE ${o.parRole} — ${o.par} ${o.action} : ${o.objet}${o.ref ? " " + o.ref : ""}${o.detail ? ` (${o.detail})` : ""}. `
+      + `Cette action émane de la Direction Générale — si vous êtes occupé, elle est déjà engagée.`;
+    void selfId;
+    await envoyerAuxRoles(ROLES_BY_DIRECTION[o.dir] || [], texte);
+  } catch (err) {
+    console.warn("[ordreDG] message", err);
+  }
+}
+
+/** Ordres visibles par le rôle courant (non-DG) et pas encore marqués « vu » par lui. */
+export function ordresPourMoi(direction: string, profileId?: string | null): OrdreDG[] {
+  return listOrdresDG().filter((o) => o.dir === direction && !(profileId && ordreVuPar(o, profileId)));
+}
+
+/** « Pris en compte » : mémorisé aussi localement pour rester fiable même si l'écriture partagée est refusée. */
+const VUS_KEY = (id: string) => `dce_ordres_vus_${id}`;
+function vusLocaux(profileId: string): string[] {
+  try { return JSON.parse(localStorage.getItem(VUS_KEY(profileId)) || "[]"); } catch { return []; }
+}
+export function ordreVuPar(o: OrdreDG, profileId: string): boolean {
+  return o.vuPar.some((v) => v.id === profileId) || vusLocaux(profileId).includes(o.id);
+}
+
+export function ordreDGPourRef(ref: string): OrdreDG | undefined {
+  return listOrdresDG().find((o) => o.ref === ref);
+}
+
+export function marquerOrdreVu(id: string) {
+  const profile = currentProfile();
+  if (!profile?.id) return;
+  const d = DATA as any;
+  const o = (d.ordresDG || []).find((x: OrdreDG) => x.id === id);
+  if (!o) return;
+  try {
+    const vus = vusLocaux(profile.id);
+    if (!vus.includes(id)) localStorage.setItem(VUS_KEY(profile.id), JSON.stringify([...vus, id].slice(-500)));
+  } catch { /* stockage indisponible */ }
+  if (o.vuPar.some((v: any) => v.id === profile.id)) { commit(); return; }
+  o.vuPar.push({ id: profile.id, nom: currentRole().person, ts: new Date().toISOString() });
+  commit();
+  void saveSetting("ordres_dg", d.ordresDG);
+}
+
+/** Écran vers lequel un ordre renvoie (selon la direction concernée). */
+export function vueDeOrdre(o: OrdreDG): string {
+  const map: Record<string, string> = {
+    demandes_achat: "attente", autorisations_paiement: "attente", decaissements: "attente",
+    commandes_clients: "commandes_clients", clients: "profils_clients", marches: "pm_marches", projets_extension: "pm_projets",
+    conges: "rh_conges", employes: "rh_dossiers", demandes_impression: "sg_impressions",
+  };
+  return map[o.table] || "attente";
+}
+
+let installed = false;
+export function installOrdresDG() {
+  if (installed) return;
+  installed = true;
+  setWriteObserver(onWrite);
+}
