@@ -28,8 +28,13 @@ export function ViewProjetsMarches_documentsAdmin() {
         Référentiel permanent des pièces administratives de l'entreprise (caution, attestations, bilans, catalogues, quitus...) — utilisé automatiquement dans la préparation des dossiers d'appel d'offre.
       </div>
       {n > 0 ? (
-        <div className="rowsub" style={{ color: "var(--red-dark)", marginBottom: 12 }}>
-          ⚠ {n} document{n > 1 ? "s" : ""} expiré{n > 1 ? "s" : ""} ou à renouveler bientôt : {expirantBientot.map((d: any) => d.nom).join(", ")}
+        <div className="row wrap" style={{ gap: 8, color: "var(--red-dark)", marginBottom: 12, alignItems: "center" }}>
+          <span className="rowsub" style={{ color: "var(--red-dark)" }}>
+            ⚠ {n} document{n > 1 ? "s" : ""} expiré{n > 1 ? "s" : ""} ou à renouveler bientôt : {expirantBientot.map((d: any) => d.nom).join(", ")}
+          </span>
+          <button type="button" className="btn gold sm" onClick={() => openDocAdminModal(expirantBientot[0].type)}>
+            Renouveler le 1er ({expirantBientot[0].type})
+          </button>
         </div>
       ) : null}
       <TableWrap>

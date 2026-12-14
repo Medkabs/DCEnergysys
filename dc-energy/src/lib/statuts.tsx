@@ -105,6 +105,7 @@ export function statutCommandeLabel(s: string): string {
     attente_controle_interne_vente: "En attente Contrôle Interne", attente_controle_bc: "En attente Contrôle Interne (visa bon de commande)",
     attente_dg_final: "En attente DG/DGA (validation finale)", en_cours: "En cours de traitement", livree: "Livrée / réalisée",
     rejetee_client: "Rejetée — retour client", refusee_seuil: "Refusée — seuil dépassé", refusee_bc: "Refusée — bon de commande non conforme",
+    refusee_dg: "Refusée — Direction Générale",
     rupture_stock: "Rupture de stock — action requise",
   };
   return m[s] || s;
@@ -134,31 +135,38 @@ export function calculerEcheance(delaiJours?: number, dateDepartISO?: string): s
 }
 
 /* ---------------------------------------------------------------------- */
-/* SONAP price structure — beneficiaries of each litre (GNF/L, per regime)  */
+/* SONAP price structure — beneficiaries loaded from the database          */
 /* ---------------------------------------------------------------------- */
-export const POSTES_AYANTS_DROIT = [
-  { id: "droits_douane", label: "Droits de porte (Taxe d'entreposage, Droit de Douane, RTL, RCE, Prélèvement communautaire, Centime additionnel)",
-    ayantDroit: "Direction Générale des Douanes",
-    parRegime: { ttc_reseau: 172.72, ttc_hors_reseau: 172.72, exonere_soutage_local: 2206.06, minier: 827.74, ambassades: 2177.77, soutage_intl: 96.68, edg: 100.30, seg: 288.05, produits_saisis: 2181.93 },
-    essence: { ttc_reseau: 1380.33, ambassades: 1797.98, produits_saisis: 1801.65 } as Record<string, number> },
-  { id: "rer", label: "Redevance d'Entretien Routier (RER)", ayantDroit: "Fonds d'Entretien Routier (FER)",
-    parRegime: { ttc_reseau: 500, ttc_hors_reseau: 500, exonere_soutage_local: 500, minier: 500, ambassades: 500, soutage_intl: 500, edg: 500, seg: 500, produits_saisis: 0 } },
-  { id: "perequation", label: "Péréquation transport", ayantDroit: "Fonds de péréquation transport",
-    parRegime: { ttc_reseau: 550, ttc_hors_reseau: 550, exonere_soutage_local: 450, minier: 1000, ambassades: 450, soutage_intl: 450, edg: 590, seg: 590, produits_saisis: 0 } },
-  { id: "fonds_reserve", label: "Fonds de réserve (Apurement)", ayantDroit: "Fonds de réserve national",
-    parRegime: { ttc_reseau: 19, ttc_hors_reseau: 177, exonere_soutage_local: 177, minier: 177, ambassades: 177, soutage_intl: 177, edg: 177, seg: 177, produits_saisis: 0 } },
-  { id: "gaz_butane", label: "Appui à la promotion du Gaz butane", ayantDroit: "Fonds Gaz Butane",
-    parRegime: { ttc_reseau: 5, ttc_hors_reseau: 147, exonere_soutage_local: 147, minier: 147, ambassades: 147, soutage_intl: 147, edg: 147, seg: 147, produits_saisis: 0 } },
-  { id: "marge_distributeur", label: "Marge distributeur", ayantDroit: "DC Energy (conservé — non reversé)",
-    parRegime: { ttc_reseau: 555, ttc_hors_reseau: 555, exonere_soutage_local: 555, minier: 555, ambassades: 555, soutage_intl: 555, edg: 555, seg: 555, produits_saisis: 0 } },
-  { id: "marge_detail", label: "Marge détail (réseau uniquement)", ayantDroit: "Détaillants stations-service",
-    parRegime: { ttc_reseau: 300, ttc_hors_reseau: 0, exonere_soutage_local: 0, minier: 0, ambassades: 0, soutage_intl: 0, edg: 0, seg: 0, produits_saisis: 0 } },
-] as { id: string; label: string; ayantDroit: string; parRegime: Record<string, number>; essence?: Record<string, number> }[];
-
-export function posteValeur(poste: any, regimeId: string, produit: string): number {
-  if (produit === "Essence" && poste.essence && poste.essence[regimeId] != null) return poste.essence[regimeId];
-  return poste.parRegime[regimeId] || 0;
+export interface PosteAyantDroit {
+  id: string;
+  label: string;
+  ayantDroit: string;
+  parRegime: Record<string, number>;
+  essence?: Record<string, number>;
 }
+
+export function postesAyantsDroit(): PosteAyantDroit[] {
+  const postes = DATA.structurePrixCarburant?.postesAyantsDroit;
+  return Array.isArray(postes) ? postes : [];
+}
+
+export function hasPosteValeur(poste: PosteAyantDroit | undefined, regimeId: string, produit: string): boolean {
+  if (!poste) return false;
+  const valeur = produit === "Essence" ? poste.essence?.[regimeId] ?? poste.parRegime?.[regimeId] : poste.parRegime?.[regimeId];
+  return typeof valeur === "number" && Number.isFinite(valeur);
+}
+
+export function referentielAyantsDroitComplet(regimeId: string, produit: string): boolean {
+  const postes = postesAyantsDroit();
+  return postes.length > 0 && postes.every((poste) => hasPosteValeur(poste, regimeId, produit));
+}
+
+export function posteValeur(poste: PosteAyantDroit | undefined, regimeId: string, produit: string): number {
+  if (!poste) return 0;
+  if (produit === "Essence" && poste.essence?.[regimeId] != null) return poste.essence[regimeId];
+  return poste.parRegime?.[regimeId] ?? 0;
+}
+
 export function regimeLabel(regimeId: string): string {
   const r = (DATA.structurePrixCarburant.regimes || []).find((x: any) => x.id === regimeId);
   return r ? r.nom : regimeId;

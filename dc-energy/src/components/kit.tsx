@@ -21,10 +21,10 @@ export function Panel(props: { title?: ReactNode; count?: ReactNode; actions?: R
   );
 }
 
-export function KpiGrid({ children, cols }: { children: ReactNode; cols?: number }) {
+export function KpiGrid({ children, cols, scroll }: { children: ReactNode; cols?: number; scroll?: boolean }) {
   return (
     <div
-      className={`kpi-grid${cols ? ` kpi-cols-${cols}` : ""}`}
+      className={`kpi-grid${cols ? ` kpi-cols-${cols}` : ""}${scroll ? " kpi-grid-scroll" : ""}`}
       style={cols ? ({ ["--kpi-cols" as string]: String(cols) } as CSSProperties) : undefined}
     >
       {children}

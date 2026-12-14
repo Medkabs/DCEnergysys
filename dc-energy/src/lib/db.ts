@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import { toast } from "./ui";
 import { parseFrenchDateSort } from "./format";
+import { formatVisaLockError } from "./visaErrors";
 
 export type Row = Record<string, any>;
 export interface DbResult<T = any> { data: T | null; error: { message: string; code?: string } | null }
@@ -38,6 +39,12 @@ function versBase(row: Row): Row {
   return out;
 }
 
+/** Observer notified after every successful business write (used for « Ordre DG » attribution). */
+export type WriteEvent = { table: string; op: "insert" | "update" | "delete"; ref: any; patch?: Row };
+let writeObserver: ((e: WriteEvent) => void) | null = null;
+export function setWriteObserver(fn: ((e: WriteEvent) => void) | null) { writeObserver = fn; }
+export function notifyWrite(e: WriteEvent) { try { writeObserver?.(e); } catch (err) { console.warn("[writeObserver]", err); } }
+
 /** Kept so existing callers can record who is signed in. The audit rows themselves are written by the database. */
 export function setAuditActor(_name: string) {}
 
@@ -59,13 +66,14 @@ export async function dbUpdate(table: string, ref: any, patch: Row, refCol?: str
   const { data, error } = await sb.from(table).update(versBase(patch)).eq(col, ref).select();
   if (error) {
     console.error(error);
-    toast(`Sauvegarde impossible (${table}) — ${error.message || "vérifiez la connexion à la base"}.`);
+    toast(`Sauvegarde impossible (${table}) — ${formatVisaLockError(error)}.`);
     return false;
   }
   if (!data || data.length === 0) {
     toast(`Sauvegarde impossible (${table}) — dossier introuvable en base (${ref}). Il n'a probablement jamais été enregistré correctement.`);
     return false;
   }
+  notifyWrite({ table, op: "update", ref, patch });
   return true;
 }
 
@@ -76,24 +84,41 @@ export async function dbInsert(table: string, row: Row): Promise<Row | null> {
     toast(`Enregistrement impossible (${table}) — ${error.message || "vérifiez la connexion à la base"}.`);
     return null;
   }
+  notifyWrite({ table, op: "insert", ref: (data as any)?.ref ?? (row as any)?.ref, patch: row });
   return data;
 }
 
 export async function dbDelete(table: string, ref: any, refCol?: string): Promise<boolean> {
   const col = refCol || "ref";
-  const { error } = await sb.from(table).delete().eq(col, ref);
+  const { count, error } = await sb.from(table).delete({ count: "exact" }).eq(col, ref);
   if (error) {
     console.error(error);
     toast(`Suppression impossible (${table}) — ${error.message || "vérifiez la connexion à la base"}.`);
     return false;
   }
+  if (count === 0) {
+    toast(`Suppression impossible (${table}) — aucun dossier trouvé pour ${ref}.`);
+    return false;
+  }
+  notifyWrite({ table, op: "delete", ref });
   return true;
 }
 
 export async function dbUpsert(table: string, rows: Row[], onConflict: string): Promise<boolean> {
-  const { error } = await sb.from(table).upsert(rows.map(versBase), { onConflict });
-  if (error) { console.error(error); return false; }
-  return true;
+  try {
+    const { error } = await sb.from(table).upsert(rows.map(versBase), { onConflict });
+    if (error) {
+      console.error(error);
+      toast(`Sauvegarde impossible (${table}) — ${error.message || "vérifiez la connexion à la base"}.`);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error(error);
+    const message = error instanceof Error ? error.message : "vérifiez la connexion à la base";
+    toast(`Sauvegarde impossible (${table}) — ${message}.`);
+    return false;
+  }
 }
 
 /**
@@ -125,7 +150,7 @@ export async function insertAvecRefUnique(
   for (let i = 0; i < maxAttempts; i++) {
     const ref = await nextRefFrais(table, prefix, localArr);
     const { data, error } = await sb.from(table).insert(versBase(buildDbRow(ref))).select().single();
-    if (!error) return { ref, data, error: null };
+    if (!error) { notifyWrite({ table, op: "insert", ref, patch: data || undefined }); return { ref, data, error: null }; }
     lastError = error;
     if (error.code !== "23505") break;
   }
@@ -134,21 +159,33 @@ export async function insertAvecRefUnique(
   return { ref: null, data: null, error: lastError };
 }
 
-/** Uploads a file to the documents bucket and returns its public URL. */
-export async function uploadFile(file: File, folder: string): Promise<string | null> {
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const path = `${folder}/${Date.now()}_${safeName}`;
-  const { error } = await sb.storage.from("documents").upload(path, file, { upsert: false });
-  if (error) {
-    console.error("Upload storage error:", error);
-    toast('⚠ Échec de l\'envoi du fichier — vérifiez que le bucket "documents" existe dans Supabase Storage.');
-    return null;
-  }
-  const { data } = sb.storage.from("documents").getPublicUrl(path);
-  return data ? data.publicUrl : null;
-}
-
 /** Calls a Supabase Edge Function (e.g. admin-manage-user, send-email). */
 export async function invokeFunction(name: string, body: any): Promise<{ data: any; error: any }> {
   return sb.functions.invoke(name, { body });
+}
+
+/** Uploads a file to the private documents bucket and returns its storage URL. */
+export async function uploadFile(file: File, folder: string): Promise<string | null> {
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const path = `${folder}/${Date.now()}_${safeName}`;
+
+  const { data, error } = await sb.storage
+    .from("documents")
+    .upload(path, file, { upsert: false });
+
+  if (error) {
+    console.error("Upload storage error:", {
+      message: error.message,
+      name: error.name,
+      statusCode: error.statusCode,
+      error,
+      path,
+    });
+
+    toast(`Échec de l'envoi — ${error.message}`);
+    return null;
+  }
+
+  // Keep the private storage path; signed URLs are generated when opening the file.
+  return data.path;
 }

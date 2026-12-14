@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit, persistRestes, useData } from "@/store/data";
+import { currentIsDirector, requireDirector } from "@/store/positionAccess";
 import { currentPerson, currentProfile, currentRole } from "@/store/session";
 import { recordWorkflowApproval, workflowServerActive } from "@/lib/workflowApproval";
 import { dbUpdate, sb } from "@/lib/db";
@@ -8,9 +10,14 @@ import { uploadAttachment, PJ } from "@/lib/documents";
 import { fmtGNF } from "@/lib/format";
 import { CatTag, statutLabel } from "@/lib/statuts";
 import { findLiasseForPaiement, openDemanderJustificatifAchatsModal } from "@/modules/achats";
-import { enregistrerConfirmation } from "@/modules/dg/decision";
+import { estDecisionAutorisee, enregistrerConfirmation, marquerDecisionAutorisee } from "@/modules/dg/decision";
 import { AckChecks, VisaLigne } from "@/modules/dg/decisionAck";
 import { logValidation, controleNePeutPasDecider } from "@/modules/manuel/manuelViews";
+import { prevenirDG } from "@/lib/notifierDG";
+
+function apJustificationMin(): number {
+  return Math.max(1, Number(getAppConfig().apJustificationEcartMin) || 12);
+}
 
 function poserVisaPaiement(p: any) {
   p.decisionConfirmeePar = currentPerson();
@@ -49,6 +56,7 @@ function deposerReste(p: any) {
 export async function dgAutoriserPartiel(paiementId: string, pct: number, directive: string) {
   const p = DATA.paiements.find((x: any) => x.id === paiementId);
   if (!p) return;
+  if (p.statut !== "attente_dg") { toast(`${p.ref} : l'autorisation n'a pas été vérifiée par le Contrôle interne — circuit Comptable → Contrôle → DG.`); return; }
   if (!(pct > 0 && pct < 100)) { toast("Le paiement partiel est un pourcentage entre 1 et 99."); return; }
   if (!directive.includes(String(pct))) { toast("La directive doit reprendre le même pourcentage que celui saisi."); return; }
   const part = Math.round(p.montant * pct / 100);
@@ -67,6 +75,11 @@ export async function dgAutoriserPartiel(paiementId: string, pct: number, direct
     commit();
     return;
   }
+  const prev = {
+    statut: p.statut, jours: p.jours, montantAutorise: p.montantAutorise, directive: p.directive,
+    autorisePar: p.autorisePar, autoriseLe: p.autoriseLe, decisionAutorisee: p.decisionAutorisee,
+  };
+  marquerDecisionAutorisee(p, "autorisations_paiement", { decisionPartiel: true, decisionPct: pct, decisionDirective: directive });
   enregistrerConfirmation(p, "autorisations_paiement");
   DATA.restesAPayer = DATA.restesAPayer || [];
   p.montantAutorise = part;
@@ -77,10 +90,17 @@ export async function dgAutoriserPartiel(paiementId: string, pct: number, direct
   p.autoriseLe = DATA.today;
   const reste = p.montant - part;
   DATA.restesAPayer.push({ ref: `${p.ref}-R1`, origine: p.ref, montant: reste, directive, statut: "reste_a_payer", fournisseur: p.fournisseur });
-  persistRestes();
+  void persistRestes();
   logValidation({ dossier: p.ref, action: `Autorisation ${pct} %`, montant: part, motif: directive });
   commit();
-  dbUpdate("autorisations_paiement", p.ref, { statut: p.statut, jours: 0, montant_autorise: part, directive });
+  dbUpdate("autorisations_paiement", p.ref, { statut: p.statut, jours: 0, montant_autorise: part, directive }).then((ok) => {
+    if (!ok) {
+      Object.assign(p, prev);
+      DATA.restesAPayer = (DATA.restesAPayer || []).filter((r: any) => r.ref !== `${p.ref}-R1`);
+      toast(`Échec — l'autorisation partielle de ${p.ref} n'a pas été enregistrée, réessaie.`);
+      commit();
+    }
+  });
   toast(`${p.ref} autorisée à ${pct} %. Reste en ${p.ref}-R1.`);
 }
 import { supprimerDeCollection, PickFile, PiecesList } from "./helpers";
@@ -143,6 +163,12 @@ export function comptableRenvoyerControle(id: any, nouvellesPieces: any[], comme
 export function comptablePayer(id: any, preuvePaiement: string) {
   const p = DATA.paiements.find((x: any) => x.id === id);
   if (!preuvePaiement) { toast("Merci de joindre la preuve de paiement avant de confirmer."); return; }
+  if (p.statut !== "autorisee") { toast(`${p.ref} : paiement impossible — il doit être autorisé par le DG / DGA après vérification du Contrôle interne.`); return; }
+  const plafond = Number(getAppConfig().comptaPlafondPaiementEmploye) || 0;
+  const montant = Number(p.montantAutorise || p.montant) || 0;
+  if (plafond > 0 && montant > plafond && !currentIsDirector()) {
+    if (!requireDirector(`confirmer un paiement au-dessus de ${fmtGNF(plafond)}`)) return;
+  }
   const prev = { statut: p.statut, datePaiement: p.datePaiement, preuvePaiement: p.preuvePaiement };
   p.statut = "payee";
   p.datePaiement = DATA.today;
@@ -170,10 +196,14 @@ export function controleVerifier(id: any, conforme: boolean, commentaire: string
     if (Number(bulletin.salaireNet) !== Number(p.montant)) { toast(`${p.ref} : le montant ne correspond pas au salaire net du bulletin. Refusez le dossier.`); return; }
   }
   if (conforme && !hasPieces) { toast("Aucune pièce jointe. Refusez le dossier : pièce justificative manquante."); return; }
-  if (conforme && p.ecart && motif.length < 12) { toast("Un écart facture / bon de commande ne peut être jugé conforme sans une justification écrite."); return; }
+  if (conforme && p.ecart && motif.length < apJustificationMin()) { toast("Un écart facture / bon de commande ne peut être jugé conforme sans une justification écrite."); return; }
   const prev = { motif: p.motif, statut: p.statut, jours: p.jours };
   p.motif = motif || null;
-  if (conforme) { p.statut = "attente_dg"; toast(`${p.ref} jugée conforme — transmise au Directeur Général.`); }
+  if (conforme) {
+    p.statut = "attente_dg";
+    toast(`${p.ref} jugée conforme — transmise au Directeur Général.`);
+    prevenirDG(`Autorisation de paiement ${p.ref} — ${p.fournisseur || ""} (${p.montant || 0} GNF) attend votre autorisation.`);
+  }
   else { p.statut = "attente_comptable"; toast(`${p.ref} retournée au Comptable — motif de non-conformité enregistré.`); }
   p.jours = 0;
   logValidation({ dossier: p.ref, action: conforme ? "Conforme — transmis au DG" : "Non conforme", montant: p.montant, motif: motif || undefined });
@@ -187,6 +217,7 @@ export function controleVerifier(id: any, conforme: boolean, commentaire: string
 export async function dgAutoriserPaiement(id: any) {
   const p = DATA.paiements.find((x: any) => x.id === id);
   if (!p) return;
+  if (p.statut !== "attente_dg") { toast(`${p.ref} : l'autorisation n'a pas été vérifiée par le Contrôle interne — circuit Comptable → Contrôle → DG.`); return; }
   if (workflowServerActive()) {
     const res = await recordWorkflowApproval({
       table: "autorisations_paiement", recordId: p.id, recordRef: p.ref,
@@ -201,7 +232,8 @@ export async function dgAutoriserPaiement(id: any) {
     commit();
     return;
   }
-  const prev = { statut: p.statut, jours: p.jours };
+  const prev = { statut: p.statut, jours: p.jours, decisionAutorisee: p.decisionAutorisee };
+  if (!estDecisionAutorisee(p)) marquerDecisionAutorisee(p, "autorisations_paiement");
   enregistrerConfirmation(p, "autorisations_paiement");
   p.statut = "autorisee"; p.jours = 0;
   p.autorisePar = currentPerson(); p.autoriseLe = DATA.today;
@@ -217,6 +249,7 @@ export async function dgAutoriserPaiement(id: any) {
 export async function dgConfirmerPaiement(id: any) {
   const p = DATA.paiements.find((x: any) => x.id === id);
   if (!p) return;
+  if (p.statut !== "attente_dg" || !p.decisionAutorisee) { toast(`${p.ref} : confirmation impossible — le Contrôle interne puis une première autorisation DG/DGA sont requis.`); return; }
   const res = await recordWorkflowApproval({
     table: "autorisations_paiement", recordId: p.id, recordRef: p.ref,
     stage: "payment_confirmation", decision: "approved",
@@ -410,7 +443,7 @@ function ControleModal({ paiementId }: { paiementId: any }) {
       sub={`${p.fournisseur} · ${fmtGNF(p.montant)}${p.ecart ? ` · Bon de commande : ${fmtGNF(p.montantBC)}` : ""}`}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <button className="btn gold" disabled={(decision === "oui" && hasPJ && !pjVerifiee) || (decision === "oui" && !hasPJ) || (decision === "non" && !comment.trim()) || (decision === "oui" && p.ecart && comment.trim().length < 12)} onClick={() => controleVerifier(paiementId, decision === "oui", comment)}>Enregistrer la décision</button>
+        <button className="btn gold" disabled={(decision === "oui" && hasPJ && !pjVerifiee) || (decision === "oui" && !hasPJ) || (decision === "non" && !comment.trim()) || (decision === "oui" && p.ecart && comment.trim().length < apJustificationMin())} onClick={() => controleVerifier(paiementId, decision === "oui", comment)}>Enregistrer la décision</button>
       </>}
     >
       {apFormBlock(p)}
@@ -523,7 +556,17 @@ function DGPaiementModal({ paiementId }: { paiementId: any }) {
         J'ai ouvert et vérifié les pièces jointes du dossier
       </label>
       <VisaLigne row={p} />
-      <AckChecks lu={lu} autorise={autorise} onLu={setLu} onAutorise={setAutorise} />
+      <AckChecks
+        lu={lu}
+        autorise={autorise}
+        onLu={setLu}
+        onAutorise={(v) => {
+          setAutorise(v);
+          if (v && !estDecisionAutorisee(p) && !(workflowServerActive() && p.decisionAutorisee)) {
+            marquerDecisionAutorisee(p, "autorisations_paiement");
+          }
+        }}
+      />
     </Modal>
   );
 }

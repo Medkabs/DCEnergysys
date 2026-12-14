@@ -1,3 +1,4 @@
+import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit } from "@/store/data";
 import { currentPerson } from "@/store/session";
 import { dbInsert, dbUpdate, nextRefFrais, invokeFunction } from "@/lib/db";
@@ -5,7 +6,9 @@ import { toast, closeModal } from "@/lib/ui";
 import { uploadAttachment } from "@/lib/documents";
 import { fmtLitres, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
+import { valoriserCommande } from "@/lib/carburant";
 import { findGapdById, findIntention } from "./helpers";
+import { prevenirDG } from "@/lib/notifierDG";
 
 const digits = (v: any) => parseInt(String(v || "").replace(/\D/g, ""), 10);
 
@@ -18,10 +21,17 @@ export function saveRapprochementPhysique(input: { produit: string; quantite: st
   const commentaire = (input.commentaire || "").trim();
   if (isNaN(stockPhysique)) { toast("Indique la quantité constatée."); return; }
   const stockSysteme = DATA.stockCarburant[produit] || 0;
-  const rec: any = { id: uid("rpp"), date: DATA.today, produit, stockSysteme, stockPhysique, ecart: stockPhysique - stockSysteme, constatePar: currentPerson(), commentaire };
+  const ecart = stockPhysique - stockSysteme;
+  const rec: any = { id: uid("rpp"), date: DATA.today, produit, stockSysteme, stockPhysique, ecart, constatePar: currentPerson(), commentaire };
   DATA.rapprochementsStock = DATA.rapprochementsStock || [];
   DATA.rapprochementsStock.push(rec);
-  toast(rec.ecart !== 0 ? `Rapprochement enregistré — écart de ${fmtLitres(Math.abs(rec.ecart))} à investiguer.` : "Rapprochement enregistré — aucun écart constaté.");
+  const seuilInv = Math.max(0, Number(getAppConfig().opsEcartStockInvestigationLitres) || 500);
+  const absEcart = Math.abs(ecart);
+  if (absEcart > 0) {
+    toast(`Rapprochement enregistré — écart de ${fmtLitres(absEcart)} à investiguer.`);
+  } else {
+    toast("Rapprochement enregistré — aucun écart constaté.");
+  }
   closeModal(); commit();
   dbInsert("rapprochements_stock_physique", { date: rec.date, produit: rec.produit, stock_systeme: rec.stockSysteme, stock_physique: rec.stockPhysique, constate_par: rec.constatePar, commentaire: rec.commentaire }).then((ins) => {
     if (ins) rec.id = ins.id;
@@ -29,6 +39,15 @@ export function saveRapprochementPhysique(input: { produit: string; quantite: st
       DATA.rapprochementsStock = (DATA.rapprochementsStock || []).filter((x: any) => x !== rec);
       toast("Échec — le rapprochement n'a pas été enregistré, réessaie.");
       commit();
+      return;
+    }
+    if (absEcart >= seuilInv) {
+      void import("@/modules/controle/ciControl").then((m) => m.ouvrirInvestigation({
+        type: "fraude_carburant",
+        sourceRef: `STOCK-${produit}-${rec.date}`,
+        titre: `Écart stock ${produit} — ${fmtLitres(absEcart)}`,
+        description: `Rapprochement physique : système ${fmtLitres(stockSysteme)}, constaté ${fmtLitres(stockPhysique)}. ${commentaire || ""}`.trim(),
+      }));
     }
   });
 }
@@ -56,12 +75,21 @@ export function miseADispositionSubmit(idOrRef: any, input: { quantite: string; 
   const restantApres = (g.quantiteLitres || 0) - g.quantiteMiseADispositionCumulee;
   toast(`${fmtLitres(quantite)} de ${g.typeProduit} mis à disposition — stock crédité. Restant garanti sur ${g.ref} : ${fmtLitres(Math.max(0, restantApres))}.`);
   commit();
-  dbInsert("mouvements_stock", { type: "entree", produit: g.typeProduit, quantite, date: DATA.today, reference, filiale: FILIALE });
-  dbUpdate("stock_carburant", FILIALE, { gasoil: DATA.stockCarburant.Gasoil, essence: DATA.stockCarburant.Essence }).then((ok) => {
-    if (!ok) { DATA.stockCarburant[g.typeProduit] = prevStock; toast(`Échec — le stock ${g.typeProduit} n'a pas pu être mis à jour, réessaie.`); commit(); }
+  const mv = DATA.mouvementsStock[DATA.mouvementsStock.length - 1];
+  const mvInserted = dbInsert("mouvements_stock", { type: "entree", produit: g.typeProduit, quantite, date: DATA.today, reference, filiale: FILIALE }).then((ins) => {
+    if (ins && mv) mv.id = ins.id;
+    return !!ins;
   });
-  dbUpdate("gapd_dossiers", g.ref, { quantite_mise_a_disposition_cumulee: g.quantiteMiseADispositionCumulee }).then((ok) => {
-    if (!ok) { g.quantiteMiseADispositionCumulee = prevCumule; toast(`Échec — la quantité mise à disposition sur ${g.ref} n'a pas été enregistrée, réessaie.`); commit(); }
+  const stockUpdated = dbUpdate("stock_carburant", FILIALE, { gasoil: DATA.stockCarburant.Gasoil, essence: DATA.stockCarburant.Essence });
+  const gapdUpdated = dbUpdate("gapd_dossiers", g.ref, { quantite_mise_a_disposition_cumulee: g.quantiteMiseADispositionCumulee });
+  Promise.all([mvInserted, stockUpdated, gapdUpdated]).then((results) => {
+    if (results.some((ok) => !ok)) {
+      DATA.stockCarburant[g.typeProduit] = prevStock;
+      g.quantiteMiseADispositionCumulee = prevCumule;
+      DATA.mouvementsStock = (DATA.mouvementsStock || []).filter((x: any) => x !== mv);
+      toast(`Échec — la mise à disposition ${g.ref} n'a pas été entièrement enregistrée, réessaie.`);
+      commit();
+    }
   });
 }
 
@@ -118,6 +146,7 @@ export async function intentionCommandeSubmit(input: { produit: string; quantite
   DATA.intentionsCommande.push(newIC);
   closeModal();
   toast(`${ref} soumise au DG/DGA pour validation.`);
+  prevenirDG(`Intention de commande ${ref} — ${produit} (${quantite}) attend votre validation.`);
   commit();
   dbInsert("intentions_commande", { ref, produit, quantite, justification, statut: "attente_dg", cree_par: newIC.creePar, date_creation: newIC.dateCreation, filiale: FILIALE })
     .then((inserted) => {
@@ -203,11 +232,14 @@ export function reponseSonapSubmit(id: any, input: { quantite: string; date: str
 export function intentionValiderDG(id: any) {
   const it = findIntention(id);
   if (!it) return;
-  const prev = { statut: it.statut, dgValidePar: it.dgValidePar, dgValideLe: it.dgValideLe };
+  const prev = { statut: it.statut, dgValidePar: it.dgValidePar, dgValideLe: it.dgValideLe, montantEstime: it.montantEstime, regimeId: it.regimeId };
   it.statut = "validee";
   it.dgValidePar = currentPerson();
   it.dgValideLe = DATA.today;
-  toast(`${it.ref} validée — prête à être envoyée à SONAP.`);
+  const v = valoriserCommande({ quantite: it.quantite, produit: it.produit || "Gasoil", regime: it.regimeId || "ttc_reseau" });
+  it.regimeId = v.regimeId;
+  it.montantEstime = v.montant;
+  toast(`${it.ref} validée — prête à être envoyée à SONAP${it.montantEstime ? ` · valorisation ${Number(it.montantEstime).toLocaleString("fr-FR")} GNF` : ""}.`);
   commit();
   dbUpdate("intentions_commande", it.ref, { statut: "validee", dg_valide_par: it.dgValidePar, dg_valide_le: it.dgValideLe }).then((ok) => {
     if (!ok) { Object.assign(it, prev); toast(`Échec — la validation de ${it.ref} n'a pas été enregistrée, réessaie.`); commit(); }

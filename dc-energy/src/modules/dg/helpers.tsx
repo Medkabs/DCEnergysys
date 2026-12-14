@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CATEGORIES, CAT_COLOR } from "@/lib/statuts";
+import { getAppConfig } from "@/store/appConfig";
 
 export { fromDbAnomalie, fromDbRisque } from "@/store/mappers";
 
@@ -59,14 +60,22 @@ export const RISQUE_TYPES = ["Financier", "Opérationnel", "Fournisseur", "Régl
 export function risqueCriticite(r: any): number { return (r.probabilite || 1) * (r.impact || 1); }
 export function risqueNiveauBadge(r: any) {
   const c = risqueCriticite(r);
-  if (c >= 15) return <span className="tag" style={{ color: "#fff", background: "var(--red-dark)" }}>Critique ({c})</span>;
-  if (c >= 8) return <span className="tag" style={{ color: "var(--red-dark)", background: "var(--red-bg)" }}>Élevé ({c})</span>;
-  if (c >= 4) return <span className="tag" style={{ color: "var(--gold-dark)", background: "var(--gold-light)" }}>Moyen ({c})</span>;
+  const cfg = getAppConfig();
+  const critique = Math.max(1, Number(cfg.risqueCritiqueMin) || 15);
+  const eleve = Math.max(1, Number(cfg.risqueEleveMin) || 8);
+  const moyen = Math.max(1, Number(cfg.risqueMoyenMin) || 4);
+  if (c >= critique) return <span className="tag" style={{ color: "#fff", background: "var(--red-dark)" }}>Critique ({c})</span>;
+  if (c >= eleve) return <span className="tag" style={{ color: "var(--red-dark)", background: "var(--red-bg)" }}>Élevé ({c})</span>;
+  if (c >= moyen) return <span className="tag" style={{ color: "var(--gold-dark)", background: "var(--gold-light)" }}>Moyen ({c})</span>;
   return <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Faible ({c})</span>;
 }
 
 /* Évaluation fournisseurs / transporteurs */
+/** @deprecated Prefer getSeuilIncidentsAlerte() — kept for call sites that display a static default. */
 export const SEUIL_INCIDENTS_ALERTE = 3;
+export function getSeuilIncidentsAlerte(): number {
+  return Math.max(1, Number(getAppConfig().seuilIncidentsTransporteur) || SEUIL_INCIDENTS_ALERTE);
+}
 export function transporteurIncidents(t: any): any[] { return t.incidents || []; }
 export function transporteurNbIncidents(t: any): number { return transporteurIncidents(t).length; }
-export function transporteurDepasseSeuil(t: any): boolean { return transporteurNbIncidents(t) >= SEUIL_INCIDENTS_ALERTE; }
+export function transporteurDepasseSeuil(t: any): boolean { return transporteurNbIncidents(t) >= getSeuilIncidentsAlerte(); }

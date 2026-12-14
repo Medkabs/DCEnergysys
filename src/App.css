@@ -1,0 +1,70 @@
+#root {
+  min-height: 100vh;
+}
+
+#center,
+#next-steps {
+  width: min(100% - 2rem, 960px);
+  margin: 0 auto;
+}
+
+#center {
+  display: grid;
+  min-height: 55vh;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+}
+
+.hero {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 1rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.framework {
+  color: #149eca;
+}
+
+.vite {
+  color: #646cff;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+.counter {
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.7rem 1rem;
+  color: white;
+  background: #646cff;
+  cursor: pointer;
+}
+
+.ticks {
+  width: min(100% - 2rem, 960px);
+  height: 1px;
+  margin: 2rem auto;
+  background: #dfe2e8;
+}
+
+#next-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 2rem;
+  padding-bottom: 3rem;
+}
+
+#next-steps ul {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}

@@ -1,5 +1,15 @@
 begin;
 
+create or replace function public.normalize_app_scope(p_scope text)
+returns text
+language sql
+immutable
+strict
+set search_path = public, pg_temp
+as $$
+  select regexp_replace(lower(trim(p_scope)), '[^a-z0-9]+', '', 'g');
+$$;
+
 alter table public.employes
   add column if not exists department text,
   add column if not exists position_level text,

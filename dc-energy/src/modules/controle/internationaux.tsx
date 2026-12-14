@@ -1,7 +1,7 @@
 /* Achats internationaux, DC Energy: Achats saisit, le Contrôle Interne vise, Projets & Marchés valide les recherches de prix. */
 import { useState } from "react";
 import { DATA, commit, persistAchatsIntl, useData } from "@/store/data";
-import { currentPerson, currentRole } from "@/store/session";
+import { canPerformAs, currentPerson, currentRole } from "@/store/session";
 import { dbInsert, nextRefFrais } from "@/lib/db";
 import { closeModal, Modal, openModal, promptDialog, toast } from "@/lib/ui";
 import { ACCEPT_DOCUMENTS, PJ, uploadAttachment } from "@/lib/documents";
@@ -33,16 +33,17 @@ function intl(): Intl {
   return d.achatsIntl;
 }
 
-function save() {
-  persistAchatsIntl();
+async function save(): Promise<boolean> {
   commit();
+  const ok = await persistAchatsIntl();
+  if (!ok) toast("⚠ Échec d'enregistrement — réessaie.");
+  return ok;
 }
 
 const isAdmin = () => currentRole()?.key === "administrateur";
-const dir = () => currentRole()?.direction || "";
-const isControle = () => dir() === "controle" || isAdmin();
-const isAchats = () => dir() === "achats" || isAdmin();
-const isPM = () => dir() === "projets_marches" || isAdmin();
+const isControle = () => canPerformAs("controle") || isAdmin();
+const isAchats = () => canPerformAs("achats") || isAdmin();
+const isPM = () => canPerformAs("projets_marches") || isAdmin();
 
 function num(v: string) {
   return parseFloat(String(v).replace(/\s/g, "").replace(",", ".")) || 0;
@@ -119,20 +120,31 @@ function FournisseurModal({ id }: { id?: string }) {
 export function ViewIntlFournisseurs() {
   useData();
   const list = intl().fournisseurs;
-  const viser = (f: any) => {
+  const viser = async (f: any) => {
     if (controleNePeutPasDecider(f.nom, f.creePar)) return;
+    const prev = { statut: f.statut, visePar: f.visePar, viseLe: f.viseLe, changementBancaire: f.changementBancaire ? { ...f.changementBancaire } : null };
     f.statut = "valide"; f.visePar = currentPerson(); f.viseLe = todayISOGuinee();
     if (f.changementBancaire) f.changementBancaire.confirmePar = currentPerson();
+    if (!(await save())) {
+      Object.assign(f, prev);
+      commit();
+      return;
+    }
     logValidation({ dossier: f.nom, action: f.changementBancaire ? "Changement bancaire confirmé" : "Fournisseur international visé" });
     toast(`${f.nom} visé.`);
-    save();
   };
   const refuser = async (f: any) => {
     const motif = await motifRefus(f.nom);
     if (!motif) return;
+    const prev = { statut: f.statut, motif: f.motif };
     f.statut = "refuse"; f.motif = motif;
+    if (!(await save())) {
+      Object.assign(f, prev);
+      commit();
+      return;
+    }
     logValidation({ dossier: f.nom, action: "Fournisseur international refusé", motif });
-    save();
+    toast(`${f.nom} refusé.`);
   };
   return (
     <Panel title="Fournisseurs internationaux" count={`${list.length}`}
@@ -158,7 +170,7 @@ export function ViewIntlFournisseurs() {
                 <td><Statut s={f.statut} /></td>
                 <td>
                   {isControle() && f.statut === "attente_controle" ? (
-                    <><button className="btn gold sm" onClick={() => viser(f)}>Viser</button>{" "}<button className="btn danger sm" onClick={() => void refuser(f)}>Refuser</button></>
+                    <><button className="btn gold sm" onClick={() => void viser(f)}>Viser</button>{" "}<button className="btn danger sm" onClick={() => void refuser(f)}>Refuser</button></>
                   ) : null}
                   {isAchats() ? <button className="btn ghost sm" onClick={() => openModal(<FournisseurModal id={f.id} />)}>Modifier</button> : null}
                 </td>
@@ -233,27 +245,39 @@ function comparable(r: any) {
 export function ViewIntlPrix() {
   useData();
   const list = intl().recherches;
-  const viser = (r: any) => {
+  const viser = async (r: any) => {
     if (controleNePeutPasDecider(r.ref, r.creePar)) return;
     if (r.offres.length < 2) { toast("Une seule offre : mise en concurrence insuffisante. Refusez ou demandez d'autres offres."); return; }
     if (!comparable(r)) { toast("Les offres ne sont pas comparables (devise ou incoterm différents). Refusez avec ce motif."); return; }
+    const prev = { statut: r.statut, visePar: r.visePar, viseLe: r.viseLe };
     r.statut = "attente_dpm"; r.visePar = currentPerson(); r.viseLe = todayISOGuinee();
+    if (!(await save())) { Object.assign(r, prev); commit(); return; }
     logValidation({ dossier: r.ref, action: "Recherche de prix visée — transmise à Projets & Marchés", montant: enGNF(r.offres[r.offreRetenue]?.montant, r.tauxChange) });
-    save();
+    toast(`${r.ref} visée — transmise à Projets & Marchés.`);
   };
-  const valider = (r: any) => {
+  const valider = async (r: any) => {
     const o = r.offres[r.offreRetenue];
+    const prev = { statut: r.statut, validePar: r.validePar, valideLe: r.valideLe };
+    const bpLen = intl().basePrix.length;
     r.statut = "validee"; r.validePar = currentPerson(); r.valideLe = todayISOGuinee();
     intl().basePrix.unshift({ id: uid("bp"), article: r.article, fournisseur: o.fournisseur, prix: o.montant, devise: o.devise, incoterm: o.incoterm, source: r.ref, date: todayISOGuinee() });
+    if (!(await save())) {
+      Object.assign(r, prev);
+      intl().basePrix.splice(0, intl().basePrix.length - bpLen);
+      commit();
+      return;
+    }
     logValidation({ dossier: r.ref, action: "Recherche de prix validée", montant: enGNF(o.montant, r.tauxChange) });
-    save();
+    toast(`${r.ref} validée.`);
   };
   const refuser = async (r: any) => {
     const motif = await motifRefus(r.ref);
     if (!motif) return;
+    const prev = { statut: r.statut, motif: r.motif };
     r.statut = "refusee"; r.motif = motif;
+    if (!(await save())) { Object.assign(r, prev); commit(); return; }
     logValidation({ dossier: r.ref, action: "Recherche de prix refusée", motif });
-    save();
+    toast(`${r.ref} refusée.`);
   };
   return (
     <Panel title="Recherches de prix" count={`${list.length}`} sub="Acheteur → Contrôle Interne → Projets & Marchés. Le Contrôle Interne vérifie le nombre d'offres, leur comparabilité et le taux de change.">
@@ -278,8 +302,8 @@ export function ViewIntlPrix() {
                   <td>{r.tauxChange}</td>
                   <td><Statut s={r.statut} /></td>
                   <td>
-                    {isControle() && r.statut === "attente_controle" ? <><button className="btn gold sm" onClick={() => viser(r)}>Viser</button>{" "}<button className="btn danger sm" onClick={() => void refuser(r)}>Refuser</button></> : null}
-                    {isPM() && r.statut === "attente_dpm" ? <><button className="btn gold sm" onClick={() => valider(r)}>Valider</button>{" "}<button className="btn danger sm" onClick={() => void refuser(r)}>Refuser</button></> : null}
+                    {isControle() && r.statut === "attente_controle" ? <><button className="btn gold sm" onClick={() => void viser(r)}>Viser</button>{" "}<button className="btn danger sm" onClick={() => void refuser(r)}>Refuser</button></> : null}
+                    {isPM() && r.statut === "attente_dpm" ? <><button className="btn gold sm" onClick={() => void valider(r)}>Valider</button>{" "}<button className="btn danger sm" onClick={() => void refuser(r)}>Refuser</button></> : null}
                   </td>
                 </tr>
               );

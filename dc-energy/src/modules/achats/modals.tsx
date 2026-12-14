@@ -8,6 +8,7 @@ import { PJ, uploadAttachment, ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { fmtGNF } from "@/lib/format";
 import { CATEGORIES, paiementLiePourDemande } from "@/lib/statuts";
 import { getAppConfig } from "@/store/appConfig";
+import { currentIsDirector, requireDirector } from "@/store/positionAccess";
 import { achatsConfirmerReception, achatsEmettreBC, achatsTransmettreFournisseurAuControle, poolFournisseursConsultation } from "./actions";
 
 const findDemande = (id: any) => (DATA.demandes || []).find((x: any) => x.id === id);
@@ -35,6 +36,11 @@ function ConsultationModal({ demandeId }: { demandeId: any }) {
   const save = () => {
     const s = draft[0];
     if (!s.fournisseur || !s.factureFichier || !String(s.montant).trim()) { toast("Renseigne le fournisseur, sa facture et le montant."); return; }
+    const offresMin = Math.max(1, Number(getAppConfig().achatsOffresMin) || 2);
+    const nbOffres = Math.max(draft.filter((x) => x.fournisseur && String(x.montant).trim()).length, Array.isArray(d.offres) ? d.offres.length : 0, 1);
+    if (nbOffres < offresMin && !currentIsDirector()) {
+      if (!requireDirector(`retenir un fournisseur avec moins de ${offresMin} offres`)) return;
+    }
     d.offreRetenue = { fournisseur: s.fournisseur, montant: Number(s.montant) || 0, delai: s.delai || "—", modalites: s.modalites || "—", garantie: s.garantie || "—", infos: s.infos || "", factureFichier: s.factureFichier, factureNom: s.factureNom };
     const motif = "Fournisseur sélectionné directement par les Achats" + (s.infos ? ` — ${s.infos}` : "") + ".";
     if ((Number(s.montant) || 0) > getAppConfig().seuilValidationFournisseur) achatsTransmettreFournisseurAuControle(demandeId, motif);

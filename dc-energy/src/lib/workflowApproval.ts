@@ -1,6 +1,6 @@
 import { DATA } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
-import { sb } from "./db";
+import { notifyWrite, sb } from "./db";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -11,7 +11,9 @@ export type WorkflowStage =
   | "customer_order"
   | "employee"
   | "employment_contract"
-  | "leave";
+  | "leave"
+  | "employee_profile_control"
+  | "employee_profile_change";
 
 /** True when decisions must go through record_workflow_approval. */
 export function workflowServerActive() {
@@ -25,6 +27,8 @@ const STAGE_LABEL: Record<string, string> = {
   customer_order: "Validation de la commande client",
   employee: "Validation de la fiche employé",
   employment_contract: "Validation du contrat de travail",
+  employee_profile_control: "Vérification d'une modification du dossier employé",
+  employee_profile_change: "Validation d'une modification du dossier employé",
   leave: "Validation du congé",
 };
 
@@ -69,5 +73,7 @@ export async function recordWorkflowApproval(input: {
     role: role?.roleBase || "",
     quand: new Date().toISOString(),
   });
+  // Décision enregistrée côté serveur : l'« Ordre DG » est tracé comme pour les écritures directes.
+  notifyWrite({ table: input.table, op: "update", ref: input.recordRef, patch: { statut: input.decision === "approved" ? "Validé" : "Refusé" } });
   return { ok: true, message: "" };
 }

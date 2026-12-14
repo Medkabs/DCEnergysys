@@ -355,9 +355,9 @@ export function ViewControle_auditFraudeCarburant() {
       >
         <TableWrap>
           <table>
-            <thead><tr><th>Citerne</th><th>Commande</th><th>Client</th><th>Document</th><th>Date de l'opération</th><th>Document joint le</th><th>Joint par</th><th>Écart</th></tr></thead>
+            <thead><tr><th>Citerne</th><th>Commande</th><th>Client</th><th>Document</th><th>Date de l'opération</th><th>Document joint le</th><th>Joint par</th><th>Écart</th><th></th></tr></thead>
             <tbody>
-              {a.documentsJointsApresCoup.length === 0 ? <EmptyRow cols={8}>Aucun document détecté comme joint après l'opération qu'il couvre.</EmptyRow> : null}
+              {a.documentsJointsApresCoup.length === 0 ? <EmptyRow cols={9}>Aucun document détecté comme joint après l'opération qu'il couvre.</EmptyRow> : null}
               {a.documentsJointsApresCoup.map((x: any, i: number) => (
                 <tr key={i}>
                   <td className="ref">{x.ct.ref}</td>
@@ -368,6 +368,13 @@ export function ViewControle_auditFraudeCarburant() {
                   <td className="rowsub">{x.dateJoint}</td>
                   <td className="rowsub">{x.par || "—"}</td>
                   <td style={{ color: "var(--red-dark)", fontWeight: 700 }}>+{x.ecart} jour{plural(x.ecart)}</td>
+                  <td>
+                    <button type="button" className="btn ghost sm" onClick={() => void import("@/modules/controle/ciHub").then((m) => m.creerAnomalieDepuis({
+                      type: "Conformité documentaire",
+                      description: `${x.type} joint ${x.ecart} j après ${x.operationLabel} — commande ${x.c.ref}`,
+                      source: x.c.ref,
+                    }))}>Anomalie</button>
+                  </td>
                 </tr>
               ))}
             </tbody>

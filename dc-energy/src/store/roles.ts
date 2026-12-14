@@ -1,16 +1,26 @@
 import type { Department, PositionLevel } from "@/types/auth";
+import { getAppConfig } from "@/store/appConfig";
+import { filterMenuForPosition } from "@/store/positionAccess";
 
 /*
  * DC Energy roles & navigation — the DC Energy variant of every direction menu of the original tool.
  * Badge keys map to the counters in app/badges.ts.
  */
 export type BadgeKey = "badge" | "badge2" | "badge3" | "badge4" | "badge5" | "badge6" | "badge7" | "badge8" | "badge10";
-export interface MenuItem { id: string; label: string; badge?: BadgeKey }
-export interface MenuGroup { group: string; items: MenuItem[] }
+export interface MenuItem {
+  id: string; label: string; badge?: BadgeKey;
+  /** DG/DGA only — direction whose screen this item opens (id is then "<dir>:<view>"). */
+  dir?: string;
+}
+export interface MenuGroup {
+  group: string; items: MenuItem[];
+  /** DG/DGA only — direction this group belongs to (navbar dropdown per direction). */
+  dir?: string;
+}
 
 export type Direction =
   | "dg" | "achats" | "comptable" | "controle" | "commercial" | "operations"
-  | "projets_marches" | "secretariat_general" | "rh" | "transitaire";
+  | "projets_marches" | "secretariat_general" | "rh";
 
 export interface RoleInfo {
   key: string;              // e.g. "comptable", "dga"
@@ -72,6 +82,7 @@ function dgMenu(): MenuGroup[] {
       { id: "da_confirmer", label: "Demandes d'achat à confirmer" },
       { id: "ap_autoriser", label: "Autorisations de paiement" },
       { id: "decaissement_a_valider", label: "Décaissements à valider" },
+      { id: "sorties_a_valider", label: "Sorties d'argent à valider (chèques, virements, caisse)" },
       { id: "fournisseur_achat_a_valider", label: "Fournisseur à valider (> 10M)", badge: "badge7" },
       { id: "intentions_a_valider", label: "Intentions de commande SONAP" },
       { id: "commandes_a_valider", label: "Commandes clients à valider", badge: "badge2" },
@@ -89,7 +100,11 @@ function dgMenu(): MenuGroup[] {
       { id: "contrats_travail_a_valider", label: "Contrats de travail à valider" },
       { id: "conges_a_valider", label: "Congés à valider" },
     ] },
-    { group: "Audit", items: [{ id: "audit_export", label: "Journal d'audit et exports" }, { id: "reporting_financier", label: "Rapports et analyse financière" }] },
+    { group: "Audit", items: [
+      { id: "audit_export", label: "Journal d'audit et exports" },
+      { id: "reporting_financier", label: "Rapports et analyse financière" },
+      { id: "tresorerie", label: "Position de trésorerie / objectifs" },
+    ] },
     { group: "Procédures", items: [{ id: "procedure_achats", label: "Procédure Achats — vue complète" }, { id: "procedure_vente", label: "Procédure Vente — vue complète" }] },
     { group: "Administration", items: [{ id: "parametres", label: "Paramètres DC Energy" }] },
     { group: "Impression", items: [{ id: "demande_impression", label: "Demande d'impression" }] },
@@ -98,33 +113,10 @@ function dgMenu(): MenuGroup[] {
 function dgaMenu(): MenuGroup[] {
   return [...dgMenu().filter((g) => g.group !== "Administration"), compteParametres()];
 }
-/** Full DG access + app configuration (see Paramètres). */
+/** Menu propre Admin (pilotage DG) — les directions passent par les pills exécutives préfixées. */
 function administrateurMenu(): MenuGroup[] {
-  const menus = [
-    dgMenu(), achatsMenu(), comptableMenu(), controleMenu(), commercialMenu(),
-    operationsMenu(), projetsMarchesMenu(), secretariatGeneralMenu(), rhMenu(), transitaireMenu(),
-  ];
-  const shortcutIds = new Set([
-    "profils_clients", "fournisseurs", "nouvelle_commande_client", "intentions_commande",
-    "achats_admin", "administration", "parametres",
-  ]);
-  const groups: MenuGroup[] = [];
-  const seen = new Set<string>();
-  for (const menu of menus) {
-    for (const group of menu) {
-      let destination = groups.find((candidate) => candidate.group === group.group);
-      if (!destination) {
-        destination = { group: group.group, items: [] };
-        groups.push(destination);
-      }
-      for (const item of group.items) {
-        if (seen.has(item.id) || shortcutIds.has(item.id)) continue;
-        seen.add(item.id);
-        destination.items.push(item);
-      }
-    }
-  }
-  groups.push(
+  return [
+    ...dgMenu().filter((g) => g.group !== "Administration"),
     { group: "Saisie & référentiels", items: [
       { id: "profils_clients", label: "Créer un profil client" },
       { id: "fournisseurs", label: "Créer un fournisseur" },
@@ -132,17 +124,26 @@ function administrateurMenu(): MenuGroup[] {
       { id: "intentions_commande", label: "Intentions de commande SONAP" },
       { id: "achats_admin", label: "Achats — sélectionner un fournisseur" },
     ] },
-    { group: "Comptes & accès", items: [{ id: "administration", label: "Gérer les comptes et la hiérarchie" }, { id: "demandes_mdp", label: "Demandes de mot de passe" }] },
-    { group: "Administration", items: [{ id: "parametres", label: "Paramètres et configuration" }] },
-  );
-  return groups;
+    { group: "Comptes & accès", items: [
+      { id: "administration", label: "Gérer les comptes et la hiérarchie" },
+      { id: "demandes_mdp", label: "Demandes de mot de passe" },
+    ] },
+    { group: "Administration", items: [
+      { id: "parametres", label: "Paramètres et configuration" },
+      { id: "reset_donnees", label: "Réinitialiser les données (post-tests)" },
+    ] },
+  ];
 }
 function compteParametres(): MenuGroup {
   return { group: "Compte", items: [{ id: "parametres", label: "Paramètres" }] };
 }
 function achatsMenu(): MenuGroup[] {
   return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }, { id: "attente", label: "Demandes d'achat", badge: "badge" }] },
+    { group: "Pilotage", items: [
+      { id: "dashboard", label: "Tableau de bord" },
+      { id: "pilotage_equipe", label: "Pilotage équipe / mes dossiers" },
+      { id: "attente", label: "Demandes d'achat", badge: "badge" },
+    ] },
     { group: "Historique", items: [
       { id: "da_supprimees", label: "Demandes d'achat supprimées" },
       { id: "export", label: "Export Excel complet" },
@@ -165,7 +166,12 @@ function achatsMenu(): MenuGroup[] {
 }
 function comptableMenu(): MenuGroup[] {
   return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }, { id: "attente", label: "Autorisations de paiement", badge: "badge" }, { id: "eb_projets_marches", label: "Expressions — Projets & Marchés", badge: "badge4" }] },
+    { group: "Pilotage", items: [
+      { id: "dashboard", label: "Tableau de bord" },
+      { id: "pilotage_equipe", label: "Pilotage équipe / ma file" },
+      { id: "attente", label: "Autorisations de paiement", badge: "badge" },
+      { id: "eb_projets_marches", label: "Expressions — Projets & Marchés", badge: "badge4" },
+    ] },
     { group: "Caisse", items: [
       { id: "caisse_journal", label: "Caisse — solde & journal" },
       { id: "appros_caisse", label: "Demandes d'approvisionnement" },
@@ -186,19 +192,25 @@ function comptableMenu(): MenuGroup[] {
     { group: "Clients", items: [
       { id: "bc_charges", label: "BC chargés par le transitaire" },
       { id: "factures_clients", label: "Factures clients" },
-      { id: "recouvrement_consult", label: "Encaissements & recouvrement (consultation)" },
+      { id: "recouvrement_consult", label: "Encaissements & recouvrement (consultation)", badge: "badge2" },
       { id: "commandes_clients_seuil", label: "Commandes — seuil de créance", badge: "badge3" },
       { id: "profils_clients", label: "Profils clients" },
     ] },
     { group: "Banque et Caisse", items: [
       { id: "cheques_fournisseurs", label: "Chèques fournisseurs" }, { id: "ordres_virement", label: "Ordres de virement" },
-      { id: "cheques_clients", label: "Chèques clients" }, { id: "rapprochement_bancaire", label: "Rapprochement bancaire" },
+      { id: "cheques_clients", label: "Chèques clients" },
+      { id: "sorties_suivi", label: "Sorties d'argent — validation" },
+      { id: "rapprochement_bancaire", label: "Import Excel / Rapprochement" },
     ] },
     { group: "Gestion frais financier", items: [
-      { id: "gapd", label: "Gestion GAPD" }, { id: "structure_prix", label: "Structure des prix" }, { id: "reporting_financier", label: "Rapports et analyse financière" },
+      { id: "gapd", label: "Gestion GAPD" }, { id: "structure_prix", label: "Structure des prix" },
+      { id: "garanties_carburant", label: "Proformas, cautions & passifs" },
+      { id: "reporting_financier", label: "Rapports et analyse financière" },
     ] },
     { group: "Facture structure des prix", items: [
-      { id: "factures_transport", label: "Gestion facture transport" }, { id: "facture_sonap", label: "Gestion facture structure" }, { id: "decade_douane", label: "Gestion décade douane" },
+      { id: "factures_transport", label: "Gestion facture transport" }, { id: "facture_sonap", label: "Gestion facture structure" },
+      { id: "prevision_factures", label: "Prévision factures SONAP / SGP" },
+      { id: "decade_douane", label: "Gestion décade douane" }, { id: "da_douane", label: "Déclarations DA douane" },
     ] },
     { group: "Fournisseurs", items: [{ id: "fournisseurs_a_enregistrer", label: "Fournisseurs à enregistrer" }] },
     { group: "Exports", items: [{ id: "export", label: "Exports Excel" }] },
@@ -206,9 +218,19 @@ function comptableMenu(): MenuGroup[] {
     compteParametres(),
   ];
 }
+function labelSeuilFournisseur(): string {
+  const n = Math.max(0, Number(getAppConfig().seuilValidationFournisseur) || 0);
+  const m = n >= 1_000_000 ? `${Math.round(n / 1_000_000)}M` : `${Math.round(n / 1_000)}k`;
+  return `Sélection fournisseur à valider (> ${m})`;
+}
+
 function controleMenu(): MenuGroup[] {
   return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }, { id: "attente", label: "Dossiers à vérifier", badge: "badge" }] },
+    { group: "Pilotage", items: [
+      { id: "dashboard", label: "Tableau de bord" },
+      { id: "attente", label: "File unique — dossiers à vérifier", badge: "badge" },
+      { id: "dossier_360", label: "Dossier 360° / preuves" },
+    ] },
     { group: "Ventes", items: [{ id: "ventes_mois", label: "Ventes DC Energy du mois & soldes" }] },
     { group: "Caisses", items: [
       { id: "controle_caisses", label: "Contrôle des caisses" },
@@ -217,7 +239,7 @@ function controleMenu(): MenuGroup[] {
     historiqueMenu(),
     { group: "Achats", items: [
       { id: "expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" },
-      { id: "decaissement_a_verifier", label: "Décaissements à vérifier" }, { id: "fournisseur_achat_a_valider", label: "Sélection fournisseur à valider (> 10M)", badge: "badge6" },
+      { id: "decaissement_a_verifier", label: "Décaissements à vérifier" }, { id: "sorties_a_verifier", label: "Sorties d'argent à vérifier (chèques, virements, caisse)" }, { id: "fournisseur_achat_a_valider", label: labelSeuilFournisseur(), badge: "badge6" },
     ] },
     { group: "Achats internationaux", items: [
       { id: "intl_a_verifier", label: "À vérifier / à valider" }, { id: "intl_prix", label: "Recherches de prix" },
@@ -231,24 +253,38 @@ function controleMenu(): MenuGroup[] {
       { id: "cartographie_risques", label: "Cartographie des risques" }, { id: "evaluation_fournisseurs", label: "Évaluation fournisseurs/transporteurs" },
       { id: "contrats_a_valider", label: "Contrats à valider" }, { id: "employes_a_valider", label: "Dossiers employés à valider" },
       { id: "contrats_travail_a_valider", label: "Contrats de travail à valider" }, { id: "fournisseurs_a_valider", label: "Fournisseurs à valider" },
+      { id: "conges_a_valider", label: "Congés à viser" },
       { id: "seuils_a_valider", label: "Dépassements de seuil de créance", badge: "badge5" },
       { id: "bc_a_viser", label: "Bons de commande à viser (carburant)", badge: "badge8" },
+      { id: "commandes_vente_a_valider", label: "Commandes clients (ancien circuit) à contrôler" },
       { id: "rapprochements_a_valider", label: "Rapprochements bancaires à valider" },
+      { id: "modifs_apres_coup", label: "Modifications après coup" },
+      { id: "investigations_ci", label: "Investigations" },
     ] },
     { group: "Supervision Comptabilité", items: [{ id: "controle_cheques_virements", label: "Chèques & virements — consultation" }, { id: "controle_gapd", label: "GAPD — consultation" }] },
     { group: "Anti-fraude — Carburant", items: [
+      { id: "antifraude_action", label: "Pilotage anti-fraude" },
       { id: "stock_temps_reel", label: "Stock en temps réel" },
       { id: "gestion_stock_consult", label: "Gestion de stock & GAPD (Opérations)" },
       { id: "audit_fraude_carburant", label: "Audit & rapprochement du stock" },
     ] },
-    { group: "Audit", items: [{ id: "conformite", label: "Rapports de conformité" }, { id: "audit_export", label: "Journal d'audit et exports" }] },
+    { group: "Audit", items: [
+      { id: "conformite", label: "Rapports de conformité" },
+      { id: "echantillonnage", label: "Échantillonnage mensuel" },
+      { id: "segregation_fonctions", label: "Ségrégation des fonctions" },
+      { id: "audit_export", label: "Journal d'audit et exports" },
+    ] },
     { group: "Impression", items: [{ id: "demande_impression", label: "Demande d'impression" }] },
     compteParametres(),
   ];
 }
 function commercialMenu(): MenuGroup[] {
   return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }, { id: "attente", label: "Opportunités", badge: "badge" }] },
+    { group: "Pilotage", items: [
+      { id: "dashboard", label: "Tableau de bord" },
+      { id: "pilotage_equipe", label: "Pilotage équipe / mon portefeuille" },
+      { id: "attente", label: "Opportunités", badge: "badge" },
+    ] },
     { group: "Achats", items: [{ id: "expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" }] },
     stockConsultMenu(),
     { group: "Commercial", items: [
@@ -259,6 +295,7 @@ function commercialMenu(): MenuGroup[] {
       { id: "bc_charges", label: "BC chargés par le transitaire" },
       { id: "profils_clients", label: "Profils clients" },
       { id: "recouvrement", label: "Encaissements / Recouvrement" },
+      { id: "cheques_clients", label: "Chèques clients reçus" },
     ] },
     { group: "Marketing", items: [{ id: "campagnes", label: "Campagnes" }, { id: "contenus", label: "Contenus & Communication" }] },
     { group: "Exports", items: [{ id: "export", label: "Exports Excel" }] },
@@ -266,11 +303,39 @@ function commercialMenu(): MenuGroup[] {
     compteParametres(),
   ];
 }
+/** Menu Transit (ex-rôle Transitaire) — chargements uniquement, sans montants de direction. */
+function transitMenu(): MenuGroup[] {
+  return [
+    { group: "Pilotage", items: [
+      { id: "dashboard", label: "Tableau de bord Transit" },
+      { id: "transit_file", label: "File chargements / SLA" },
+    ] },
+    { group: "Achats", items: [{ id: "expression_besoin", label: "Expression de besoin" }] },
+    { group: "Transit", items: [
+      { id: "transit_dashboard", label: "Indicateurs Transit" },
+      { id: "bons_a_charger", label: "Bons à charger" },
+      { id: "bons_charges", label: "Bons déjà chargés" },
+    ] },
+    { group: "Impression", items: [{ id: "demande_impression", label: "Demande d'impression" }] },
+    compteParametres(),
+  ];
+}
+
 function operationsMenu(): MenuGroup[] {
   return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }, { id: "attente", label: "Commandes à prendre en charge", badge: "badge" }] },
+    { group: "Pilotage", items: [
+      { id: "dashboard", label: "Tableau de bord" },
+      { id: "pilotage_equipe", label: "Pilotage équipe / mes prises en charge" },
+      { id: "attente", label: "Commandes à prendre en charge", badge: "badge" },
+    ] },
     { group: "Achats", items: [{ id: "expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" }] },
-    { group: "Traitement", items: [{ id: "encours", label: "Commandes en cours" }, { id: "bl", label: "Bons de livraison (BL)" }, { id: "suivi_bl", label: "Suivi BL" }] },
+    { group: "Traitement", items: [{ id: "encours", label: "Commandes en cours" }, { id: "bl", label: "Bons de livraison (BL)" }, { id: "suivi_bl", label: "Suivi BL" }, { id: "enlevements", label: "Journal des enlèvements" }] },
+    { group: "Transit", items: [
+      { id: "transit_dashboard", label: "Tableau de bord Transit" },
+      { id: "transit_file", label: "File chargements / SLA" },
+      { id: "bons_a_charger", label: "Bons à charger" },
+      { id: "bons_charges", label: "Bons déjà chargés" },
+    ] },
     { group: "Stock", items: [{ id: "gestion_stock", label: "Gestion de stock" }, { id: "intentions_commande", label: "Intentions de commande" }] },
     { group: "Exports", items: [{ id: "export", label: "Exports Excel" }] },
     { group: "Impression", items: [{ id: "demande_impression", label: "Demande d'impression" }] },
@@ -279,15 +344,23 @@ function operationsMenu(): MenuGroup[] {
 }
 function projetsMarchesMenu(): MenuGroup[] {
   return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }, { id: "indicateurs", label: "Activité" }] },
-    { group: "Achats", items: [{ id: "pm_expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" }] },
+    { group: "Pilotage", items: [
+      { id: "dashboard", label: "Tableau de bord" },
+      { id: "pilotage_equipe", label: "Pilotage AO / échéances" },
+      { id: "indicateurs", label: "Activité" },
+    ] },
+    { group: "Achats", items: [{ id: "expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" }] },
     { group: "Marchés", items: [
       { id: "pm_marches", label: "Registre des marchés" }, { id: "pm_nouveau_marche", label: "Nouveau marché" },
       { id: "pm_procedure_ao", label: "Gestion des appels d'offre" }, { id: "pm_dossiers_ao", label: "Préparation des appels d'offre" },
       { id: "pm_documents_admin", label: "Documents administratifs" },
     ] },
     { group: "Contrats", items: [{ id: "pm_contrats", label: "Gestion des contrats" }, { id: "pm_rentabilite", label: "Suivi de la rentabilité des AO" }] },
-    { group: "Projets", items: [{ id: "pm_projets", label: "Projets d'extension" }, { id: "pm_nouveau_projet", label: "Nouveau projet" }] },
+    { group: "Projets", items: [
+      { id: "pm_projets", label: "Suivi projets (étapes)" },
+      { id: "pm_nouveau_projet", label: "Nouveau projet" },
+      { id: "pm_financements", label: "Financements inter-filiales" },
+    ] },
     { group: "Achats internationaux", items: [{ id: "intl_prix", label: "Recherches de prix à valider" }, { id: "intl_base_prix", label: "Base de prix" }] },
     { group: "Impression", items: [{ id: "demande_impression", label: "Demande d'impression" }] },
     compteParametres(),
@@ -295,7 +368,11 @@ function projetsMarchesMenu(): MenuGroup[] {
 }
 function secretariatGeneralMenu(): MenuGroup[] {
   return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }, { id: "indicateurs", label: "Activité" }] },
+    { group: "Pilotage", items: [
+      { id: "dashboard", label: "Tableau de bord" },
+      { id: "pilotage_equipe", label: "File impressions / courrier" },
+      { id: "indicateurs", label: "Activité" },
+    ] },
     { group: "Achats", items: [{ id: "expression_besoin", label: "Expression de besoin" }] },
     { group: "Archivage", items: [{ id: "sg_archives", label: "Archives" }, { id: "sg_nouvelle_archive", label: "Nouvelle archive" }, { id: "sg_classeur", label: "Classeur intelligent" }] },
     { group: "Courrier", items: [{ id: "sg_courrier", label: "Courrier" }, { id: "sg_nouveau_courrier", label: "Nouveau courrier" }] },
@@ -305,26 +382,37 @@ function secretariatGeneralMenu(): MenuGroup[] {
     compteParametres(),
   ];
 }
-function transitaireMenu(): MenuGroup[] {
-  return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }] },
-    { group: "Chargements", items: [
-      { id: "bons_a_charger", label: "Bons à charger" },
-      { id: "bons_charges", label: "Bons déjà chargés" },
-    ] },
-    compteParametres(),
-  ];
+function monRhMenuItem(): MenuItem {
+  return { id: "mon_rh", label: "Mon RH" };
 }
+
 function rhMenu(): MenuGroup[] {
   return [
-    { group: "Pilotage", items: [{ id: "dashboard", label: "Tableau de bord" }, { id: "indicateurs", label: "Activité" }] },
+    { group: "Pilotage", items: [
+      monRhMenuItem(),
+      { id: "dashboard", label: "Tableau de bord" },
+      { id: "pilotage_equipe", label: "Pilotage équipe / ma file" },
+      { id: "indicateurs", label: "Activité" },
+      { id: "rh_alertes", label: "Alertes contrats & essais" },
+      { id: "rh_rapports", label: "Rapports RH" },
+    ] },
+    { group: "Achats", items: [{ id: "expression_besoin", label: "Expression de besoin" }] },
     { group: "Employés", items: [
       { id: "rh_effectifs", label: "Effectifs par direction" },
       { id: "rh_dossiers", label: "Dossiers employés" },
       { id: "rh_nouveau_dossier", label: "Nouveau dossier employé" },
+      { id: "rh_documents", label: "Documents employés" },
+    ] },
+    { group: "Recrutement", items: [
+      { id: "rh_recrutement", label: "Candidats & pipeline" },
+      { id: "rh_onboarding", label: "Onboarding" },
     ] },
     { group: "Contrats", items: [{ id: "rh_contrats", label: "Contrats de travail" }] },
-    { group: "Congés", items: [{ id: "rh_conges", label: "Demandes de congé" }, { id: "rh_nouveau_conge", label: "Nouvelle demande de congé" }] },
+    { group: "Congés & absences", items: [
+      { id: "rh_absences", label: "Congés & absences" },
+      { id: "rh_conges", label: "Demandes de congé" },
+      { id: "rh_nouveau_conge", label: "Nouvelle demande de congé" },
+    ] },
     { group: "Pointage", items: [{ id: "rh_pointage", label: "Pointage" }] },
     { group: "Comptes", items: [{ id: "demandes_mdp", label: "Demandes de mot de passe" }] },
     { group: "Performance", items: [{ id: "rh_performance", label: "Rapports de performance" }] },
@@ -343,10 +431,11 @@ const DEFS: Record<string, { direction: Direction; menu: () => MenuGroup[] }> = 
   controle: { direction: "controle", menu: controleMenu },
   commercial: { direction: "commercial", menu: commercialMenu },
   operations: { direction: "operations", menu: operationsMenu },
+  /** Compte Transit : direction Opérations, menu limité aux écrans de chargement. */
+  transitaire: { direction: "operations", menu: transitMenu },
   projets_marches: { direction: "projets_marches", menu: projetsMarchesMenu },
   secretariat_general: { direction: "secretariat_general", menu: secretariatGeneralMenu },
   rh: { direction: "rh", menu: rhMenu },
-  transitaire: { direction: "transitaire", menu: transitaireMenu },
 };
 
 export const ROLE_KEYS = Object.keys(DEFS);
@@ -364,12 +453,13 @@ const DEPARTMENT_BY_ROLE: Record<string, Department> = {
   projets_marches: "projets_marches",
   secretariat_general: "secretariat_general",
   rh: "rh",
-  transitaire: "transitaire",
+  transitaire: "operations",
 };
 
 function normalizedRole(roleBase: string) {
   if (roleBase === "comptabilite" || roleBase === "daf") return "comptable";
   if (roleBase === "directeur_operations") return "operations";
+  // « transitaire » reste une clé de rôle (menu Transit) avec direction Opérations.
   return roleBase;
 }
 
@@ -389,9 +479,12 @@ export function buildRole(
   if (!def) return null;
   const [defaultPerson, defaultInitials] = PEOPLE[key] || ["Utilisateur", "U"];
   const positionLevel = assignments?.positionLevel
-    || (key === "administrateur" ? "administrator" : key === "dg" || key === "dga" ? "executive" : key === "transitaire" ? "specialist" : "employee");
-  const department = assignments?.department ?? DEPARTMENT_BY_ROLE[key] ?? null;
+    || (key === "administrateur" ? "administrator" : key === "dg" || key === "dga" ? "executive" : roleBase === "transitaire" ? "specialist" : "employee");
+  const rawDepartment = assignments?.department ?? DEPARTMENT_BY_ROLE[key] ?? null;
+  const department = (rawDepartment === "transitaire" ? "operations" : rawDepartment) as Department | null;
   const menu = key === "administrateur" ? administrateurMenu() : def.menu();
+  const executive = key === "dg" || key === "dga" || key === "administrateur";
+  const finalMenu = withOrdresDG(withMonRh(menuForPosition(menu, positionLevel, department)), key);
   return {
     key,
     roleBase: key,
@@ -403,8 +496,76 @@ export function buildRole(
     positionLevel,
     managerId: assignments?.managerId || null,
     scope: assignments?.scope || "DC Energy",
-    menu: menuForPosition(menu, positionLevel, department),
+    menu: executive ? [...finalMenu, ...executiveDirectionGroups()] : finalMenu,
   };
+}
+
+/**
+ * DG / DGA — accès à toutes les directions depuis la barre de navigation.
+ * Chaque entrée porte un id « <direction>:<écran> » résolu dans la table de vues de cette direction.
+ */
+export const EXECUTIVE_DIRECTIONS: { dir: string; label: string; menu: () => MenuGroup[]; extra?: MenuItem[] }[] = [
+  { dir: "achats", label: "Achats", menu: achatsMenu },
+  { dir: "comptable", label: "Compta", menu: comptableMenu },
+  { dir: "controle", label: "Contrôle", menu: controleMenu },
+  { dir: "commercial", label: "Commercial", menu: commercialMenu },
+  { dir: "operations", label: "Opérations", menu: operationsMenu, extra: [{ id: "transit_vue_dg", label: "Vue d'ensemble — Transit (DG)" }] },
+  { dir: "projets_marches", label: "Projets", menu: projetsMarchesMenu, extra: [{ id: "pm_vue_dg", label: "Vue d'ensemble — Projets & Marchés (DG)" }, { id: "pm_financements", label: "Financements inter-filiales" }] },
+  { dir: "secretariat_general", label: "SG", menu: secretariatGeneralMenu },
+  { dir: "rh", label: "RH", menu: rhMenu },
+];
+
+const EXECUTIVE_SKIP_IDS = new Set(["parametres", "mon_rh", "demande_impression", "administration", "demandes_mdp"]);
+
+export function executiveDirectionLabel(dir: string): string {
+  return EXECUTIVE_DIRECTIONS.find((d) => d.dir === dir)?.label || dir;
+}
+
+function executiveDirectionGroups(): MenuGroup[] {
+  const out: MenuGroup[] = [];
+  for (const d of EXECUTIVE_DIRECTIONS) {
+    const groups: MenuGroup[] = [];
+    if (d.extra?.length) {
+      groups.push({
+        group: "Vue Direction Générale",
+        dir: d.dir,
+        // Préfixe comme les autres entrées pour que go() / resolveView restent cohérents en « agissant comme ».
+        items: d.extra.map((i) => ({ ...i, id: `${d.dir}:${i.id}`, dir: d.dir })),
+      });
+    }
+    for (const g of d.menu()) {
+      const items = g.items
+        .filter((i) => !EXECUTIVE_SKIP_IDS.has(i.id))
+        .map((i) => ({ ...i, id: `${d.dir}:${i.id}`, dir: d.dir }));
+      if (items.length) groups.push({ group: g.group, dir: d.dir, items });
+    }
+    out.push(...groups);
+  }
+  return out;
+}
+
+/** Chaque rôle voit les ordres / décisions de la Direction Générale qui le concernent. */
+function withOrdresDG(menu: MenuGroup[], key: string): MenuGroup[] {
+  if (key === "administrateur") return menu;
+  const item: MenuItem = { id: "ordres_dg", label: key === "dg" || key === "dga" ? "Ordres donnés (traçabilité)" : "Ordres de la Direction Générale" };
+  const pilotage = menu.find((g) => g.group === "Pilotage");
+  if (pilotage) {
+    return menu.map((g) => g === pilotage ? { ...g, items: [...g.items.filter((i) => i.id !== "ordres_dg"), item] } : g);
+  }
+  return [{ group: "Mon espace", items: [item] }, ...menu];
+}
+
+/** Ensure every role has Mon RH self-service in the sidebar. */
+function withMonRh(menu: MenuGroup[]): MenuGroup[] {
+  const has = menu.some((g) => g.items.some((i) => i.id === "mon_rh"));
+  if (has) return menu;
+  const pilotage = menu.find((g) => g.group === "Pilotage");
+  if (pilotage) {
+    return menu.map((g) => g === pilotage
+      ? { ...g, items: [monRhMenuItem(), ...g.items.filter((i) => i.id !== "mon_rh")] }
+      : g);
+  }
+  return [{ group: "Mon espace", items: [monRhMenuItem()] }, ...menu];
 }
 
 export function roleShortLabel(roleBase: string): string {
@@ -418,15 +579,18 @@ function menuForPosition(
 ): MenuGroup[] {
   if (!department || !["director", "employee", "specialist"].includes(positionLevel)) return menu;
 
+  const direction = department === "comptabilite" ? "comptable" : department;
+  const gated = filterMenuForPosition(menu, positionLevel, direction);
+
   const homeItem: MenuItem = {
     id: "department_home",
     label: positionLevel === "director" ? "Vue de ma direction" : "Mon espace professionnel",
   };
-  const pilotage = menu.find((group) => group.group === "Pilotage");
+  const pilotage = gated.find((group) => group.group === "Pilotage");
   if (pilotage) {
-    return menu.map((group) => group === pilotage
-      ? { ...group, items: [homeItem, ...group.items] }
+    return gated.map((group) => group === pilotage
+      ? { ...group, items: [homeItem, ...group.items.filter((i) => i.id !== "department_home")] }
       : group);
   }
-  return [{ group: "Mon département", items: [homeItem] }, ...menu];
+  return [{ group: "Mon département", items: [homeItem] }, ...gated];
 }

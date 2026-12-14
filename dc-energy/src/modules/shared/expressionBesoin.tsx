@@ -1,20 +1,27 @@
 import { Check, Plus, Printer, X } from "lucide-react";
 import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit, currentFiliale, scoped, useData } from "@/store/data";
-import { currentPerson, currentRole } from "@/store/session";
+import { canPerformAs, currentPerson, currentRole } from "@/store/session";
 import { dbInsert, dbUpdate, insertAvecRefUnique, nextRefFrais } from "@/lib/db";
 import { promptDialog, toast } from "@/lib/ui";
 import { printHtml } from "@/lib/documents";
 import { escapeHtml, fmtGNF, todayISOGuinee, uid } from "@/lib/format";
 import { CATEGORIES, CATEGORIES_RESERVEES_ROLE, demandeStatutDetaille, demandeStatutDetailleClass } from "@/lib/statuts";
-import { EmptyRow, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, FileDrop, Panel, TableWrap } from "@/components/kit";
+import { PJ } from "@/lib/documents";
 import { createDraftStore } from "./draftStore";
 
 /* ---------------------------------------------------------------------- */
 /* VUE PARTAGÉE — EXPRESSION DE BESOIN                                      */
 /* ---------------------------------------------------------------------- */
 function freshEbDraft(): any {
-  return { categorie: "", typeAchat: "local", urgence: "normal", filiale: "", objet: "", demandeur: "", lignes: [{ designation: "", quantite: "" }], dateBesoin: "", pays: "", incoterm: "", devise: "", tauxChange: "", delaiDouaneEstime: "", transitaire: "", projetRef: "", submitting: false, errors: {}, success: null };
+  return {
+    categorie: "", typeAchat: "local", urgence: "normal", filiale: "", objet: "", demandeur: "",
+    lignes: [{ designation: "", quantite: "" }], dateBesoin: "", pays: "", incoterm: "", devise: "",
+    tauxChange: "", delaiDouaneEstime: "", transitaire: "", projetRef: "",
+    piecesJointes: [] as string[],
+    submitting: false, errors: {}, success: null,
+  };
 }
 export let ebDraft: any = freshEbDraft();
 const ebStore = createDraftStore();
@@ -53,7 +60,7 @@ export async function ebSubmit() {
   }
 
   ebDraft.submitting = true; ebStore.notify();
-  const directComptable = currentRole().direction === "projets_marches";
+  const directComptable = canPerformAs("projets_marches");
   const isIntl = ebDraft.typeAchat === "international";
   const titre = objet, service = currentRole().label, urgence = ebDraft.urgence, categorie = ebDraft.categorie;
   const statut = directComptable ? "attente_comptable_pm" : "attente_achats";
@@ -68,6 +75,7 @@ export async function ebSubmit() {
   const dateCreation = todayISOGuinee(), creePar = currentPerson();
 
   const projetRef = ebDraft.projetRef || null;
+  const piecesJointes = (ebDraft.piecesJointes || []).filter(Boolean);
   const { ref, data } = await insertAvecRefUnique("demandes_achat", "DA-2026-", DATA.demandes, (ref) => ({
     ref, titre, service, filiale, demandeur, lignes, date_besoin: dateBesoin, urgence,
     categorie, montant: null, statut, jours: 0,
@@ -75,6 +83,7 @@ export async function ebSubmit() {
     incoterm, devise, taux_change: tauxChange,
     delai_douane_estime: delaiDouaneEstime, transitaire,
     date_creation: dateCreation, cree_par: creePar, projet_ref: projetRef,
+    pieces_jointes: piecesJointes.length ? piecesJointes : null,
   }));
   ebDraft.submitting = false;
   if (!ref) { ebStore.notify(); return; }
@@ -84,7 +93,7 @@ export async function ebSubmit() {
     categorie, montant: null, statut, jours: 0, offreRetenue: null,
     typeAchat, pays: paysVal, incoterm, devise, tauxChange, delaiDouaneEstime, transitaire,
     receptionStatut: null, receptionDate: null, receptionCommentaire: null, economieRealisee: null,
-    dateCreation, creePar, projetRef,
+    dateCreation, creePar, projetRef, piecesJointes: piecesJointes.length ? piecesJointes : null,
   };
   DATA.demandes.push(newDemande);
 
@@ -296,6 +305,39 @@ export function ViewExpressionBesoin() {
         </div>
         <div className="rowsub" style={{ marginBottom: 14 }}>Le montant n'est pas à renseigner ici — il sera déterminé par les Achats après consultation des fournisseurs.</div>
 
+        <div style={{ marginBottom: 14 }}>
+          <div className="field-label">Documents justificatifs <span className="rowsub">(optionnel)</span></div>
+          <div className="rowsub" style={{ marginBottom: 8 }}>Devis, cahier des charges, photos, ou tout autre document utile — aucun fichier n'est obligatoire.</div>
+          {(ebDraft.piecesJointes || []).length > 0 ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}>
+              {ebDraft.piecesJointes.map((piece: string, i: number) => (
+                <div key={`${i}-${piece}`} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <PJ value={piece} />
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => {
+                      ebDraft.piecesJointes = (ebDraft.piecesJointes || []).filter((_: string, idx: number) => idx !== i);
+                      ebStore.notify();
+                    }}
+                  >
+                    Retirer
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <FileDrop
+            folder="expressions-besoin"
+            label="Joindre un document (PDF, Word, Excel, photo…)"
+            onChange={(stored) => {
+              if (!stored) return;
+              ebDraft.piecesJointes = [...(ebDraft.piecesJointes || []), stored];
+              ebStore.notify();
+            }}
+          />
+        </div>
+
         <div style={{ marginBottom: 18 }}>
           <div className="field-label">Niveau d'urgence</div>
           <div style={{ display: "flex", gap: 8 }}>
@@ -325,7 +367,15 @@ export function suiviExpressionBesoinPanel() {
             {list.map((d: any) => (
               <tr key={d.id}>
                 <td className="ref">{d.ref}</td>
-                <td><div className="rowtitle">{d.titre}</div><div className="rowsub">{d.service} — {d.demandeur || ""}</div></td>
+                <td>
+                  <div className="rowtitle">{d.titre}</div>
+                  <div className="rowsub">{d.service} — {d.demandeur || ""}</div>
+                  {(d.piecesJointes || []).length > 0 ? (
+                    <div className="rowsub" style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {(d.piecesJointes as string[]).map((piece, i) => <PJ key={`${d.id}-pj-${i}`} value={piece} />)}
+                    </div>
+                  ) : null}
+                </td>
                 <td><span className="tag tag-neutral">{d.filiale || "—"}</span></td>
                 <td className="rowsub">{d.dateCreation || d.dateBesoin || "—"}</td>
                 <td><span className={`tag ${demandeStatutDetailleClass(d)}`}>{demandeStatutDetaille(d)}</span></td>
@@ -378,6 +428,10 @@ export function imprimerExpressionBesoin(ref: string) {
         <td style="border:1px solid #333;padding:6px 8px;text-align:center;">${e(l.quantite || "")}</td>
       </tr>`).join("")}
     </table>
+    ${(d.piecesJointes || []).length ? `
+    <div style="font-size:11.5px;margin-bottom:10px;"><b>Documents joints :</b> ${(d.piecesJointes as string[]).map((p) => {
+      try { const o = typeof p === "string" ? JSON.parse(p) : p; return e(o?.name || "Document"); } catch { return e(String(p)); }
+    }).join(", ")}</div>` : ""}
     <div style="font-style:italic;font-size:10.5px;margin-bottom:6px;">Obligatoire</div>
     <table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-bottom:18px;">
       <tr>

@@ -1255,6 +1255,7 @@ export type Database = {
           motif_selection: string | null
           offre_retenue: Json | null
           pays_fournisseur: string | null
+          pieces_jointes: Json | null
           projet_ref: string | null
           reception_bl_fichier: string | null
           reception_commentaire: string | null
@@ -1312,6 +1313,7 @@ export type Database = {
           motif_selection?: string | null
           offre_retenue?: Json | null
           pays_fournisseur?: string | null
+          pieces_jointes?: Json | null
           projet_ref?: string | null
           reception_bl_fichier?: string | null
           reception_commentaire?: string | null
@@ -1368,6 +1370,7 @@ export type Database = {
           motif_selection?: string | null
           offre_retenue?: Json | null
           pays_fournisseur?: string | null
+          pieces_jointes?: Json | null
           projet_ref?: string | null
           reception_bl_fichier?: string | null
           reception_commentaire?: string | null
@@ -1551,6 +1554,7 @@ export type Database = {
           department: string | null
           filiale: string | null
           id: string
+          modification_en_attente: Json | null
           motif_rejet: string | null
           nom: string | null
           poste: string | null
@@ -1580,6 +1584,7 @@ export type Database = {
           department?: string | null
           filiale?: string | null
           id?: string
+          modification_en_attente?: Json | null
           motif_rejet?: string | null
           nom?: string | null
           poste?: string | null
@@ -1608,6 +1613,7 @@ export type Database = {
           department?: string | null
           filiale?: string | null
           id?: string
+          modification_en_attente?: Json | null
           motif_rejet?: string | null
           nom?: string | null
           poste?: string | null
@@ -2885,6 +2891,15 @@ export type Database = {
     Functions: {
       current_app_role: { Args: Record<PropertyKey, never>; Returns: string }
       has_app_role: { Args: { allowed_roles: string[] }; Returns: boolean }
+      resoudre_modification_employe: {
+        Args: {
+          p_comment?: string | null
+          p_decision: string
+          p_employe_id: string
+          p_stage: string
+        }
+        Returns: Json
+      }
       record_workflow_approval: {
         Args: {
           p_comment?: string
@@ -2892,6 +2907,13 @@ export type Database = {
           p_record_id: string
           p_stage: string
           p_table_name: string
+        }
+        Returns: Json
+      }
+      soumettre_modification_employe: {
+        Args: {
+          p_employe_id: string
+          p_modifications: Json
         }
         Returns: Json
       }

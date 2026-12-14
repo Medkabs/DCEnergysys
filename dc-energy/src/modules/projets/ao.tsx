@@ -1,6 +1,7 @@
 /* Procédure d'appel d'offre — de l'achat du DAO au paiement de la facture. */
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
+import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit, useData } from "@/store/data";
 import { currentPerson, go } from "@/store/session";
 import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
@@ -21,7 +22,27 @@ const errStyle = (on: any) => (on ? { borderColor: "var(--red)" } : undefined);
 /* ---------------------------------------------------------------------- */
 export function ViewProjetsMarches_procedureAO() {
   useData();
-  const list = (DATA.proceduresAO || []).slice().reverse();
+  const [onlyLimite, setOnlyLimite] = useState(false);
+  const rappelJ = Math.max(1, Number(getAppConfig().rappelSoumissionJours) || 7);
+  const joursAvantLimite = (p: any) => {
+    if (!p.dateLimiteSoumission) return null;
+    const left = Math.floor((Date.parse(String(p.dateLimiteSoumission).slice(0, 10)) - Date.now()) / 86400000);
+    return Number.isNaN(left) ? null : left;
+  };
+  let list = (DATA.proceduresAO || []).slice().reverse();
+  if (onlyLimite) {
+    list = list.filter((p: any) => {
+      const left = joursAvantLimite(p);
+      return left != null && left >= 0 && left <= rappelJ;
+    });
+  } else {
+    list = list.slice().sort((a: any, b: any) => {
+      const la = joursAvantLimite(a), lb = joursAvantLimite(b);
+      const ua = la != null && la >= 0 && la <= rappelJ ? 0 : 1;
+      const ub = lb != null && lb >= 0 && lb <= rappelJ ? 0 : 1;
+      return ua - ub || (la ?? 999) - (lb ?? 999);
+    });
+  }
   return (
     <Panel
       title="Gestion des appels d'offre — procédure complète"
@@ -30,20 +51,28 @@ export function ViewProjetsMarches_procedureAO() {
       <div className="rowsub" style={{ marginBottom: 10 }}>
         Suivi de bout en bout, de l'achat du dossier d'appel d'offre (DAO) jusqu'au paiement de la facture. Une fois le marché attribué, il peut être basculé automatiquement dans le Registre des marchés.
       </div>
+      <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+        <button type="button" className={`btn sm ${onlyLimite ? "gold" : "ghost"}`} onClick={() => setOnlyLimite((v) => !v)}>
+          Échéance ≤ {rappelJ} j
+        </button>
+      </div>
       <TableWrap>
         <table>
-          <thead><tr><th>Référence</th><th>Date</th><th>Intitulé</th><th>Autorité contractante</th><th>Avancement</th><th>Statut</th><th></th></tr></thead>
+          <thead><tr><th>Référence</th><th>Date</th><th>Intitulé</th><th>Autorité contractante</th><th>Limite</th><th>Avancement</th><th>Statut</th><th></th></tr></thead>
           <tbody>
-            {list.length === 0 ? <EmptyRow cols={7}>Aucune procédure d'appel d'offre en cours.</EmptyRow> : null}
+            {list.length === 0 ? <EmptyRow cols={8}>Aucune procédure d'appel d'offre en cours.</EmptyRow> : null}
             {list.map((p: any) => {
               const avg = procedureAOAvancement(p);
               const st = procedureAOStatutGlobal(p);
+              const left = joursAvantLimite(p);
+              const urgent = left != null && left >= 0 && left <= rappelJ;
               return (
-                <tr key={p.id || p.ref}>
+                <tr key={p.id || p.ref} style={urgent ? { background: "var(--gold-light)" } : undefined}>
                   <td className="ref">{p.ref}</td>
                   <td className="rowsub">{p.dateCreation || "—"}</td>
                   <td className="rowtitle">{p.intitule}</td>
                   <td className="rowsub">{p.autoriteContractante}</td>
+                  <td className="rowsub">{p.dateLimiteSoumission ? `${p.dateLimiteSoumission}${left != null ? ` (${left} j)` : ""}` : "—"}</td>
                   <td><ProgressBar pct={avg} /><div className="rowsub">{avg}%</div></td>
                   <td><StatutTag x={st} /></td>
                   <td><button className="btn ghost sm" onClick={() => openProcedureAOModal(p.id)}>Détail</button></td>
@@ -186,20 +215,29 @@ function ProcedureAOModal({ idOrRef }: { idOrRef: any }) {
   const etapes: any[] = p.etapes || [];
   const avg = procedureAOAvancement(p);
   const gagneSansMarche = etapes[2]?.resultat === "gagne" && !p.marcheRef;
+  const nextIdx = etapes.findIndex((e) => e.statut === "a_faire" || e.statut === "en_cours");
+  const avancerEtape = () => {
+    if (nextIdx < 0) { toast("Toutes les étapes sont terminées."); return; }
+    const cur = etapes[nextIdx];
+    if (cur.statut === "a_faire") procAOEtapeStatut(p.id, nextIdx, "en_cours");
+    else procAOEtapeStatut(p.id, nextIdx, "termine");
+  };
   return (
     <Modal
       title={`${p.ref} — ${p.intitule}`}
-      sub={`${p.autoriteContractante} · ${p.annee}${p.marcheRef ? ` · Rattaché au marché ${p.marcheRef}` : ""}`}
+      sub={`${p.autoriteContractante} · ${p.annee}${p.marcheRef ? ` · Rattaché au marché ${p.marcheRef}` : ""}${p.dateLimiteSoumission ? ` · Limite ${p.dateLimiteSoumission}` : ""}`}
       width={660}
       footer={
         <>
           <button className="btn ghost" onClick={closeModal}>Fermer</button>
+          {nextIdx >= 0 ? <button className="btn gold" onClick={avancerEtape}>Avancer l'étape {nextIdx + 1}</button> : null}
           <button className="btn ghost" onClick={() => openProcedureAOEditModal(p.id)}>Modifier</button>
           <button className="btn danger" onClick={() => supprimerProcedureAO(p.id)}>Supprimer cette procédure</button>
         </>
       }
     >
       <div className="stat-row"><span>Avancement</span><span className="v">{avg}%</span></div>
+      {p.dateLimiteSoumission ? <div className="rowsub" style={{ marginTop: 4 }}>Date limite de soumission : {p.dateLimiteSoumission}</div> : null}
       <div className="rowsub" style={{ fontWeight: 700, margin: "14px 0 8px" }}>Étapes de la procédure</div>
       {etapes.length === 0 ? <div className="empty">Aucune étape définie.</div> : null}
       {etapes.map((e, i) => (

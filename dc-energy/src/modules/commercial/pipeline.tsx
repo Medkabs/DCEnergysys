@@ -1,13 +1,28 @@
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { Download, Megaphone, Plus } from "lucide-react";
-import { useData, scoped } from "@/store/data";
-import { currentPerson } from "@/store/session";
-import { toast } from "@/lib/ui";
-import { fmtGNF, fmtM } from "@/lib/format";
+import { DATA, commit, saveSetting, useData, scoped } from "@/store/data";
+import { currentPerson, go } from "@/store/session";
+import { fmtGNF, fmtM, todayISOGuinee, uid } from "@/lib/format";
 import { stageLabel } from "@/lib/statuts";
-import { Panel, KpiGrid, Kpi, Greet, TableWrap } from "@/components/kit";
+import { toast } from "@/lib/ui";
+import { EmptyRow, Panel, KpiGrid, Kpi, Greet, TableWrap } from "@/components/kit";
 import { simpleTablePanel } from "@/modules/shared";
 import { opportuniteAvancer, opportuniteRelancer, supprimerOpportunite } from "@/modules/ventes";
+
+function marketingStore(): { campagnes: any[]; contenus: any[] } {
+  const d = DATA as any;
+  if (!d.marketing) d.marketing = { campagnes: [], contenus: [] };
+  d.marketing.campagnes = d.marketing.campagnes || [];
+  d.marketing.contenus = d.marketing.contenus || [];
+  return d.marketing;
+}
+function persistMarketing() {
+  commit();
+  void saveSetting("marketing", marketingStore()).then((ok) => {
+    if (!ok) toast("Échec d'enregistrement marketing — réessaie.");
+  });
+}
 
 function CommercialPipelinePanel({ withActions }: { withActions?: boolean }) {
   const data = useData();
@@ -62,7 +77,7 @@ export function opportuniteActionBtn(o: any): ReactNode {
   if (o.etape === "prospection") return <button className="btn gold sm" onClick={() => opportuniteAvancer(o.id)}>Ouvrir</button>;
   if (o.etape === "devis_envoye") return <button className="btn gold sm" onClick={() => opportuniteRelancer(o.id)}>Relancer</button>;
   if (o.etape === "negociation") return <button className="btn gold sm" onClick={() => opportuniteAvancer(o.id)}>Ouvrir</button>;
-  if (o.etape === "gagne") return <button className="btn ghost sm" onClick={() => toast("Contrat transmis à la Comptabilité pour facturation.")}>Voir contrat</button>;
+  if (o.etape === "gagne") return <button className="btn ghost sm" onClick={() => go("contrats")}>Voir contrats</button>;
   return null;
 }
 
@@ -105,9 +120,9 @@ export function ViewCommercial_dashboard() {
         <div>
           <Panel title="Alertes">{alertes}</Panel>
           <Panel title="Actions rapides">
-            <div className="quicklink" onClick={() => toast("Nouvelle opportunité créée.")}><Plus size={14} /> Créer une opportunité</div>
-            <div className="quicklink" onClick={() => toast("Campagne marketing lancée.")}><Megaphone size={14} /> Lancer une campagne marketing</div>
-            <div className="quicklink" onClick={() => toast("Pipeline exporté.")}><Download size={14} /> Exporter le pipeline</div>
+            <div className="quicklink" onClick={() => go("devis")}><Plus size={14} /> Voir / traiter les devis</div>
+            <div className="quicklink" onClick={() => go("campagnes")}><Megaphone size={14} /> Campagnes marketing</div>
+            <div className="quicklink" onClick={() => go("export")}><Download size={14} /> Exporter les données</div>
           </Panel>
         </div>
       </div>
@@ -143,17 +158,108 @@ export function ViewCommercial_devis() {
 }
 
 export function ViewCommercial_campagnes() {
+  useData();
+  const [nom, setNom] = useState("");
+  const [canal, setCanal] = useState("Email");
+  const [objectif, setObjectif] = useState("");
+  const list = marketingStore().campagnes;
+  const ajouter = () => {
+    if (!nom.trim()) { toast("Indiquez le nom de la campagne."); return; }
+    list.unshift({
+      id: uid("camp"), nom: nom.trim(), canal, objectif: objectif.trim() || "—",
+      statut: "planifiee", date: todayISOGuinee(), par: currentPerson(),
+    });
+    setNom(""); setObjectif("");
+    persistMarketing();
+    toast("Campagne enregistrée.");
+  };
   return (
-    <Panel title="Campagnes marketing">
-      <div className="rowsub">Module de gestion de campagnes détaillé — à développer en phase suivante.</div>
+    <Panel
+      title="Campagnes marketing"
+      count={`${list.length}`}
+      sub="Suivi des campagnes commerciales (email, terrain, partenaires)."
+      actions={<button type="button" className="btn gold sm" onClick={ajouter}><Plus size={14} /> Ajouter</button>}
+    >
+      <div className="r-grid" style={{ marginBottom: 12 }}>
+        <input className="field-input" placeholder="Nom de la campagne" value={nom} onChange={(e) => setNom(e.target.value)} />
+        <select className="field-input" value={canal} onChange={(e) => setCanal(e.target.value)}>
+          <option>Email</option><option>Terrain</option><option>Réseaux</option><option>Partenaire</option>
+        </select>
+        <input className="field-input" placeholder="Objectif (optionnel)" value={objectif} onChange={(e) => setObjectif(e.target.value)} />
+      </div>
+      <TableWrap>
+        <table>
+          <thead><tr><th>Campagne</th><th>Canal</th><th>Objectif</th><th>Statut</th><th>Par</th><th></th></tr></thead>
+          <tbody>
+            {list.length === 0 ? <EmptyRow cols={6}>Aucune campagne — créez la première ci-dessus.</EmptyRow> : null}
+            {list.map((c: any) => (
+              <tr key={c.id}>
+                <td className="rowtitle">{c.nom}<div className="rowsub">{c.date}</div></td>
+                <td>{c.canal}</td>
+                <td className="rowsub">{c.objectif}</td>
+                <td>{c.statut}</td>
+                <td className="rowsub">{c.par}</td>
+                <td>
+                  {c.statut !== "terminee" ? (
+                    <button type="button" className="btn ghost sm" onClick={() => { c.statut = "terminee"; persistMarketing(); }}>Terminer</button>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
     </Panel>
   );
 }
 
 export function ViewCommercial_contenus() {
+  useData();
+  const [titre, setTitre] = useState("");
+  const [type, setType] = useState("Visuel");
+  const [lien, setLien] = useState("");
+  const list = marketingStore().contenus;
+  const ajouter = () => {
+    if (!titre.trim()) { toast("Indiquez un titre."); return; }
+    list.unshift({
+      id: uid("cnt"), titre: titre.trim(), type, lien: lien.trim() || null,
+      date: todayISOGuinee(), par: currentPerson(),
+    });
+    setTitre(""); setLien("");
+    persistMarketing();
+    toast("Contenu enregistré.");
+  };
   return (
-    <Panel title="Contenus & communication">
-      <div className="rowsub">Bibliothèque de contenus, visuels et communiqués — module à détailler en phase suivante, une fois le pipeline commercial validé.</div>
+    <Panel
+      title="Contenus & communication"
+      count={`${list.length}`}
+      sub="Bibliothèque de contenus, visuels et communiqués pour l'équipe commerciale."
+      actions={<button type="button" className="btn gold sm" onClick={ajouter}><Plus size={14} /> Ajouter</button>}
+    >
+      <div className="r-grid" style={{ marginBottom: 12 }}>
+        <input className="field-input" placeholder="Titre" value={titre} onChange={(e) => setTitre(e.target.value)} />
+        <select className="field-input" value={type} onChange={(e) => setType(e.target.value)}>
+          <option>Visuel</option><option>Communiqué</option><option>Brochure</option><option>Vidéo</option>
+        </select>
+        <input className="field-input" placeholder="Lien / référence (optionnel)" value={lien} onChange={(e) => setLien(e.target.value)} />
+      </div>
+      <TableWrap>
+        <table>
+          <thead><tr><th>Titre</th><th>Type</th><th>Lien</th><th>Date</th><th>Par</th></tr></thead>
+          <tbody>
+            {list.length === 0 ? <EmptyRow cols={5}>Aucun contenu — ajoutez le premier ci-dessus.</EmptyRow> : null}
+            {list.map((c: any) => (
+              <tr key={c.id}>
+                <td className="rowtitle">{c.titre}</td>
+                <td>{c.type}</td>
+                <td className="rowsub">{c.lien || "—"}</td>
+                <td className="rowsub">{c.date}</td>
+                <td className="rowsub">{c.par}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
     </Panel>
   );
 }

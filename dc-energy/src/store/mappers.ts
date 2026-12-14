@@ -27,6 +27,7 @@ export function fromDbDemande(r: any) {
     fournisseurProposePar: r.fournisseur_propose_par || null, fournisseurProposeLe: r.fournisseur_propose_le || null,
     controleValideFournisseurPar: r.controle_valide_fournisseur_par || null, controleValideFournisseurLe: r.controle_valide_fournisseur_le || null,
     projetRef: r.projet_ref || null,
+    piecesJointes: r.pieces_jointes ? parseJsonArray(r.pieces_jointes) : null,
     decisionAutorisee: !!r.decision_autorisee, decisionAutoriseePar: r.decision_autorisee_par || null, decisionAutoriseeProfil: r.decision_autorisee_profil || null, decisionAutoriseeLe: r.decision_autorisee_le || null,
     decisionConfirmeePar: r.decision_confirmee_par || null, decisionConfirmeeProfil: r.decision_confirmee_profil || null, decisionConfirmeeLe: r.decision_confirmee_le || null,
     cloturePar: r.cloture_par || null, clotureLe: r.cloture_le || null,
@@ -89,7 +90,9 @@ export function fromDbMarche(r: any) {
 export function fromDbProjetExtension(r: any) {
   return {
     id: r.id, ref: r.ref, nom: r.nom, filiale: r.filiale, description: r.description, budgetPrevisionnel: Number(r.budget_previsionnel) || 0,
-    dateDebut: r.date_debut, dateFinPrevue: r.date_fin_prevue, statut: r.statut, phases: r.phases || [], creePar: r.cree_par, dateCreation: r.date_creation,
+    dateDebut: r.date_debut, dateFinPrevue: r.date_fin_prevue, statut: r.statut, phases: r.phases || [],
+    assigneA: r.assigne_a || null, assigneAId: r.assigne_a_id || null,
+    creePar: r.cree_par, dateCreation: r.date_creation,
   };
 }
 export function fromDbProcedureAO(r: any) {
@@ -232,16 +235,26 @@ export function fromDbPV(r: any) { return { id: r.id, ref: r.ref, filiale: r.fil
 export function fromDbDemandeImpression(r: any) { return { id: r.id, ref: r.ref, filiale: r.filiale, typeDocument: r.type_document, demandeur: r.demandeur, document: r.document, quantite: r.quantite, statut: r.statut, creePar: r.cree_par, dateCreation: r.date_creation, traitePar: r.traite_par, dateTraitement: r.date_traitement }; }
 export function fromDbNoteService(r: any) { return { id: r.id, ref: r.ref, filiale: r.filiale || null, titre: r.titre, contenu: r.contenu, destinataires: r.destinataires, creePar: r.cree_par, dateCreation: r.date_creation }; }
 export function fromDbEmploye(r: any) {
+  const approvalExempt = !!r.approval_exempt;
+  // Null statut means the dossier is already in the system (admin create with
+  // exemption, or a direct Supabase insert) — never invent "attente_controle_interne".
+  // Only the RH nouveau-dossier flow writes that status explicitly.
+  let statutValidationDG = r.statut_validation_dg || null;
+  if (!statutValidationDG) {
+    statutValidationDG = approvalExempt ? "exempt_admin" : "actif";
+  }
   return {
     id: r.id,
     ref: r.ref,
     nom: r.nom,
     poste: r.poste,
-    filiale: r.filiale,
+    filiale: r.filiale || "DC Energy",
     dateEmbauche: r.date_embauche,
     salaireBase: Number(r.salaire_base) || 0,
     typeContrat: r.type_contrat,
-    statutValidationDG: r.statut_validation_dg || "attente_controle_interne",
+    statutValidationDG,
+    approvalExempt,
+    approvalExemptReason: r.approval_exempt_reason || null,
     valideParDG: r.valide_par_dg,
     dateValidationDG: r.date_validation_dg,
     controleValidePar: r.controle_valide_par,
@@ -254,6 +267,9 @@ export function fromDbEmploye(r: any) {
     department: r.department || null,
     positionLevel: r.position_level || "employee",
     positionCode: r.position_code || null,
+    modificationEnAttente: r.modification_en_attente || null,
+    dateFinEssai: r.date_fin_essai || null,
+    dateSortie: r.date_sortie || null,
   };
 }
 export function fromDbContratTravail(r: any) {
@@ -262,13 +278,51 @@ export function fromDbContratTravail(r: any) {
     statut: r.statut || "attente_controle_interne", controleValidePar: r.controle_valide_par, controleValideLe: r.controle_valide_le,
     valideParDG: r.valide_par_dg, dateValidationDG: r.date_validation_dg, motifRejet: r.motif_rejet,
     creePar: r.cree_par, dateCreation: r.date_creation, filiale: r.filiale || null,
+    decisionRenouvellement: r.decision_renouvellement || (r.date_fin ? "a_decider" : null),
+    alerteEnvoyeeLe: r.alerte_envoyee_le || null,
+    dateFinEssai: r.date_fin_essai || null,
   };
 }
+export function fromDbEmployeDocument(r: any) {
+  return {
+    id: r.id, ref: r.ref, employeRef: r.employe_ref, employeNom: r.employe_nom, typeDocument: r.type_document,
+    fichier: r.fichier, dateExpiration: r.date_expiration || null, obligatoire: !!r.obligatoire,
+    statut: r.statut || "fourni", creePar: r.cree_par, filiale: r.filiale || null, dateCreation: r.date_creation,
+  };
+}
+export function fromDbCandidat(r: any) {
+  return {
+    id: r.id, ref: r.ref, nom: r.nom, posteVise: r.poste_vise, department: r.department || null,
+    email: r.email || null, telephone: r.telephone || null, stage: r.stage || "recu", notes: r.notes || null,
+    employeRef: r.employe_ref || null, creePar: r.cree_par, filiale: r.filiale || null,
+    dateCreation: r.date_creation, dateMiseAJour: r.date_mise_a_jour,
+  };
+}
+export function fromDbOnboarding(r: any) {
+  return {
+    id: r.id, ref: r.ref, employeRef: r.employe_ref, employeNom: r.employe_nom,
+    items: Array.isArray(r.items) ? r.items : (r.items ? parseJsonArray(r.items) : []),
+    statut: r.statut || "en_cours", creePar: r.cree_par, filiale: r.filiale || null,
+    dateCreation: r.date_creation, dateCloture: r.date_cloture || null,
+  };
+}
+function isoDateOnly(v: any): string {
+  if (v == null || v === "") return "";
+  const s = String(v);
+  return s.length >= 10 ? s.slice(0, 10) : s;
+}
 export function fromDbConge(r: any) {
-  return { id: r.id, ref: r.ref, employeRef: r.employe_ref, employeNom: r.employe_nom, type: r.type, dateDebut: r.date_debut, dateFin: r.date_fin, jours: r.jours, motif: r.motif, statut: r.statut, valideParDG: r.valide_par_dg, dateValidation: r.date_validation, creePar: r.cree_par, dateCreation: r.date_creation, filiale: r.filiale || null };
+  return {
+    id: r.id, ref: r.ref, employeRef: r.employe_ref, employeNom: r.employe_nom, type: r.type,
+    dateDebut: isoDateOnly(r.date_debut), dateFin: isoDateOnly(r.date_fin), jours: r.jours, motif: r.motif, statut: r.statut,
+    valideParDG: r.valide_par_dg, dateValidation: r.date_validation,
+    controleValidePar: r.controle_valide_par || null, controleValideLe: r.controle_valide_le || null,
+    motifRejet: r.motif_rejet || null,
+    creePar: r.cree_par, dateCreation: r.date_creation, filiale: r.filiale || null,
+  };
 }
 export function fromDbPointage(r: any) {
-  return { id: r.id, employeRef: r.employe_ref, employeNom: r.employe_nom, date: r.date, type: r.type, minutesRetard: r.minutes_retard, commentaire: r.commentaire, creePar: r.cree_par, filiale: r.filiale || null };
+  return { id: r.id, employeRef: r.employe_ref, employeNom: r.employe_nom, date: isoDateOnly(r.date), type: r.type, minutesRetard: r.minutes_retard, commentaire: r.commentaire, creePar: r.cree_par, filiale: r.filiale || null };
 }
 export function fromDbPerformance(r: any) {
   return { id: r.id, ref: r.ref, employeRef: r.employe_ref, employeNom: r.employe_nom, mois: r.mois, joursRetard: r.jours_retard, joursAbsence: r.jours_absence, deductionPct: Number(r.deduction_pct) || 0, montantDeduction: Number(r.montant_deduction) || 0, commentaire: r.commentaire, creePar: r.cree_par, dateCreation: r.date_creation, filiale: r.filiale || null };

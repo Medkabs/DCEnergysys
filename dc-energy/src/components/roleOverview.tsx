@@ -423,70 +423,74 @@ export function RoleOverview({ model }: { model: RoleOverviewModel }) {
       </div>
 
       <div className="crm-layout">
-        <div className="crm-grid">
-          <Card title={model.primary.title} icon={<PackageCheck size={16} />}>
-            <div className="crm-big" style={{ color: kpiInk(model.primary.good) }}>{model.primary.big}</div>
-            <div className="crm-sub">{model.primary.sub}</div>
-            <ProgressSplit
-              value={model.primary.progress}
-              leftLabel={model.primary.leftLabel}
-              leftValue={model.primary.leftValue}
-              rightLabel={model.primary.rightLabel}
-              rightValue={model.primary.rightValue}
-            />
-          </Card>
+        <div className="crm-board">
+          <div className="crm-grid">
+            <Card title={model.primary.title} icon={<PackageCheck size={16} />}>
+              <div className="crm-big" style={{ color: kpiInk(model.primary.good) }}>{model.primary.big}</div>
+              <div className="crm-sub">{model.primary.sub}</div>
+              <ProgressSplit
+                value={model.primary.progress}
+                leftLabel={model.primary.leftLabel}
+                leftValue={model.primary.leftValue}
+                rightLabel={model.primary.rightLabel}
+                rightValue={model.primary.rightValue}
+              />
+            </Card>
 
-          <Card title={model.gauge.title} icon={<RefreshCw size={16} />}>
-            <SemiGauge
-              value={model.gauge.value}
-              leftLabel={model.gauge.leftLabel}
-              leftValue={model.gauge.leftValue}
-              rightLabel={model.gauge.rightLabel}
-              rightValue={model.gauge.rightValue}
-            />
-          </Card>
+            <Card title={model.gauge.title} icon={<RefreshCw size={16} />}>
+              <SemiGauge
+                value={model.gauge.value}
+                leftLabel={model.gauge.leftLabel}
+                leftValue={model.gauge.leftValue}
+                rightLabel={model.gauge.rightLabel}
+                rightValue={model.gauge.rightValue}
+              />
+            </Card>
+          </div>
 
-          <Card title={model.trend.title} wide icon={<AlertTriangle size={16} />}>
-            <div className="crm-card-top">
-              <div className="crm-big" style={{ color: kpiInk(model.trend.good) }}>{model.trend.big}<span className="crm-big-unit">%</span></div>
-              <div className="crm-card-side">
-                <div>{model.trend.sideLabel}</div>
-                <div><b>{model.trend.sideValue}</b></div>
+          <div className="crm-grid-scroll">
+            <Card title={model.trend.title} icon={<AlertTriangle size={16} />}>
+              <div className="crm-card-top">
+                <div className="crm-big" style={{ color: kpiInk(model.trend.good) }}>{model.trend.big}<span className="crm-big-unit">%</span></div>
+                <div className="crm-card-side">
+                  <div>{model.trend.sideLabel}</div>
+                  <div><b>{model.trend.sideValue}</b></div>
+                </div>
               </div>
-            </div>
-            <AreaTrend values={model.trend.values} labels={model.trend.labels} accent={kpiColor(model.trend.good)} formatValue={model.trend.formatValue} />
-            <div className="crm-mini-grid">
-              {model.trend.minis.map((m) => <div key={m.label}><span>{m.label}</span><b>{m.value}</b></div>)}
-            </div>
-          </Card>
-
-          <Card title={model.bars.title} wide icon={<FolderCheck size={16} />}>
-            <div className="crm-card-top">
-              <div className="crm-big" style={{ color: kpiInk(model.bars.good) }}>{model.bars.big}<span className="crm-big-unit">%</span></div>
-              <div className="crm-card-side">
-                <div>{model.bars.sideLabel}</div>
-                <div><b>{model.bars.sideValue}</b></div>
+              <AreaTrend values={model.trend.values} labels={model.trend.labels} accent={kpiColor(model.trend.good)} formatValue={model.trend.formatValue} />
+              <div className="crm-mini-grid">
+                {model.trend.minis.map((m) => <div key={m.label}><span>{m.label}</span><b>{m.value}</b></div>)}
               </div>
-            </div>
-            <SparkBars values={model.bars.values} labels={model.bars.labels} accent="#1685c0" tall formatValue={model.bars.formatValue} />
-            <div className="crm-mini-grid">
-              {model.bars.minis.map((m) => <div key={m.label}><span>{m.label}</span><b>{m.value}</b></div>)}
-            </div>
-          </Card>
+            </Card>
 
-          <Card title={model.volumes.title} wide className="full" icon={<FolderCheck size={16} />}>
-            <div className="crm-card-top">
-              <div className="crm-big" style={{ color: kpiInk(model.volumes.good) }}>{model.volumes.big}<span className="crm-big-unit">%</span></div>
-              <div className="crm-card-side">
-                <div>{model.volumes.sideLabel}</div>
-                <div><b>{model.volumes.sideValue}</b></div>
+            <Card title={model.bars.title} icon={<FolderCheck size={16} />}>
+              <div className="crm-card-top">
+                <div className="crm-big" style={{ color: kpiInk(model.bars.good) }}>{model.bars.big}<span className="crm-big-unit">%</span></div>
+                <div className="crm-card-side">
+                  <div>{model.bars.sideLabel}</div>
+                  <div><b>{model.bars.sideValue}</b></div>
+                </div>
               </div>
-            </div>
-            <AreaTrend values={model.volumes.values} labels={model.volumes.labels} accent={kpiColor(model.volumes.good)} formatValue={model.volumes.formatValue} />
-            <div className="crm-mini-grid">
-              {model.volumes.minis.map((m) => <div key={m.label}><span>{m.label}</span><b>{m.value}</b></div>)}
-            </div>
-          </Card>
+              <SparkBars values={model.bars.values} labels={model.bars.labels} accent="#1685c0" tall formatValue={model.bars.formatValue} />
+              <div className="crm-mini-grid">
+                {model.bars.minis.map((m) => <div key={m.label}><span>{m.label}</span><b>{m.value}</b></div>)}
+              </div>
+            </Card>
+
+            <Card title={model.volumes.title} icon={<FolderCheck size={16} />}>
+              <div className="crm-card-top">
+                <div className="crm-big" style={{ color: kpiInk(model.volumes.good) }}>{model.volumes.big}<span className="crm-big-unit">%</span></div>
+                <div className="crm-card-side">
+                  <div>{model.volumes.sideLabel}</div>
+                  <div><b>{model.volumes.sideValue}</b></div>
+                </div>
+              </div>
+              <AreaTrend values={model.volumes.values} labels={model.volumes.labels} accent={kpiColor(model.volumes.good)} formatValue={model.volumes.formatValue} />
+              <div className="crm-mini-grid">
+                {model.volumes.minis.map((m) => <div key={m.label}><span>{m.label}</span><b>{m.value}</b></div>)}
+              </div>
+            </Card>
+          </div>
         </div>
 
         <aside className="crm-assistant">

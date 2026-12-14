@@ -3,6 +3,7 @@ import { AlertTriangle, Paperclip, Printer } from "lucide-react";
 import { DATA, commit, currentFiliale, useData } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
 import { dbInsert, dbUpdate, insertAvecRefUnique } from "@/lib/db";
+import { prevenirDG } from "@/lib/notifierDG";
 import { canRequestDeletion, submitDeletionRequest } from "@/lib/deletionRequests";
 import { Modal, closeModal, openModal, promptDialog, toast } from "@/lib/ui";
 import { PJ, parsePJ, pjLabelHtml, printHtml, uploadAttachment, ACCEPT_DOCUMENTS } from "@/lib/documents";
@@ -198,6 +199,7 @@ export function controleVerifierDecaissement(id: string) {
   d.controleVerifiePar = currentPerson(); d.controleVerifieLe = todayISOGuinee();
   logValidation({ dossier: d.ref, action: "Décaissement conforme — transmis au DG", montant: d.montant || 0 });
   toast(`${d.ref} vérifié par le Contrôle Interne — transmis au DG/DGA pour validation.`);
+  prevenirDG(`Décaissement ${d.ref} — ${d.objet || ""} (${d.montant || 0} GNF) attend votre validation.`);
   commit();
   dbUpdate("decaissements", d.ref, { statut: d.statut, jours: d.jours, controle_verifie_par: d.controleVerifiePar, controle_verifie_le: d.controleVerifieLe }).then((ok) => {
     if (!ok) { Object.assign(d, prev); toast(`Échec — la vérification de ${d.ref} n'a pas été enregistrée, réessaie.`); commit(); }
@@ -224,6 +226,7 @@ export async function controleRejeterDecaissement(id: string) {
 export function dgValiderDecaissement(id: string) {
   const d = findDc(id);
   if (!d) return;
+  if (d.statut !== "attente_dg" || !d.controleVerifiePar) { toast(`${d.ref} : le décaissement doit d'abord être vérifié par le Contrôle interne.`); return; }
   const prev = { statut: d.statut, jours: d.jours, dgValidePar: d.dgValidePar, dgValideLe: d.dgValideLe };
   d.statut = "attente_decaissement"; d.jours = 0;
   d.dgValidePar = currentPerson(); d.dgValideLe = todayISOGuinee();
@@ -294,6 +297,10 @@ export async function decaisserFileChange(file: File | null | undefined): Promis
 export function comptableDecaisser(id: string, pieceJointe: string | null, parBanque = false) {
   const d = findDc(id);
   if (!d) return;
+  if (d.statut !== "attente_decaissement" || !d.controleVerifiePar || !d.dgValidePar) {
+    toast(`${d.ref} : décaissement impossible — il doit être vérifié par le Contrôle interne puis validé par le DG / DGA.`);
+    return;
+  }
   const prev = { statut: d.statut, jours: d.jours, decaisseLe: d.decaisseLe, decaissePar: d.decaissePar, pieceJointe: d.pieceJointe };
   d.statut = "decaisse"; d.jours = 0; d.decaisseLe = todayISOGuinee(); d.decaissePar = currentPerson();
   d.pieceJointe = pieceJointe || d.pieceJointe || null;

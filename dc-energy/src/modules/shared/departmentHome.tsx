@@ -1,9 +1,8 @@
 import { Building2, UserRound, Users } from "lucide-react";
 import { Empty, Greet, Kpi, KpiGrid, Panel } from "@/components/kit";
 import { useData } from "@/store/data";
+import { positionMetierLabel } from "@/store/positionAccess";
 import { go, useSession } from "@/store/session";
-import { POSITION_LABELS } from "@/store/roles";
-
 const DEPARTMENT_LABELS: Record<string, string> = {
   achats: "Achats",
   comptabilite: "Comptabilité",
@@ -45,9 +44,30 @@ export function ViewDepartmentHome() {
   return (
     <>
       <Greet
-        title={isDirector ? `Vue de direction — ${departmentLabel}` : `Mon espace — ${departmentLabel}`}
-        sub={`${profileName(profile)} · ${POSITION_LABELS[role.positionLevel]} · ${role.scope}`}
+        title={isDirector
+          ? (department === "comptabilite" ? `Vue Chef Comptable — ${departmentLabel}` : `Vue de direction — ${departmentLabel}`)
+          : `Mon espace — ${departmentLabel}`}
+        sub={`${profileName(profile)} · ${positionMetierLabel(role.positionLevel, department)} · ${role.scope}`}
       />
+
+      <div style={{ marginBottom: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="btn gold sm" onClick={() => go("mon_rh")}>Ouvrir Mon RH</button>
+        {["achats", "commercial", "operations", "comptabilite", "controle", "transitaire", "rh", "projets_marches", "secretariat_general"].includes(department) ? (
+          <button type="button" className="btn ghost sm" onClick={() => go(department === "transitaire" || (department === "operations" && role.key === "transitaire") ? "transit_file" : department === "controle" ? "attente" : "pilotage_equipe")}>
+            {department === "transitaire" || role.key === "transitaire"
+              ? "File chargements"
+              : department === "secretariat_general"
+                ? "File impressions"
+                : department === "projets_marches"
+                  ? "Échéances AO"
+                  : department === "controle"
+                    ? (isDirector ? "File unique CI" : "Ma file")
+                  : isDirector
+                    ? (department === "comptabilite" ? "Pilotage Chef Comptable" : "Pilotage équipe")
+                    : "Mes dossiers"}
+          </button>
+        ) : null}
+      </div>
 
       {isDirector ? (
         <>
@@ -64,7 +84,7 @@ export function ViewDepartmentHome() {
                     {directReports.map((account: any) => (
                       <tr key={account.id}>
                         <td className="rowtitle">{profileName(account)}</td>
-                        <td>{POSITION_LABELS[account.position_level as keyof typeof POSITION_LABELS] || "Employé"}</td>
+                        <td>{positionMetierLabel(account.position_level, department)}</td>
                         <td><span className="tag tag-neutral">{account.role || "—"}</span></td>
                       </tr>
                     ))}
@@ -81,7 +101,7 @@ export function ViewDepartmentHome() {
         >
           <div className="row wrap" style={{ gap: 10 }}>
             <span className="tag tag-neutral"><Building2 size={13} /> {departmentLabel}</span>
-            <span className="tag tag-neutral">{POSITION_LABELS[role.positionLevel]}</span>
+            <span className="tag tag-neutral">{positionMetierLabel(role.positionLevel, department)}</span>
           </div>
           <div className="rowsub" style={{ marginTop: 14 }}>
             {manager

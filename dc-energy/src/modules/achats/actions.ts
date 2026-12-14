@@ -2,6 +2,7 @@ import { DATA, commit } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
 import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
 import { closeModal, promptDialog, toast } from "@/lib/ui";
+import { prevenirDG } from "@/lib/notifierDG";
 import { uploadAttachment, printHtml } from "@/lib/documents";
 import { escapeHtml, fmtGNF, todayISOGuinee, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
@@ -47,6 +48,7 @@ export function achatsValider(id: any) {
   d.statut = "attente_dg"; d.jours = 0;
   d.achatsValidePar = currentPerson(); d.achatsValideLe = todayISOGuinee();
   toast(`${d.ref} validée — transmise au Directeur Général pour confirmation.`);
+  prevenirDG(`Demande d'achat ${d.ref} — ${d.titre || ""} (${d.montant || 0} GNF) attend votre confirmation.`);
   commit();
   dbUpdate("demandes_achat", d.ref, { statut: d.statut, jours: d.jours, achats_valide_par: d.achatsValidePar, achats_valide_le: d.achatsValideLe }).then((ok) => {
     if (!ok) { Object.assign(d, prev); toast(`Échec — la validation de ${d.ref} n'a pas été enregistrée, réessaie.`); commit(); }
@@ -168,6 +170,7 @@ export function controleValiderFournisseurAchat(demandeId: any) {
   d.statut = "attente_validation_dg_fournisseur"; d.jours = 0;
   logValidation({ dossier: d.ref, action: "Fournisseur visé — transmis à la Direction", montant: d.montant || 0, motif: d.offreRetenue.fournisseur });
   toast(`${d.ref} — fournisseur visé par le Contrôle Interne, transmis à la Direction pour validation finale.`);
+  prevenirDG(`Fournisseur retenu pour ${d.ref} — validation DG requise.`);
   commit();
   dbUpdate("demandes_achat", d.ref, { statut: d.statut, jours: d.jours, motif_selection: d.motifSelection, controle_valide_fournisseur_par: d.controleValideFournisseurPar, controle_valide_fournisseur_le: d.controleValideFournisseurLe }).then((ok) => {
     if (!ok) { Object.assign(d, prev); toast(`Échec — la transmission de ${d.ref} à la Direction n'a pas été enregistrée, réessaie.`); commit(); }

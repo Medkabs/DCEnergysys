@@ -2,7 +2,9 @@
 import { useEffect, useState } from "react";
 import { dossierEnRetard, getAppConfig } from "@/store/appConfig";
 import { DATA, commit, persistProcedureState, scoped, useData } from "@/store/data";
-import { currentDirection, currentPerson, go } from "@/store/session";
+import { isExecutiveConsult } from "@/store/positionAccess";
+import { currentDirection, currentPerson, currentProfile, go } from "@/store/session";
+// currentDirection() already resolves to acting-as for DG/DGA
 import { dbInsert, dbUpdate, nextRefFrais, sb } from "@/lib/db";
 import { toast, closeModal, openModal, Modal } from "@/lib/ui";
 import { exportToExcel } from "@/lib/documents";
@@ -11,6 +13,9 @@ import { fmtGNF, fmtLitres, parseFrenchDateObj, todayISOGuinee, uid } from "@/li
 import { workflowStageLabel } from "@/lib/workflowApproval";
 import { Panel, Kpi, KpiGrid, TableWrap, EmptyRow, Empty } from "@/components/kit";
 import { stockEnAttentePar } from "@/modules/operations/helpers";
+import { ciSodBloque } from "@/modules/controle/ciControl";
+import { refuserSortie, visasDe, viserControle, viserDG } from "@/store/sortiesArgent";
+import { openNouvelleSortieCaisse } from "@/modules/comptable/sorties";
 
 function ensureManuel() {
   if (!DATA.caisse) DATA.caisse = { ouverture: null, mouvements: [], appros: [], comptages: [] };
@@ -33,14 +38,9 @@ export function logValidation(entry: { dossier: string; action: string; montant?
   });
 }
 
-/** The controller never decides a file he created. */
+/** The controller never decides a file he created — règles SoD production (profil / identité). */
 export function controleNePeutPasDecider(ref: string, ...auteurs: (string | null | undefined)[]) {
-  const me = currentPerson().trim().toLowerCase();
-  if (!me) return false;
-  const sien = auteurs.some((nom) => String(nom || "").trim().toLowerCase() === me);
-  if (!sien) return false;
-  toast(`${ref} est votre propre demande. Elle suit le circuit normal et ne peut pas être visée par vous.`);
-  return true;
+  return ciSodBloque(ref, auteurs);
 }
 
 export function archiverSuppression(row: { ref: string; titre?: string; motif?: string; ap?: string[]; typeAchat?: string; fournisseur?: string; montant?: number; etape?: string }) {
@@ -75,23 +75,35 @@ function joursOuvresDepuis(d: Date): number {
   return n;
 }
 
-/** Délai maximum au Contrôle Interne (manuel §7.2) : 24 h, 48 h ou 5 jours ouvrés. */
+/** Délai maximum au Contrôle Interne (manuel §7.2) — valeurs lues dans la config CI. */
+export function delaiCILimite(delai: "24h" | "48h" | "5j"): { heures?: number; joursOuvres?: number; label: string } {
+  const cfg = getAppConfig();
+  if (delai === "5j") {
+    const jours = Math.max(1, Number(cfg.delaiCiLongJours) || 5);
+    return { joursOuvres: jours, label: `${jours} jour${jours > 1 ? "s" : ""} ouvré${jours > 1 ? "s" : ""}` };
+  }
+  const heures = Math.max(1, Number(delai === "24h" ? cfg.delaiCiCourtHeures : cfg.delaiCiStandardHeures) || (delai === "24h" ? 24 : 48));
+  return { heures, label: `${heures}h` };
+}
+
 export function delaiCIDepasse(depuis: any, delai: "24h" | "48h" | "5j"): boolean {
   const d = dateDe(depuis);
   if (!d) return false;
-  if (delai === "5j") return joursOuvresDepuis(d) > 5;
-  return Date.now() - d.getTime() > (delai === "24h" ? 24 : 48) * 3600000;
+  const lim = delaiCILimite(delai);
+  if (lim.joursOuvres != null) return joursOuvresDepuis(d) > lim.joursOuvres;
+  return Date.now() - d.getTime() > (lim.heures || 24) * 3600000;
 }
 
 export function DelaiCI({ depuis, delai }: { depuis: any; delai: "24h" | "48h" | "5j" }) {
   if (!delaiCIDepasse(depuis, delai)) return null;
-  const label = delai === "5j" ? "5 jours ouvrés" : delai;
-  return <div className="lateflag">Délai dépassé ({label})</div>;
+  return <div className="lateflag">Délai dépassé ({delaiCILimite(delai).label})</div>;
 }
 
 function sauverProcedure() {
-  persistProcedureState();
   commit();
+  void persistProcedureState().then((ok) => {
+    if (!ok) toast("Échec d'enregistrement de la caisse / restes à payer — réessaie.");
+  });
 }
 
 /** Sortie de caisse liée à un décaissement. « Payé par banque » ne touche pas le solde. */
@@ -106,7 +118,10 @@ export function sortieCaisseDecaissement(ref: string, montant: number, parBanque
     sens: "sortie", libelle: `Décaissement ${ref}`, montant, date: DATA.today, iso: todayISOGuinee(),
     par: currentPerson(), piece: true, dossier: ref,
   });
-  persistProcedureState();
+  commit();
+  void persistProcedureState().then((ok) => {
+    if (!ok) toast("Échec d'enregistrement de la sortie de caisse liée au décaissement — réessaie.");
+  });
 }
 
 function soldeCaisse(): number | null {
@@ -201,7 +216,7 @@ export function ViewGestionStockConsult() {
   const stock = data.stockCarburant || {};
   const mouvements = (data.mouvementsStock || []).slice().reverse();
   return (
-    <Panel title="Gestion de stock & GAPD — consultation" sub="Même vue que les Opérations, sans saisie. Les sorties suivent les BL livrés ; un chargement non encore liquidé sort du stock au passage « Chargé » du transitaire.">
+    <Panel title="Gestion de stock & GAPD — consultation" sub="Même vue que les Opérations, sans saisie. Les sorties suivent les BL livrés ; un chargement non encore liquidé sort du stock au passage « Chargé » (Transit).">
       <KpiGrid>
         <Kpi label="Gasoil" value={fmtLitres(stock.Gasoil || 0)} />
         <Kpi label="Essence" value={fmtLitres(stock.Essence || 0)} />
@@ -297,7 +312,15 @@ function HistoriqueTable({ lignes }: { lignes: any[] }) {
             {visibles.length === 0 ? <EmptyRow cols={8}>Aucune validation enregistrée.</EmptyRow> : null}
             {visibles.map((h, i) => (
               <tr key={i}>
-                <td>{h.quand || "—"}</td><td className="ref">{h.dossier}</td><td>{h.type}</td><td>{h.filiale || FILIALE}</td>
+                <td>{h.quand || "—"}</td>
+                <td className="ref">
+                  {h.dossier ? (
+                    <button type="button" className="btn ghost sm" onClick={() => { void import("@/modules/controle/ciHub").then((m) => m.openDossier360(String(h.dossier))); }}>
+                      {h.dossier}
+                    </button>
+                  ) : "—"}
+                </td>
+                <td>{h.type}</td><td>{h.filiale || FILIALE}</td>
                 <td className="amount">{h.montant ? fmtGNF(h.montant) : "—"}</td><td>{h.action}</td><td>{h.qui}</td><td className="rowsub">{h.motif || "—"}</td>
               </tr>
             ))}
@@ -391,10 +414,20 @@ export function ViewCaisseJournal() {
     const ecart = compte - solde;
     const explication = ecart ? prompt("Écart constaté — explication écrite obligatoire") || "" : "";
     if (ecart && !explication.trim()) { toast("Un écart exige une explication écrite."); return; }
-    c.comptages.push({ journalId: "local", date: DATA.today, iso: todayISOGuinee(), compte, solde, ecart, explication, par: currentPerson() });
-    void dbInsert("caisse_comptages", { date: DATA.today, compte, solde, ecart, surprise: false, explication: explication || null, filiale: FILIALE });
+    const row = { journalId: "local", date: DATA.today, iso: todayISOGuinee(), compte, solde, ecart, explication, par: currentPerson() };
+    c.comptages.push(row);
     if (ecart) c.mouvements.push({ sens: ecart > 0 ? "entree" : "sortie", libelle: `Ajustement inventaire — ${explication}`, montant: Math.abs(ecart), date: DATA.today, iso: todayISOGuinee(), par: currentPerson(), piece: true });
     sauverProcedure();
+    void dbInsert("caisse_comptages", { date: DATA.today, compte, solde, ecart, surprise: false, explication: explication || null, filiale: FILIALE }).then((ins) => {
+      if (!ins) {
+        c.comptages = c.comptages.filter((x: any) => x !== row);
+        toast("Échec — le comptage n'a pas été enregistré, réessaie.");
+        commit();
+        return;
+      }
+      row.journalId = ins.id;
+      commit();
+    });
   };
   return (
     <>
@@ -413,7 +446,7 @@ export function ViewCaisseJournal() {
           <input className="field-input" placeholder="Libellé (pièce obligatoire)" value={libelle} onChange={(e) => setLibelle(e.target.value)} />
           <input className="field-input" placeholder="Montant" value={montant} onChange={(e) => setMontant(e.target.value)} />
           <button className="btn gold sm" type="button" onClick={() => mouvement("entree")}>+ Entrée</button>
-          <button className="btn ghost sm" type="button" onClick={() => mouvement("sortie")}>− Sortie</button>
+          <button className="btn ghost sm" type="button" onClick={() => openNouvelleSortieCaisse()} title="Toute sortie est soumise au Contrôle interne puis au DG / DGA">− Sortie (à valider)</button>
           <button className="btn ghost sm" type="button" onClick={compter}>Comptage de caisse</button>
         </div>
         <TableWrap>
@@ -437,16 +470,39 @@ function moisDe(v: any): string {
   return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` : "";
 }
 
+async function viserApproCI(a: any) {
+  if (controleNePeutPasDecider(a.ref, a.par)) return;
+  if (!(await viserControle(a.ref, a.par))) return;
+  logValidation({ dossier: a.ref, action: "Approvisionnement de caisse conforme — transmis au DG", montant: a.montant });
+  toast(`${a.ref} vérifié — transmis au DG / DGA pour accord.`);
+}
+
+async function refuserApproCI(a: any) {
+  if (controleNePeutPasDecider(a.ref, a.par)) return;
+  const motif = (prompt("Motif du refus (obligatoire)") || "").trim();
+  if (!motif) { toast("Le refus exige un motif."); return; }
+  if (!(await refuserSortie(a.ref, "controle", motif))) return;
+  a.statut = "refusee";
+  a.motif = motif;
+  sauverProcedure();
+  logValidation({ dossier: a.ref, action: "Approvisionnement de caisse refusé (Contrôle)", montant: a.montant, motif });
+  toast(`${a.ref} refusé — retour au Comptable.`);
+}
+
 function ApprosConsultation() {
+  useData();
+  ensureManuel();
   const appros = DATA.caisse.appros;
   const [mois, setMois] = useState("");
   const moisListe = Array.from(new Set(appros.map((a: any) => moisDe(a.iso || a.date)).filter(Boolean))).sort().reverse() as string[];
   const list = appros.filter((a: any) => !mois || moisDe(a.iso || a.date) === mois);
+  const aViser = list.filter((a: any) => a.statut === "attente_direction" && !visasDe(a.ref).controle && !visasDe(a.ref).refus);
   const groupes: [string, (a: any) => boolean][] = [
-    ["En attente de la Direction", (a) => a.statut === "attente_direction"],
+    ["À viser (Contrôle interne)", (a) => a.statut === "attente_direction" && !visasDe(a.ref).controle && !visasDe(a.ref).refus],
+    ["Visés — en attente Direction", (a) => a.statut === "attente_direction" && !!visasDe(a.ref).controle],
     ["Accordées, non réceptionnées", (a) => a.statut === "accordee"],
     ["Reçues", (a) => a.statut === "recue"],
-    ["Refusées", (a) => a.statut === "refusee"],
+    ["Refusées", (a) => a.statut === "refusee" || !!visasDe(a.ref).refus],
   ];
   const alertesDe = (a: any) => {
     const out: string[] = [];
@@ -456,30 +512,46 @@ function ApprosConsultation() {
     return out;
   };
   return (
-    <Panel title="Approvisionnements de caisse" count={`${list.length}`} sub="Consultation — tout le circuit des approvisionnements."
+    <Panel
+      title="Approvisionnements de caisse"
+      count={`${aViser.length} à viser`}
+      sub="Vérifie ou refuse chaque demande avant transmission au DG / DGA. Circuit : Comptable → Contrôle → Direction → réception."
       actions={<select className="field-input" value={mois} onChange={(e) => setMois(e.target.value)}>
         <option value="">Tous les mois</option>
         {moisListe.map((m) => <option key={m} value={m}>{m}</option>)}
-      </select>}>
+      </select>}
+    >
       {groupes.map(([titre, f]) => {
         const rows = list.filter(f);
+        const actions = titre.startsWith("À viser");
         return (
           <div key={titre} style={{ marginBottom: 14 }}>
             <div className="rowsub" style={{ fontWeight: 700, margin: "6px 0" }}>{titre} ({rows.length})</div>
             <TableWrap>
               <table>
-                <thead><tr><th>Réf.</th><th>Demandé</th><th>Solde à la demande</th><th>Décision</th><th>Réception</th><th>Motif</th><th>Alertes</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Réf.</th><th>Demandé</th><th>Solde à la demande</th><th>Décision</th><th>Réception</th><th>Motif</th><th>Alertes</th>
+                    {actions ? <th></th> : null}
+                  </tr>
+                </thead>
                 <tbody>
-                  {rows.length === 0 ? <EmptyRow cols={7}>Aucune demande.</EmptyRow> : null}
+                  {rows.length === 0 ? <EmptyRow cols={actions ? 8 : 7}>Aucune demande.</EmptyRow> : null}
                   {rows.map((a: any) => (
                     <tr key={a.ref}>
-                      <td><div className="ref">{a.ref}</div><div className="rowsub">{a.date} · {a.par}</div></td>
+                      <td><div className="ref">{a.ref}</div><div className="rowsub">{a.date} · {a.par}</div><div className="rowsub">{a.prevu || ""}</div></td>
                       <td className="amount">{fmtGNF(a.montant)}</td>
                       <td>{a.soldeDemande == null ? "—" : fmtGNF(a.soldeDemande)}</td>
-                      <td className="rowsub">{a.montantAccorde != null ? `${fmtGNF(a.montantAccorde)} · ${a.decidePar || "Direction"} · ${a.source || "—"}` : "—"}</td>
+                      <td className="rowsub">{a.montantAccorde != null ? `${fmtGNF(a.montantAccorde)} · ${a.decidePar || "Direction"} · ${a.source || "—"}` : visasDe(a.ref).controle ? `Visé CI · ${visasDe(a.ref).controle!.par}` : "—"}</td>
                       <td className="rowsub">{a.montantRecu != null ? `${fmtGNF(a.montantRecu)} · ${a.pieceReception ? "Pièce jointe" : "Sans pièce"}` : "—"}</td>
-                      <td className="rowsub">{a.motif || "—"}</td>
+                      <td className="rowsub">{a.motif || visasDe(a.ref).refus?.motif || "—"}</td>
                       <td>{alertesDe(a).map((x) => <div key={x} className="lateflag">{x}</div>)}</td>
+                      {actions ? (
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          <button className="btn gold sm" type="button" onClick={() => void viserApproCI(a)}>Viser → DG</button>{" "}
+                          <button className="btn danger sm" type="button" onClick={() => void refuserApproCI(a)}>Refuser</button>
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>
@@ -513,10 +585,11 @@ export function ViewApprosCaisse({ decide = false }: { decide?: boolean }) {
                 <td>{a.statut}{dossierEnRetard(a.jours) ? " · retard" : ""}</td>
                 <td>{a.soldeDemande == null ? "—" : fmtGNF(a.soldeDemande)}</td>
                 <td>
-                  {decide && a.statut === "attente_direction" && (
+                  {decide && a.statut === "attente_direction" && !visasDe(a.ref).controle && <span className="rowsub">{visasDe(a.ref).refus ? `Refusé par le Contrôle : ${visasDe(a.ref).refus!.motif}` : "En attente du Contrôle interne"}</span>}
+                  {decide && a.statut === "attente_direction" && !!visasDe(a.ref).controle && (
                     <>
-                      <button className="btn gold sm" type="button" onClick={() => deciderAppro(a, true)}>Accorder</button>{" "}
-                      <button className="btn danger sm" type="button" onClick={() => deciderAppro(a, false)}>Refuser</button>
+                      <button className="btn gold sm" type="button" onClick={() => void deciderAppro(a, true)}>Accorder</button>{" "}
+                      <button className="btn danger sm" type="button" onClick={() => void deciderAppro(a, false)}>Refuser</button>
                     </>
                   )}
                   {!decide && a.statut === "accordee" && <button className="btn gold sm" type="button" onClick={() => receptionner(a)}>Confirmer la réception</button>}
@@ -543,7 +616,7 @@ function DemandeApproModal() {
         ref: `APR-${Date.now().toString().slice(-6)}`, montant: n, prevu, urgence, statut: "attente_direction",
         soldeDemande: soldeCaisse(), jours: 0, date: DATA.today, iso: todayISOGuinee(), par: currentPerson(),
       });
-      sauverProcedure(); closeModal(); toast("Demande transmise au DG / DGA.");
+      sauverProcedure(); closeModal(); toast("Demande transmise au Contrôle interne, puis au DG / DGA.");
     }}>Transmettre</button></>}>
       <div className="field"><label className="field-label">Montant</label><input className="field-input" value={montant} onChange={(e) => setMontant(e.target.value)} /></div>
       <div className="field"><label className="field-label">Dépenses prévues</label><textarea className="field-input" value={prevu} onChange={(e) => setPrevu(e.target.value)} /></div>
@@ -554,23 +627,30 @@ function DemandeApproModal() {
   );
 }
 
-function deciderAppro(a: any, ok: boolean) {
+async function deciderAppro(a: any, ok: boolean) {
+  if (!visasDe(a.ref).controle) { toast(`${a.ref} : l'approvisionnement doit d'abord être vérifié par le Contrôle interne.`); return; }
   if (!ok) {
     const motif = prompt("Motif du refus (obligatoire)");
     if (!motif?.trim()) { toast("Le refus exige un motif."); return; }
+    if (!(await refuserSortie(a.ref, "dg", motif))) return;
     a.statut = "refusee"; a.motif = motif;
-  } else {
-    const reduit = prompt("Montant accordé (laisser vide pour le montant demandé)", String(a.montant));
-    const n = Number(String(reduit || a.montant).replace(/\s/g, ""));
-    if (!n) return;
-    a.montantAccorde = n;
-    a.decidePar = currentPerson();
-    a.source = prompt("Source des fonds") || "Caisse Direction";
-    a.statut = "accordee";
-    a.dateAccord = todayISOGuinee();
-    logValidation({ dossier: a.ref, action: "Appro de caisse accordé", montant: n });
+    sauverProcedure();
+    logValidation({ dossier: a.ref, action: "Approvisionnement de caisse refusé (DG/DGA)", montant: a.montant, motif });
+    toast(`${a.ref} refusé — retour au Comptable.`);
+    return;
   }
+  const reduit = prompt("Montant accordé (laisser vide pour le montant demandé)", String(a.montant));
+  const n = Number(String(reduit || a.montant).replace(/\s/g, ""));
+  if (!n) return;
+  if (!(await viserDG(a.ref))) return;
+  a.montantAccorde = n;
+  a.decidePar = currentPerson();
+  a.source = prompt("Source des fonds") || "Caisse Direction";
+  a.statut = "accordee";
+  a.dateAccord = todayISOGuinee();
   sauverProcedure();
+  logValidation({ dossier: a.ref, action: "Appro de caisse accordé", montant: n });
+  toast(`${a.ref} accordé — le Comptable peut confirmer la réception.`);
 }
 
 function receptionner(a: any) {
@@ -689,7 +769,7 @@ function ComptageSurpriseModal({ solde }: { solde: number }) {
     const ok = await dbInsert("caisse_comptages", {
       date: DATA.today, compte: n, solde, ecart, surprise: true, temoin: temoin.trim(), observations: observations.trim() || null, filiale: FILIALE,
     });
-    if (!ok) { setBusy(false); return; }
+    if (!ok) { setBusy(false); toast("Échec — le comptage surprise n'a pas été enregistré, réessaie."); return; }
     DATA.caisse.comptages.push({ journalId: ok.id, date: DATA.today, iso: todayISOGuinee(), compte: n, solde, ecart, surprise: true, par: ok.auteur || currentPerson(), temoin: temoin.trim(), observations: observations.trim() });
     if (ecart) {
       const ref = await nextRefFrais("anomalies", "ANOM-2026-", DATA.anomalies);
@@ -730,7 +810,7 @@ export function ViewRestesAPayer() {
             {list.map((r: any) => (
               <tr key={r.ref}>
                 <td className="ref">{r.ref}</td><td>{r.origine}</td><td className="amount">{fmtGNF(r.montant)}</td><td className="rowsub">{r.directive}</td><td>{r.statut}</td>
-                <td>{r.statut === "reste_a_payer" && <button className="btn gold sm" type="button" onClick={() => { r.statut = "resoumis"; logValidation({ dossier: r.ref, action: "Reste resoumis à la Direction", montant: r.montant }); commit(); toast(`${r.ref} resoumis à la Direction.`); }}>Resoumettre</button>}</td>
+                <td>{r.statut === "reste_a_payer" && <button className="btn gold sm" type="button" onClick={() => { r.statut = "resoumis"; logValidation({ dossier: r.ref, action: "Reste resoumis à la Direction", montant: r.montant }); sauverProcedure(); toast(`${r.ref} resoumis à la Direction.`); }}>Resoumettre</button>}</td>
               </tr>
             ))}
           </tbody>
@@ -932,7 +1012,7 @@ export function ViewTransitaire_dashboard() {
   const aCharger = rows.filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"));
   const charges = rows.filter((r) => r.ct.statut === "chargee" || r.ct.statut === "livree");
   return (
-    <Panel title="Tableau de bord — Transitaire" sub="Chargements uniquement. Aucun montant ni stock de direction n'est affiché.">
+    <Panel title="Tableau de bord — Transit" sub="Chargements uniquement. Aucun montant ni stock de direction n'est affiché.">
       <KpiGrid>
         <Kpi label="Bons à charger" value={aCharger.length} tone={aCharger.length > 0 ? "danger" : undefined} />
         <Kpi label="Déjà chargés" value={charges.length} />
@@ -959,34 +1039,113 @@ export function ViewTransitaire_dashboard() {
   );
 }
 
+type LastCharge = { plaque: string; chauffeur: string; tel: string; client?: string };
+let lastChargeMemo: LastCharge | null = (() => {
+  try { return JSON.parse(sessionStorage.getItem("dce_transit_last_charge") || "null"); } catch { return null; }
+})();
+function rememberLastCharge(f: LastCharge) {
+  lastChargeMemo = f;
+  try { sessionStorage.setItem("dce_transit_last_charge", JSON.stringify(f)); } catch { /* ignore */ }
+}
+function lastChargeForClient(client: string): LastCharge | null {
+  if (lastChargeMemo?.client === client) return lastChargeMemo;
+  for (const c of [...(DATA.commandesClients || [])].reverse()) {
+    if (c.client !== client) continue;
+    for (const ct of [...(c.citernes || [])].reverse()) {
+      if (ct.plaque && ct.chauffeur && ct.telephone) {
+        return { plaque: ct.plaque, chauffeur: ct.chauffeur, tel: ct.telephone, client };
+      }
+    }
+  }
+  return lastChargeMemo;
+}
+
 export function ViewBonsACharger() {
   useData();
-  const rows = citernes().filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"));
+  const [q, setQ] = useState("");
+  const [onlyLate, setOnlyLate] = useState(false);
+  const consult = isExecutiveConsult();
+  const cfg = getAppConfig();
+  const slaH = Math.max(1, Number(cfg.transitChargementSlaHeures) || 12);
+  const alerteJ = Math.max(1, Number(cfg.transitAlerteAttenteJours) || 2);
+  const isLate = (c: any) => (Number(c.jours) || 0) * 24 >= slaH || (Number(c.jours) || 0) >= alerteJ;
+  const rows = citernes()
+    .filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"))
+    .filter((r) => {
+      if (onlyLate && !isLate(r.c)) return false;
+      const needle = q.trim().toLowerCase();
+      if (!needle) return true;
+      const hay = `${r.c.ref} ${r.c.client} ${r.c.destination || ""} ${r.c.lieuLivraison || ""} ${r.c.produitCarburant || ""} ${r.ct.quantite || ""}`.toLowerCase();
+      return hay.includes(needle);
+    })
+    .sort((a, b) => Number(isLate(b.c)) - Number(isLate(a.c)) || (Number(b.c.jours) || 0) - (Number(a.c.jours) || 0));
   return (
-    <Panel title="Bons à charger" sub="Écran transitaire. Aucun montant n'est affiché. La livraison reste déclarée par les Opérations.">
+    <Panel
+      title={consult ? "Bons à charger — consultation DG" : "Bons à charger"}
+      sub={consult
+        ? `Suivi statut / produit / destination — SLA ${slaH} h. Le marquage « Chargé » reste au Transitaire.`
+        : `Transit (Opérations) — SLA ${slaH} h, alerte ${alerteJ} j. Aucun montant.`}
+      count={`${rows.length}`}
+    >
+      <div className="row wrap" style={{ gap: 8, marginBottom: 12, alignItems: "center" }}>
+        <input
+          className="field-input"
+          style={{ flex: 1, minWidth: 180 }}
+          placeholder="Filtrer client, réf., destination…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button type="button" className={`btn sm ${onlyLate ? "gold" : "ghost"}`} onClick={() => setOnlyLate((v) => !v)}>
+          Retards seulement
+        </button>
+        {!consult && lastChargeMemo ? (
+          <span className="rowsub">Dernier camion : {lastChargeMemo.plaque} · {lastChargeMemo.chauffeur}</span>
+        ) : null}
+      </div>
       {rows.length === 0 ? <Empty>Aucun bon en attente de chargement.</Empty> : rows.map(({ c, ct, idx }) => (
-        <ChargementRow key={c.id + "-" + idx} c={c} ct={ct} idx={idx} />
+        <ChargementRow key={c.id + "-" + idx} c={c} ct={ct} idx={idx} late={isLate(c)} consult={consult} />
       ))}
     </Panel>
   );
 }
 
-function ChargementRow({ c, ct, idx }: { c: any; ct: any; idx: number }) {
+function ChargementRow({ c, ct, idx, late, consult }: { c: any; ct: any; idx: number; late?: boolean; consult?: boolean }) {
+  const suggest = lastChargeForClient(c.client);
   const [bl, setBl] = useState(ct.numeroBLReel || "");
   const [plaque, setPlaque] = useState(ct.plaque || "");
   const [chauffeur, setChauffeur] = useState(ct.chauffeur || c.chauffeur || "");
   const [tel, setTel] = useState(ct.telephone || "");
+  const reuse = () => {
+    const s = lastChargeForClient(c.client) || lastChargeMemo;
+    if (!s) { toast("Aucun chargement précédent à réutiliser."); return; }
+    setPlaque(s.plaque); setChauffeur(s.chauffeur); setTel(s.tel);
+  };
+  if (consult) {
+    return (
+      <div className="panel" style={{ marginBottom: 10, borderColor: late ? "var(--red)" : undefined }}>
+        <div className="rowtitle">{c.client} — {c.ref}{late ? " · retard SLA" : ""}</div>
+        <div className="rowsub">{c.produitCarburant || c.objet} · {ct.quantite} L · {c.destination || c.lieuLivraison || "—"}{c.jours != null ? ` · ${c.jours} j` : ""}</div>
+        <div className="stat-row" style={{ marginTop: 8 }}><span>Statut citerne</span><span className="v">À charger</span></div>
+        <div className="stat-row"><span>BL / plaque / chauffeur</span><span className="v">En attente du Transit</span></div>
+      </div>
+    );
+  }
   return (
-    <div className="panel" style={{ marginBottom: 10 }}>
-      <div className="rowtitle">{c.client} — {c.ref}</div>
-      <div className="rowsub">{c.produitCarburant || c.objet} · {ct.quantite} L · {c.destination || c.lieuLivraison || "—"}</div>
+    <div className="panel" style={{ marginBottom: 10, borderColor: late ? "var(--red)" : undefined }}>
+      <div className="rowtitle">{c.client} — {c.ref}{late ? " · retard" : ""}</div>
+      <div className="rowsub">{c.produitCarburant || c.objet} · {ct.quantite} L · {c.destination || c.lieuLivraison || "—"}{c.jours != null ? ` · ${c.jours} j` : ""}</div>
       <div className="r-grid" style={{ marginTop: 8 }}>
-        <input className="field-input" placeholder="N° BL papier" value={bl} onChange={(e) => setBl(e.target.value)} />
+        <input className="field-input" placeholder="N° BL papier" value={bl} onChange={(e) => setBl(e.target.value)} autoComplete="off" />
         <input className="field-input" placeholder="Plaque citerne" value={plaque} onChange={(e) => setPlaque(e.target.value)} />
         <input className="field-input" placeholder="Chauffeur" value={chauffeur} onChange={(e) => setChauffeur(e.target.value)} />
         <input className="field-input" placeholder="Téléphone" value={tel} onChange={(e) => setTel(e.target.value)} />
       </div>
-      <button className="btn gold sm" type="button" style={{ marginTop: 8 }} onClick={() => marquerCharge(c, ct, idx, { bl, plaque, chauffeur, tel })}>Chargé</button>
+      <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
+        <button className="btn gold sm" type="button" onClick={() => marquerCharge(c, ct, idx, { bl, plaque, chauffeur, tel })}>Chargé</button>
+        <button className="btn ghost sm" type="button" onClick={reuse} disabled={!suggest && !lastChargeMemo}>
+          Réutiliser plaque / chauffeur
+        </button>
+      </div>
     </div>
   );
 }
@@ -996,39 +1155,114 @@ function marquerCharge(c: any, ct: any, idx: number, f: { bl: string; plaque: st
     toast("N° BL, plaque, chauffeur et téléphone sont obligatoires.");
     return;
   }
-  ct.numeroBLReel = f.bl.trim();
+  const bl = f.bl.trim();
+  if (Number(getAppConfig().transitBlDoublonBloque) === 1) {
+    const blLower = bl.toLowerCase();
+    const doublon = (DATA.commandesClients || []).some((cmd: any) =>
+      (cmd.citernes || []).some((x: any, i: number) => {
+        if (cmd === c && i === idx) return false;
+        return String(x.numeroBLReel || "").trim().toLowerCase() === blLower;
+      }));
+    if (doublon) {
+      toast(`N° BL « ${bl} » déjà utilisé — doublon bloqué (paramètre Transit).`);
+      return;
+    }
+  }
+  const prevCt = { ...ct };
+  const prevCiternes = JSON.parse(JSON.stringify(c.citernes || []));
+  ct.numeroBLReel = bl;
   ct.plaque = f.plaque.trim();
   ct.chauffeur = f.chauffeur.trim();
   ct.telephone = f.tel.trim();
   const dejaLiquide = ct.statut === "liquidee";
+  let prod = "";
+  let q = 0;
+  let prevStock = 0;
+  let mv: any = null;
   if (!dejaLiquide) {
-    const q = Number(ct.quantite) || 0;
-    const prod = /essence/i.test(`${c.produitCarburant || ""} ${c.objet || ""}`) ? "Essence" : "Gasoil";
+    q = Number(ct.quantite) || 0;
+    prod = /essence/i.test(`${c.produitCarburant || ""} ${c.objet || ""}`) ? "Essence" : "Gasoil";
     DATA.stockCarburant = DATA.stockCarburant || { Gasoil: 0, Essence: 0 };
-    DATA.stockCarburant[prod] = Math.max(0, (DATA.stockCarburant[prod] || 0) - q);
+    prevStock = DATA.stockCarburant[prod] || 0;
+    DATA.stockCarburant[prod] = Math.max(0, prevStock - q);
     DATA.mouvementsStock = DATA.mouvementsStock || [];
-    DATA.mouvementsStock.push({ type: "sortie", produit: prod, quantite: q, date: DATA.today, reference: f.bl, filiale: c.filiale });
+    mv = { id: uid("mvt"), type: "sortie", produit: prod, quantite: q, date: DATA.today, reference: bl, filiale: c.filiale || FILIALE };
+    DATA.mouvementsStock.push(mv);
   }
   ct.statut = "chargee";
   ct.dateChargement = `${DATA.today} ${DATA.heure}`;
+  ct.chargePar = currentPerson();
   c.citernes[idx] = ct;
+  rememberLastCharge({ plaque: ct.plaque, chauffeur: ct.chauffeur, tel: ct.telephone, client: c.client });
   commit();
-  dbUpdate("commandes_clients", c.ref, { citernes: c.citernes });
   toast(`${c.ref} chargé — visible chez le Comptable et la Commerciale.`);
+  const cmdUpdated = dbUpdate("commandes_clients", c.ref, { citernes: c.citernes });
+  const stockUpdated = !dejaLiquide
+    ? dbUpdate("stock_carburant", FILIALE, { gasoil: DATA.stockCarburant.Gasoil, essence: DATA.stockCarburant.Essence })
+    : Promise.resolve(true);
+  const mvInserted = mv
+    ? dbInsert("mouvements_stock", { type: "sortie", produit: prod, quantite: q, date: DATA.today, reference: bl, filiale: c.filiale || FILIALE }).then((ins) => {
+      if (ins) mv.id = ins.id;
+      return !!ins;
+    })
+    : Promise.resolve(true);
+  Promise.all([cmdUpdated, stockUpdated, mvInserted]).then((results) => {
+    if (results.some((ok) => !ok)) {
+      Object.assign(ct, prevCt);
+      c.citernes = prevCiternes;
+      if (mv) {
+        DATA.stockCarburant[prod] = prevStock;
+        DATA.mouvementsStock = (DATA.mouvementsStock || []).filter((x: any) => x !== mv);
+      }
+      toast(`Échec — le chargement de ${c.ref} n'a pas été entièrement enregistré, réessaie.`);
+      commit();
+    }
+  });
 }
 
 export function ViewBonsCharges() {
   useData();
-  const rows = citernes().filter((r) => r.ct.statut === "chargee" || r.ct.statut === "livree");
+  const [q, setQ] = useState("");
+  const consult = isExecutiveConsult();
+  const rows = citernes()
+    .filter((r) => r.ct.statut === "chargee" || r.ct.statut === "livree")
+    .filter((r) => {
+      const needle = q.trim().toLowerCase();
+      if (!needle) return true;
+      return `${r.c.ref} ${r.c.client} ${r.ct.numeroBLReel || ""} ${r.ct.plaque || ""} ${r.ct.chauffeur || ""} ${r.c.produitCarburant || ""}`.toLowerCase().includes(needle);
+    })
+    .sort((a, b) => String(b.ct.dateChargement || "").localeCompare(String(a.ct.dateChargement || "")));
   return (
-    <Panel title="Bons déjà chargés" count={`${rows.length}`}>
+    <Panel
+      title={consult ? "Bons chargés / en route — consultation DG" : "Bons déjà chargés"}
+      sub={consult ? "Statut produit : Chargé (en route) → Livré (Opérations)." : undefined}
+      count={`${rows.length}`}
+    >
+      <input className="field-input" style={{ marginBottom: 10 }} placeholder="Chercher client, BL, plaque, produit…" value={q} onChange={(e) => setQ(e.target.value)} />
       {rows.length === 0 ? <Empty>Aucun chargement.</Empty> : (
         <TableWrap>
           <table>
-            <thead><tr><th>Date</th><th>Client</th><th>BL</th><th>Plaque</th><th>Chauffeur</th><th>État</th></tr></thead>
+            <thead><tr><th>Date</th><th>Client</th><th>Produit</th><th>Qty</th><th>BL</th><th>Plaque</th><th>Chauffeur</th><th>État</th>{consult ? <th>Chargé par</th> : null}</tr></thead>
             <tbody>
               {rows.map(({ c, ct, idx }) => (
-                <tr key={c.id + idx}><td>{ct.dateChargement}</td><td>{c.client}</td><td>{ct.numeroBLReel}</td><td>{ct.plaque}</td><td>{ct.chauffeur}</td><td>{ct.statut === "livree" ? "Livré (Opérations)" : "Chargé"}</td></tr>
+                <tr key={c.id + idx}>
+                  <td className="rowsub">{ct.dateChargement}</td>
+                  <td className="rowtitle">{c.client}</td>
+                  <td className="rowsub">{c.produitCarburant || c.objet || "—"}</td>
+                  <td className="rowsub">{ct.quantite ? `${ct.quantite} L` : "—"}</td>
+                  <td className="ref">{ct.numeroBLReel}</td>
+                  <td className="rowsub">{ct.plaque}</td>
+                  <td className="rowsub">{ct.chauffeur}</td>
+                  <td>
+                    <span className="tag" style={{
+                      background: ct.statut === "livree" ? "var(--green-bg)" : "var(--gold2-bg)",
+                      color: ct.statut === "livree" ? "var(--green-dark)" : "var(--gold2-dark)",
+                    }}>
+                      {ct.statut === "livree" ? "Livré" : "En route"}
+                    </span>
+                  </td>
+                  {consult ? <td className="rowsub">{ct.chargePar || "—"}</td> : null}
+                </tr>
               ))}
             </tbody>
           </table>

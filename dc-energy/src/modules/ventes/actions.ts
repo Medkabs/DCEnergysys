@@ -1,7 +1,7 @@
 import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
-import { dbDelete, dbInsert, dbUpdate } from "@/lib/db";
+import { dbDelete, dbInsert, dbUpdate, sb } from "@/lib/db";
 import { toast, closeModal, confirmerSuppression, isModalOpen } from "@/lib/ui";
 import { printHtml } from "@/lib/documents";
 import { FILIALE } from "@/lib/config";
@@ -11,9 +11,10 @@ import { impacterEncoursClient } from "@/modules/comptable";
 import { contratActifPour } from "@/modules/commercial";
 import { transporteurBloque } from "@/modules/achats";
 import { enregistrerConfirmation } from "@/modules/dg/decision";
-import { logValidation } from "@/modules/manuel/manuelViews";
+import { controleNePeutPasDecider, logValidation } from "@/modules/manuel/manuelViews";
 import { recordWorkflowApproval, workflowServerActive } from "@/lib/workflowApproval";
 import { openBLModal, openDestinationLivraisonModal } from "./modals";
+import { prevenirDG } from "@/lib/notifierDG";
 
 function findCommande(id: string): any {
   return DATA.commandesClients.find((x: any) => x.id === id);
@@ -40,16 +41,49 @@ async function supprimerDeCollection(collection: string, id: string, opts: any =
 }
 
 /* ---- Migration d'anciens dossiers ---- */
-export function migrerCommandeVersNouveauCircuit(id: string) {
+export async function migrerCommandeVersNouveauCircuit(
+  id: string,
+  motif: string
+): Promise<boolean> {
   const c = findCommande(id);
-  if (!c) return;
-  const prev = { statut: c.statut, jours: c.jours };
-  c.statut = "attente_dg_final"; c.jours = 0;
-  toast(`${c.ref} — migrée vers le nouveau circuit, transmise au DG/DGA pour validation finale.`);
+  if (!c) {
+    toast("Commande client introuvable.");
+    return false;
+  }
+
+  if (!motif || motif.trim().length < 5) {
+    toast("Un motif de migration d'au moins 5 caractères est obligatoire.");
+    return false;
+  }
+
+  const { data, error } = await sb.rpc(
+    "migrer_commande_client_nouveau_circuit",
+    {
+      p_commande_id: c.id,
+      p_motif: motif.trim(),
+    }
+  );
+
+  if (error) {
+    toast(`Migration refusée — ${error.message}`);
+    return false;
+  }
+
+  if (!data?.success) {
+    toast("La migration n'a pas été confirmée par PostgreSQL.");
+    return false;
+  }
+
+  c.statut = "attente_dg_final";
+  c.jours = 0;
+
   commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — la migration de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
+
+  toast(
+    `${c.ref} — migrée vers le nouveau circuit et transmise au DG/DGA.`
+  );
+
+  return true;
 }
 
 /* ---- Commandes clients : validation Commerciale ---- */
@@ -87,10 +121,9 @@ export function isCarburantDCEnergy(c: any): boolean {
 export function comptableConfirmerCommandeClient(id: string) {
   const c = findCommande(id);
   const prev = { statut: c.statut, jours: c.jours, comptableSeuilValidePar: c.comptableSeuilValidePar, comptableSeuilValideLe: c.comptableSeuilValideLe };
-  const circuitBC = isCarburantDCEnergy(c);
-  c.statut = circuitBC ? "attente_controle_bc" : "attente_operations"; c.jours = 0;
+  c.statut = "attente_dg_final"; c.jours = 0;
   c.comptableSeuilValidePar = currentPerson(); c.comptableSeuilValideLe = todayISOGuinee();
-  toast(circuitBC ? `${c.ref} confirmée — transmise au Contrôle Interne pour vérification du bon de commande.` : `${c.ref} confirmée — transmise aux Opérations.`);
+  toast(`${c.ref} confirmée — transmise au DG/DGA pour validation finale.`);
   closeModal();
   commit();
   dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, comptable_seuil_valide_par: c.comptableSeuilValidePar, comptable_seuil_valide_le: c.comptableSeuilValideLe }).then((ok) => {
@@ -126,18 +159,28 @@ export function controleValiderSeuilDepasse(id: string) {
   });
 }
 /* ---- Commandes clients carburant : visa du bon de commande par le Contrôle Interne ---- */
-export function controleViserBC(id: string) {
+export async function controleViserBC(id: string) {
   const c = findCommande(id);
   if (!c.pieceJointe) { toast(`${c.ref} n'a aucun document joint. Rejetez le bon de commande.`); return; }
+  if (controleNePeutPasDecider(c.ref, c.creePar)) return;
   const prev = { statut: c.statut, jours: c.jours, bcVisePar: c.bcVisePar, bcViseLe: c.bcViseLe };
+  const patch = {
+    statut: "attente_operations",
+    jours: 0,
+    bc_vise_par: currentPerson(),
+    bc_vise_le: todayISOGuinee(),
+  };
+  const ok = await dbUpdate("commandes_clients", c.ref, patch);
+  if (!ok) {
+    toast(`Échec — le visa de ${c.ref} n'a pas été enregistré, réessaie.`);
+    return;
+  }
   c.statut = "attente_operations"; c.jours = 0;
-  c.bcVisePar = currentPerson(); c.bcViseLe = todayISOGuinee();
+  c.bcVisePar = patch.bc_vise_par; c.bcViseLe = patch.bc_vise_le;
   logValidation({ dossier: c.ref, action: "Bon de commande visé", montant: c.montant });
   toast(`${c.ref} — bon de commande vérifié et visé, transmise aux Opérations.`);
   commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, bc_vise_par: c.bcVisePar, bc_vise_le: c.bcViseLe }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — le visa de ${c.ref} n'a pas été enregistré, réessaie.`); commit(); }
-  });
+  void prev;
 }
 export function controleRejeterBC(id: string, motif?: string) {
   const c = findCommande(id);
@@ -165,16 +208,39 @@ export function controleRejeterSeuilDepasse(id: string, motif?: string) {
     if (!ok) { Object.assign(c, prev); toast(`Échec — le refus de ${c.ref} n'a pas été enregistré, réessaie.`); commit(); }
   });
 }
-export function comptableRefuserCommandeClient(id: string, motif?: string) {
+export async function comptableRefuserCommandeClient(
+  id: string,
+  motif?: string
+) {
   const c = findCommande(id);
-  const prev = { statut: c.statut, motif: c.motif, jours: c.jours };
-  c.statut = "refusee_seuil"; c.motif = motif || null; c.jours = 0;
-  toast(`${c.ref} refusée — retour à la Direction Commerciale.`);
+  const motifFinal = motif?.trim() ?? "";
+
+  if (motifFinal.length < 5) {
+    toast("Un motif de refus de 5 caractères minimum est obligatoire.");
+    return;
+  }
+
+  const { data, error } = await sb.rpc(
+    "comptabilite_refuser_commande_client",
+    {
+      p_commande_id: c.id,
+      p_motif: motifFinal,
+    }
+  );
+
+  if (error || !data?.success) {
+    toast(error?.message ?? "Le refus n'a pas pu être enregistré.");
+    return;
+  }
+
+  c.statut = "refusee_seuil";
+  c.motif = motifFinal;
+  c.jours = 0;
+
   closeModal();
   commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, motif: c.motif, jours: c.jours }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — le refus de ${c.ref} n'a pas été enregistré, réessaie.`); commit(); }
-  });
+
+  toast(`${c.ref} refusée — retour à la Direction Commerciale.`);
 }
 
 /* ---- Commandes clients : Opérations ---- */
@@ -185,6 +251,7 @@ export function operationsPriseEnCharge(id: string, equipe: string) {
   // Circuit carburant : Comptable (seuil) → Opérations (prise en charge) → DG/DGA (validation finale + stock) → Opérations (livraison).
   c.statut = "attente_dg_final";
   toast(`${c.ref} prise en charge par ${equipe} — transmise au DG/DGA pour validation finale.`);
+  prevenirDG(`Commande client ${c.ref} — ${c.client || ""} prise en charge, validation DG requise.`);
   closeModal();
   commit();
   dbUpdate("commandes_clients", c.ref, { statut: c.statut, equipe: c.equipe, jours: c.jours }).then((ok) => {
@@ -198,6 +265,7 @@ export function controleValiderCommandeClientVente(id: string) {
   c.statut = "attente_dg_final"; c.jours = 0;
   c.controleValidePar = currentPerson(); c.controleValideLe = DATA.today;
   toast(`${c.ref} vérifiée par le Contrôle Interne — transmise au DG/DGA pour validation finale.`);
+  prevenirDG(`Commande client ${c.ref} — ${c.client || ""} vérifiée par le Contrôle, validation DG requise.`);
   commit();
   dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, controle_valide_par: c.controleValidePar, controle_valide_le: c.controleValideLe }).then((ok) => {
     if (!ok) { Object.assign(c, prev); toast(`Échec — la vérification de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
@@ -262,16 +330,16 @@ export async function dgRejeterCommandeClient(id: string, motif?: string) {
       comment: motif || "Refusée par la Direction Générale",
     });
     if (!res.ok) { toast(res.message); return; }
-    c.statut = "attente_operations"; c.motif = motif || null; c.jours = 0;
+    c.statut = "refusee_dg"; c.motif = motif || null; c.jours = 0;
     logValidation({ dossier: c.ref, action: "Refus de la commande", montant: c.montant, motif: motif || "" });
-    toast(`${c.ref} refusée par la Direction Générale — retour aux Opérations.`);
+    toast(`${c.ref} refusée par la Direction Générale.`);
     closeModal();
     commit();
     return;
   }
   const prev = { statut: c.statut, motif: c.motif, jours: c.jours };
-  c.statut = "attente_operations"; c.motif = motif || null; c.jours = 0;
-  toast(`${c.ref} refusée par la Direction Générale — retour aux Opérations.`);
+  c.statut = "refusee_dg"; c.motif = motif || null; c.jours = 0;
+  toast(`${c.ref} refusée par la Direction Générale.`);
   closeModal();
   commit();
   dbUpdate("commandes_clients", c.ref, { statut: c.statut, motif: c.motif, jours: c.jours }).then((ok) => {
@@ -550,8 +618,13 @@ export function blSupprimerCiterne(commandeId: string, idx: number) {
 let blSaveTimer: any = null;
 export function blSetQuantite(commandeId: string, idx: number, val: string) {
   const c = findCommande(commandeId);
+  const quantite = parseInt(String(val || "").replace(/\D/g, ""), 10) || 0;
+  if (quantite <= 0 || quantite > 40000) {
+    toast("Une citerne doit contenir entre 1 et 40 000 litres.");
+    return;
+  }
   const prevQuantite = c.citernes[idx].quantite;
-  c.citernes[idx].quantite = String(val || "").replace(/\D/g, "");
+  c.citernes[idx].quantite = String(quantite);
   commit();
   clearTimeout(blSaveTimer);
   blSaveTimer = setTimeout(() => {

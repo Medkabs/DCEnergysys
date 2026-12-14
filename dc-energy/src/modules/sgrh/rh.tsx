@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getAppConfig, persistAppConfig } from "@/store/appConfig";
 import { DATA, commit, useData, scoped, currentFiliale } from "@/store/data";
-import { currentPerson, currentRole, go, useSession } from "@/store/session";
+import { canPerformAs, currentPerson, currentRole, go, useSession } from "@/store/session";
 
-import { dbInsert, dbUpdate, dbUpsert, insertAvecRefUnique, nextRefFrais } from "@/lib/db";
+import { dbInsert, dbUpdate, dbUpsert, insertAvecRefUnique, nextRefFrais, sb } from "@/lib/db";
 import { recordWorkflowApproval, workflowServerActive } from "@/lib/workflowApproval";
 import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { fmtGNF, uid, todayISOGuinee, parseMontant } from "@/lib/format";
@@ -11,13 +11,15 @@ import { printHtml } from "@/lib/documents";
 import { FILIALE } from "@/lib/config";
 import { DIRECTION_LABELS, POSITION_LABELS } from "@/store/roles";
 import type { Department, PositionLevel } from "@/types/auth";
-import { openCreateEmployeeAccountModal } from "@/modules/dg/admin";
+import { compteExistantPourEmploye, openCreateEmployeeAccountModal } from "@/modules/dg/admin";
 import { ouvrirFicheEmploye } from "./effectifs";
 import { Panel, KpiGrid, Kpi, EmptyRow, Field, Grid, TableWrap, AsyncButton, StatRow } from "@/components/kit";
 import { createStore } from "./store";
 import { supprimerSG } from "./sg";
 import { DelaiCI, controleNePeutPasDecider, logValidation } from "@/modules/manuel/manuelViews";
 import { envoyerAuxRoles } from "@/app/Messagerie";
+import { prevenirDG } from "@/lib/notifierDG";
+import { TYPES_CONGE } from "./congesTypes";
 
 const decideurDG = () => ["dg", "dga"].includes(currentRole()?.key || "");
 
@@ -38,7 +40,6 @@ function BoutonTransmettreDG(props: { ref_: string; objet: string; details: stri
 }
 const plural = (n: number, s = "s") => (n > 1 ? s : "");
 const TYPES_CONTRAT = ["CDI", "CDD", "Consultant", "Stage"];
-const TYPES_CONGE = ["Congé annuel", "Congé maladie", "Congé maternité/paternité", "Sans solde"];
 
 export function findEmploye(idOrRef: any) {
   return (DATA.employes || []).find((e: any) => (e.id && e.id === idOrRef) || e.ref === idOrRef);
@@ -86,8 +87,55 @@ export function calculerPaie(salaireBase: number, deductionPerformance?: number,
 function tauxDeductionRH() {
   return (DATA.parametresRH || {}).tauxDeductionRetardPct != null ? DATA.parametresRH.tauxDeductionRetardPct : 0.2;
 }
+/**
+ * Dossier ready for RH ops (contrats, paie, pointage…).
+ * Blocked only while the RH validation pipeline is open (CI → DG/DGA) or rejected.
+ * Admin exemption, direct Supabase inserts (actif), and DG/DGA-validated dossiers are ready.
+ */
+export function employeDossierPret(e: any): boolean {
+  if (!e) return false;
+  if (e.approvalExempt) return true;
+  const s = e.statutValidationDG;
+  if (s === "attente_controle_interne" || s === "attente_dg" || s === "rejete") return false;
+  return true;
+}
+
 function employesValides() {
-  return (DATA.employes || []).filter((e: any) => e.statutValidationDG === "valide");
+  return employesPourRh().filter((e: any) => employeDossierPret(e));
+}
+
+/**
+ * People in the RH employee pool.
+ * Directors of directions are employees; only Administrateur, DG, DGA,
+ * and Contrôle interne spécialiste are excluded.
+ */
+function employeExcluRh(e: any): boolean {
+  if (!e) return true;
+  const level = e.positionLevel || "employee";
+  if (level === "administrator" || level === "executive") return true;
+  if (e.department === "controle" && level === "specialist") return true;
+  const profile = (DATA.profilesComptes || []).find((p: any) => p.employee_id && e.id && p.employee_id === e.id);
+  if (profile) {
+    const role = String(profile.role || "");
+    if (role === "administrateur" || role === "dg" || role === "dga") return true;
+    const pLevel = profile.position_level || profile.positionLevel;
+    if (role === "controle" && pLevel === "specialist") return true;
+  }
+  return false;
+}
+
+function employesPourRh() {
+  return (DATA.employes || [])
+    .filter((e: any) => !employeExcluRh(e))
+    .slice()
+    .sort((a: any, b: any) => String(a.nom || "").localeCompare(String(b.nom || ""), "fr"));
+}
+
+function contratsDeEmploye(employeRef: string) {
+  const ref = String(employeRef || "").trim().toLocaleUpperCase();
+  return (DATA.contratsTravail || []).filter((c: any) =>
+    String(c.employeRef || "").trim().toLocaleUpperCase() === ref
+  );
 }
 function contratOf(id: any) {
   return (DATA.contratsTravail || []).find((x: any) => x.id === id);
@@ -102,11 +150,16 @@ function bulletinOf(id: any) {
 const EMP_STATUT: Record<string, { l: string; c: string }> = {
   attente_controle_interne: { l: "En attente Contrôle Interne", c: "var(--gold-dark)" },
   attente_dg: { l: "En attente DG", c: "var(--gold-dark)" },
-  valide: { l: "Validé", c: "var(--green-dark)" },
+  valide: { l: "Validé (DG/DGA)", c: "var(--green-dark)" },
+  exempt_admin: { l: "Créé par admin — validation non requise", c: "var(--green-dark)" },
+  actif: { l: "Actif", c: "var(--green-dark)" },
   rejete: { l: "Rejeté", c: "var(--red-dark)" },
 };
 export function employeStatutBadge(e: any): ReactNode {
-  const s = EMP_STATUT[e?.statutValidationDG] || EMP_STATUT.attente_controle_interne;
+  const key = e?.approvalExempt && e?.statutValidationDG !== "valide" && e?.statutValidationDG !== "rejete"
+    ? "exempt_admin"
+    : e?.statutValidationDG;
+  const s = EMP_STATUT[key] || EMP_STATUT.actif;
   return <span className="tag" style={{ color: s.c, background: "var(--gray-50)" }}>{s.l}</span>;
 }
 function contratTravailValidationBadge(c: any): ReactNode {
@@ -115,6 +168,7 @@ function contratTravailValidationBadge(c: any): ReactNode {
 }
 function congeStatutBadge(c: any): ReactNode {
   const m: Record<string, { l: string; color: string }> = {
+    attente_controle_interne: { l: "En attente Contrôle Interne", color: "var(--gold-dark)" },
     attente_dg: { l: "En attente DG", color: "var(--gold-dark)" },
     valide: { l: "Validé", color: "var(--green-dark)" },
     rejete: { l: "Rejeté", color: "var(--red-dark)" },
@@ -130,6 +184,7 @@ function contratTravailStatutExpiration(c: any) {
   return { l: `Expire le ${c.dateFin}`, color: "var(--green-dark)" };
 }
 function filialeVisible(filiale: any) {
+  if (filiale == null || String(filiale).trim() === "") return true;
   return filiale === currentFiliale();
 }
 
@@ -168,20 +223,29 @@ export function ViewRH_dashboard() {
           <Kpi label="Soldes de congés ≤ 5 j" value={soldeBas.length} />
           <Kpi label="Rapports de performance" value={performances.length} />
         </KpiGrid>
+        <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn gold sm" onClick={() => go("rh_nouveau_conge")}>Nouveau congé</button>
+          <button type="button" className="btn ghost sm" onClick={() => go("rh_pointage")}>Signaler pointage</button>
+          <button type="button" className="btn ghost sm" onClick={() => go("rh_alertes")}>Alertes contrats</button>
+          <button type="button" className="btn ghost sm" onClick={() => void import("./rhExpand").then((m) => m.envoyerRappelsContrats())}>Envoyer rappels contrats</button>
+          <button type="button" className="btn ghost sm" onClick={() => go("rh_dossiers")}>Dossiers</button>
+          <button type="button" className="btn ghost sm" onClick={() => go("pilotage_equipe")}>Ma file</button>
+        </div>
       </Panel>
       <div className="layout2">
         <Panel title="Congés à traiter" count={`${congesEnAttente.length}`}>
           <TableWrap>
             <table>
-              <thead><tr><th>Employé</th><th>Type</th><th>Jours</th><th>Statut</th></tr></thead>
+              <thead><tr><th>Employé</th><th>Type</th><th>Jours</th><th>Statut</th><th></th></tr></thead>
               <tbody>
-                {congesEnAttente.length === 0 ? <EmptyRow cols={4}>Aucune demande de congé en attente.</EmptyRow> : null}
+                {congesEnAttente.length === 0 ? <EmptyRow cols={5}>Aucune demande de congé en attente.</EmptyRow> : null}
                 {congesEnAttente.slice(0, 8).map((c: any) => (
                   <tr key={c.id || c.ref}>
                     <td className="rowtitle">{c.employeNom}</td>
                     <td>{c.type}</td>
                     <td>{c.jours}</td>
                     <td>{c.statut}</td>
+                    <td><button type="button" className="btn gold sm" onClick={() => go("rh_conges")}>Traiter</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -192,15 +256,21 @@ export function ViewRH_dashboard() {
         <Panel title="Derniers retards et absences" count={`${pointages.length}`}>
           <TableWrap>
             <table>
-              <thead><tr><th>Employé</th><th>Date</th><th>Type</th><th>Durée</th></tr></thead>
+              <thead><tr><th>Employé</th><th>Date</th><th>Type</th><th>Durée</th><th></th></tr></thead>
               <tbody>
-                {pointages.length === 0 ? <EmptyRow cols={4}>Aucun pointage.</EmptyRow> : null}
+                {pointages.length === 0 ? <EmptyRow cols={5}>Aucun pointage.</EmptyRow> : null}
                 {[...pointages].slice(-8).reverse().map((p: any) => (
                   <tr key={p.id}>
                     <td className="rowtitle">{p.employeNom}</td>
                     <td className="rowsub">{p.date}</td>
                     <td>{p.type === "absence" ? "Absence" : "Retard"}</td>
                     <td>{p.type === "retard" ? `${p.minutesRetard || 0} min` : "—"}</td>
+                    <td>
+                      <button type="button" className="btn ghost sm" onClick={() => {
+                        ptDraft.set({ employeRef: p.employeRef || "", type: p.type || "retard", minutes: "", commentaire: "" });
+                        go("rh_pointage");
+                      }}>Resignaler</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -220,19 +290,19 @@ export function ViewRH_dossiers() {
   const data = useData();
   const { role } = useSession();
   const canManageAccounts = ["administrateur", "dg", "dga", "rh"].includes(role?.roleBase || "");
-  const canManageEmployeeRecords = ["administrateur", "rh"].includes(role?.roleBase || "");
+  const canManageEmployeeRecords = role?.roleBase === "administrateur" || canPerformAs("rh");
   const profiles: any[] = data.profilesComptes || [];
   const list = (data.employes || []).slice().reverse();
   return (
     <Panel title="Dossiers employés" count={`${list.length} employé${plural(list.length)}`}>
-      <div className="rowsub" style={{ marginBottom: 12 }}>Un employé doit être validé par le DG de sa filiale avant d'être éligible à la paie, aux congés et au suivi de performance.</div>
+      <div className="rowsub" style={{ marginBottom: 12 }}>Un employé doit être validé par le DG de sa filiale avant d'être éligible à la paie, aux congés et au suivi de performance. Toute modification du dossier est soumise au Contrôle Interne puis au DG/DGA avant application.</div>
       <TableWrap>
         <table>
           <thead><tr><th>Référence</th><th>Nom</th><th>Poste</th><th>Direction / service</th><th>Niveau / code</th><th>Filiale</th><th>Salaire de base</th><th>Statut</th><th>Compte</th><th></th></tr></thead>
           <tbody>
             {list.length === 0 ? <EmptyRow cols={10}>Aucun employé enregistré.</EmptyRow> : null}
             {list.map((e: any) => {
-              const linkedAccount = profiles.find((account) => account.employee_id === e.id);
+              const linkedAccount = compteExistantPourEmploye(e, profiles);
               return (
                 <tr key={e.id}>
                   <td className="ref">{e.ref}</td>
@@ -251,9 +321,9 @@ export function ViewRH_dossiers() {
                   <td>{employeStatutBadge(e)}</td>
                   <td>
                     {linkedAccount
-                      ? <span className="tag" style={{ color: "var(--green-dark)" }}>Compte créé</span>
-                      : e.statutValidationDG !== "valide"
-                        ? <span className="rowsub">Après validation DG</span>
+                      ? <span className="tag" style={{ color: "var(--green-dark)" }}>Compte créé{linkedAccount.email ? ` · ${linkedAccount.email}` : ""}</span>
+                      : !employeDossierPret(e)
+                        ? <span className="rowsub">Après validation DG/DGA</span>
                         : canManageAccounts
                           ? <button className="btn gold sm" onClick={() => openCreateEmployeeAccountModal(e, profiles)}>Créer le compte</button>
                           : <span className="rowsub">Aucun compte</span>}
@@ -261,8 +331,8 @@ export function ViewRH_dossiers() {
                   <td>
                     {e.statutValidationDG === "attente_dg" && decideurDG() ? (
                       <>
-                        <button className="btn gold sm" onClick={() => rhValiderEmploye(e.id, true)}>Valider (DG)</button>{" "}
-                        <button className="btn danger sm" onClick={() => rhValiderEmploye(e.id, false)}>Rejeter</button>{" "}
+                        <button className="btn gold sm" onClick={() => void rhValiderEmploye(e.id, true)}>Valider (DG)</button>{" "}
+                        <button className="btn danger sm" onClick={() => void rhValiderEmploye(e.id, false)}>Rejeter</button>{" "}
                       </>
                     ) : null}
                     {e.statutValidationDG === "attente_dg" ? (
@@ -271,11 +341,14 @@ export function ViewRH_dossiers() {
                         vue="Dossiers employés à valider" />{" "}</>
                     ) : null}
                     {e.statutValidationDG === "attente_controle_interne" ? <span className="rowsub">En attente du Contrôle Interne ({e.filiale})</span> : null}
+                    {e.modificationEnAttente && ["attente_controle_interne", "attente_dg"].includes(e.modificationEnAttente.statut)
+                      ? <div className="rowsub">Modification en attente {e.modificationEnAttente.statut === "attente_dg" ? "du DG/DGA" : "du Contrôle Interne"}</div>
+                      : null}
                     {" "}
                     <button className="btn ghost sm" onClick={() => ouvrirFicheEmploye(e.ref)}>Fiche</button>{" "}
                     {canManageEmployeeRecords ? (
                       <>
-                        <button className="btn ghost sm" onClick={() => openEmployeEditModal(e.id)}>Modifier</button>{" "}
+                        <button className="btn ghost sm" disabled={!!e.modificationEnAttente && ["attente_controle_interne", "attente_dg"].includes(e.modificationEnAttente.statut)} onClick={() => openEmployeEditModal(e.id)}>Modifier</button>{" "}
                         <button className="btn danger sm" onClick={() => supprimerSG("employes", e.id, e.ref)}>Supprimer</button>
                       </>
                     ) : null}
@@ -302,39 +375,65 @@ function EmployeEditModal({ id }: { id: string }) {
   const [positionLevel, setPositionLevel] = useState<PositionLevel>(e?.positionLevel || "employee");
   const [positionCode, setPositionCode] = useState(e?.positionCode || "");
   if (!e) return <Modal title="Dossier introuvable" footer={<button className="btn ghost" onClick={closeModal}>Fermer</button>} />;
-  const save = () => {
+  const save = async () => {
     const nomTrim = nom.trim();
     const posteTrim = poste.trim();
     const salaireBase = parseMontant(salaire);
     if (!nomTrim || !posteTrim || !salaireBase) { toast("Le nom, le poste et le salaire de base sont requis."); return; }
-    const prev = {
-      nom: e.nom, poste: e.poste, filiale: e.filiale, typeContrat: e.typeContrat,
-      dateEmbauche: e.dateEmbauche, salaireBase: e.salaireBase, department: e.department,
-      service: e.service, positionLevel: e.positionLevel, positionCode: e.positionCode,
+    const pending = e.modificationEnAttente;
+    if (pending && ["attente_controle_interne", "attente_dg"].includes(pending.statut)) {
+      toast("Une modification de ce dossier est déjà en attente de validation.");
+      return;
+    }
+    if (!employeDossierPret(e)) {
+      toast("Le dossier employé doit être validé par le DG/DGA avant de soumettre une modification.");
+      return;
+    }
+    const modifications = {
+      nom: nomTrim,
+      poste: posteTrim,
+      department,
+      service: service.trim(),
+      positionLevel,
+      positionCode: positionCode.trim() || null,
+      typeContrat,
+      dateEmbauche: dateEmbauche || e.dateEmbauche || null,
+      salaireBase,
     };
-    e.nom = nomTrim;
-    e.poste = posteTrim;
-    e.filiale = FILIALE;
-    e.typeContrat = typeContrat;
-    e.dateEmbauche = dateEmbauche || e.dateEmbauche;
-    e.salaireBase = salaireBase;
-    e.department = department;
-    e.service = service;
-    e.positionLevel = positionLevel;
-    e.positionCode = positionCode.trim() || null;
-    toast(`${e.ref} mis à jour.`);
+    const actuelles = {
+      nom: e.nom,
+      poste: e.poste,
+      department: e.department,
+      service: e.service,
+      positionLevel: e.positionLevel,
+      positionCode: e.positionCode,
+      typeContrat: e.typeContrat,
+      dateEmbauche: e.dateEmbauche,
+      salaireBase: Number(e.salaireBase),
+    };
+    if (Object.keys(modifications).every((key) =>
+      String(modifications[key as keyof typeof modifications] ?? "") === String(actuelles[key as keyof typeof actuelles] ?? "")
+    )) {
+      toast("Aucune modification à soumettre.");
+      return;
+    }
+    const { data: demande, error } = await sb.rpc("soumettre_modification_employe", {
+      p_employe_id: e.id,
+      p_modifications: modifications,
+    });
+    if (error) {
+      console.error(error);
+      toast(`La modification du dossier n'a pas été soumise — ${error.message || "vérifiez la connexion."}`);
+      return;
+    }
+    e.modificationEnAttente = demande;
     closeModal();
     commit();
-    dbUpdate("employes", e.ref, {
-      nom: e.nom, poste: e.poste, filiale: e.filiale, department: e.department, service: e.service,
-      position_level: e.positionLevel, position_code: e.positionCode,
-      type_contrat: e.typeContrat, date_embauche: e.dateEmbauche, salaire_base: e.salaireBase,
-    }).then((ok) => {
-      if (!ok) { Object.assign(e, prev); toast(`Échec — la mise à jour de ${e.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-    });
+    toast(`${e.ref} — modifications soumises au Contrôle Interne puis au DG/DGA. Les données actuelles restent actives jusqu'à validation.`);
   };
   return (
-    <Modal title={`Modifier le dossier — ${e.ref}`} width={560} footer={<><button className="btn ghost" onClick={closeModal}>Annuler</button><button className="btn gold" onClick={save}>Enregistrer</button></>}>
+    <Modal title={`Modifier le dossier — ${e.ref}`} width={560} footer={<><button className="btn ghost" onClick={closeModal}>Annuler</button><AsyncButton className="btn gold" onClick={save}>Soumettre pour validation</AsyncButton></>}>
+      <div className="rowsub" style={{ marginBottom: 12 }}>Toutes les modifications restent en attente jusqu'à validation par le Contrôle Interne puis le DG/DGA.</div>
       <Grid cols={2} style={{ marginBottom: 12 }}>
         <Field label="Nom complet">
           <input type="text" className="field-input" value={nom} onChange={(ev) => setNom(ev.target.value)} />
@@ -367,6 +466,7 @@ function EmployeEditModal({ id }: { id: string }) {
           <select className="field-input" value={typeContrat} onChange={(ev) => setTypeContrat(ev.target.value)}>
             {TYPES_CONTRAT.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
+          {typeContrat !== e.typeContrat ? <div className="field-hint">Le changement prendra effet après validation par le Contrôle Interne puis le DG/DGA.</div> : null}
         </Field>
       </Grid>
       <Grid cols={2}>
@@ -381,8 +481,137 @@ function EmployeEditModal({ id }: { id: string }) {
   );
 }
 export function openEmployeEditModal(id: string) {
-  if (!findEmploye(id)) return;
+  const e = findEmploye(id);
+  if (!e) return;
+  if (e.modificationEnAttente && ["attente_controle_interne", "attente_dg"].includes(e.modificationEnAttente.statut)) {
+    toast("Une modification de ce dossier est déjà en attente de validation.");
+    return;
+  }
   openModal(<EmployeEditModal id={id} />);
+}
+
+function employeModifications(e: any) {
+  const changes = e.modificationEnAttente?.modifications;
+  if (!changes) return [];
+  const values: Record<string, any> = {
+    nom: e.nom,
+    poste: e.poste,
+    department: e.department,
+    service: e.service,
+    positionLevel: e.positionLevel,
+    positionCode: e.positionCode,
+    typeContrat: e.typeContrat,
+    dateEmbauche: e.dateEmbauche,
+    salaireBase: e.salaireBase,
+  };
+  const fields: { key: string; label: string; format: (value: any) => string }[] = [
+    { key: "nom", label: "Nom", format: (value) => String(value || "—") },
+    { key: "poste", label: "Poste", format: (value) => String(value || "—") },
+    { key: "department", label: "Direction", format: (value) => DIRECTION_LABELS[value] || String(value || "—") },
+    { key: "service", label: "Service", format: (value) => String(value || "—") },
+    { key: "positionLevel", label: "Niveau", format: (value) => POSITION_LABELS[value as PositionLevel] || String(value || "—") },
+    { key: "positionCode", label: "Code de poste", format: (value) => String(value || "—") },
+    { key: "typeContrat", label: "Type de contrat", format: (value) => String(value || "—") },
+    { key: "dateEmbauche", label: "Date d'embauche", format: (value) => String(value || "—") },
+    { key: "salaireBase", label: "Salaire de base", format: (value) => fmtGNF(Number(value) || 0) },
+  ];
+  return fields.flatMap((field) => {
+    const before = values[field.key];
+    const after = changes[field.key];
+    const same = field.key === "salaireBase"
+      ? Number(before) === Number(after)
+      : String(before ?? "") === String(after ?? "");
+    return same ? [] : [{ label: field.label, before: field.format(before), after: field.format(after) }];
+  });
+}
+
+function EmployeeChangeSummary({ employee }: { employee: any }) {
+  const changes = employeModifications(employee);
+  return (
+    <div className="rowsub">
+      {changes.map((change) => (
+        <div key={change.label}><b>{change.label} :</b> {change.before} → {change.after}</div>
+      ))}
+    </div>
+  );
+}
+
+async function resoudreModificationEmploye(
+  id: string,
+  stage: "controle" | "dg",
+  decision: "approved" | "rejected",
+  motif = "",
+) {
+  const e = findEmploye(id);
+  if (!e?.modificationEnAttente) { toast("Aucune modification de dossier en attente."); return; }
+  const { data: result, error } = await sb.rpc("resoudre_modification_employe", {
+    p_employe_id: e.id,
+    p_stage: stage,
+    p_decision: decision,
+    p_comment: motif || null,
+  });
+  if (error) {
+    console.error(error);
+    toast(`La décision n'a pas été enregistrée — ${error.message || "vérifiez les droits et la connexion."}`);
+    return;
+  }
+  const request = result?.modification_en_attente;
+  if (!request) {
+    toast("La décision a été enregistrée, mais l'état de la modification n'a pas été retourné. Rechargez la page.");
+    return;
+  }
+  e.modificationEnAttente = request;
+  if (stage === "dg" && decision === "approved") Object.assign(e, request.modifications);
+  DATA.workflowApprovals = DATA.workflowApprovals || [];
+  DATA.workflowApprovals.unshift({
+    table: "employes",
+    recordId: e.id,
+    dossier: e.ref,
+    stage: stage === "controle" ? "employee_profile_control" : "employee_profile_change",
+    decision,
+    motif,
+    qui: currentPerson(),
+    role: currentRole()?.roleBase || "",
+    quand: new Date().toISOString(),
+  });
+  commit();
+  if (decision === "rejected") closeModal();
+  toast(stage === "controle"
+    ? decision === "approved"
+      ? `${e.ref} vérifié — modifications transmises au DG/DGA.`
+      : `${e.ref} — modifications refusées par le Contrôle Interne.`
+    : decision === "approved"
+      ? `${e.ref} — modifications validées et appliquées.`
+      : `${e.ref} — modifications refusées par le DG/DGA.`);
+}
+
+function RejetModificationEmployeModal({ id, stage }: { id: string; stage: "controle" | "dg" }) {
+  const e = findEmploye(id);
+  const [motif, setMotif] = useState("");
+  if (!e) return <Modal title="Dossier introuvable" footer={<button className="btn ghost" onClick={closeModal}>Fermer</button>} />;
+  return (
+    <Modal
+      title={`Refuser la modification — ${e.ref}`}
+      sub={`${e.nom} — ${e.poste}`}
+      footer={<>
+        <button className="btn ghost" onClick={closeModal}>Annuler</button>
+        <AsyncButton className="btn danger" onClick={() => {
+          if (!motif.trim()) { toast("Un motif est requis."); return; }
+          return resoudreModificationEmploye(id, stage, "rejected", motif.trim());
+        }}>Confirmer le refus</AsyncButton>
+      </>}
+    >
+      <EmployeeChangeSummary employee={e} />
+      <Field label="Motif du refus" style={{ marginTop: 12 }}>
+        <textarea className="field-input" rows={3} placeholder="Précisez le motif..." value={motif} onChange={(ev) => setMotif(ev.target.value)} />
+      </Field>
+    </Modal>
+  );
+}
+
+export function openRejetModificationEmployeModal(id: string, stage: "controle" | "dg") {
+  if (!findEmploye(id)?.modificationEnAttente) return;
+  openModal(<RejetModificationEmployeModal id={id} stage={stage} />);
 }
 
 export async function rhValiderEmploye(id: string, valide: boolean) {
@@ -403,30 +632,48 @@ export async function rhValiderEmploye(id: string, valide: boolean) {
     commit();
     return;
   }
-  const prev = { statutValidationDG: e.statutValidationDG, valideParDG: e.valideParDG, dateValidationDG: e.dateValidationDG };
-  e.statutValidationDG = valide ? "valide" : "rejete";
+  const prev = { statutValidationDG: e.statutValidationDG, valideParDG: e.valideParDG, dateValidationDG: e.dateValidationDG, motifRejet: e.motifRejet };
+  const nextStatut = valide ? "valide" : "rejete";
+  const ok = await dbUpdate("employes", e.ref, {
+    statut_validation_dg: nextStatut,
+    valide_par_dg: currentPerson(),
+    date_validation_dg: DATA.today,
+    ...(valide ? {} : { motif_rejet: "Fiche employé rejetée" }),
+  });
+  if (!ok) {
+    toast(`Échec — la ${valide ? "validation" : "décision"} de ${e.ref} n'a pas été enregistrée, réessaie.`);
+    return;
+  }
+  e.statutValidationDG = nextStatut;
   e.valideParDG = currentPerson();
   e.dateValidationDG = DATA.today;
+  if (!valide) e.motifRejet = "Fiche employé rejetée";
   toast(`${e.ref} — ${valide ? "validé" : "rejeté"}.`);
   commit();
-  dbUpdate("employes", e.ref, { statut_validation_dg: e.statutValidationDG, valide_par_dg: e.valideParDG, date_validation_dg: e.dateValidationDG }).then((ok) => {
-    if (!ok) { Object.assign(e, prev); toast(`Échec — la ${valide ? "validation" : "décision"} de ${e.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
+  void prev;
 }
-export function controleValiderEmploye(id: string) {
+export async function controleValiderEmploye(id: string) {
   const e = findEmploye(id);
   if (!e) return;
   if (controleNePeutPasDecider(e.ref, e.creePar, e.nom)) return;
-  logValidation({ dossier: e.ref, action: "Dossier employé conforme — transmis au DG", montant: e.salaireBase });
   const prev = { statutValidationDG: e.statutValidationDG, controleValidePar: e.controleValidePar, controleValideLe: e.controleValideLe };
+  const ok = await dbUpdate("employes", e.ref, {
+    statut_validation_dg: "attente_dg",
+    controle_valide_par: currentPerson(),
+    controle_valide_le: DATA.today,
+  });
+  if (!ok) {
+    toast(`Échec — la vérification de ${e.ref} n'a pas été enregistrée, réessaie.`);
+    return;
+  }
   e.statutValidationDG = "attente_dg";
   e.controleValidePar = currentPerson();
   e.controleValideLe = DATA.today;
-  toast(`${e.ref} vérifié par le Contrôle Interne — transmis au DG ${e.filiale} pour validation finale.`);
+  logValidation({ dossier: e.ref, action: "Dossier employé conforme — transmis au DG", montant: e.salaireBase });
+  toast(`${e.ref} vérifié par le Contrôle Interne — transmis au DG ${e.filiale || ""} pour validation finale.`);
+  prevenirDG(`Dossier employé ${e.ref} — ${e.nom || ""} attend votre validation.`);
   commit();
-  dbUpdate("employes", e.ref, { statut_validation_dg: e.statutValidationDG, controle_valide_par: e.controleValidePar, controle_valide_le: e.controleValideLe }).then((ok) => {
-    if (!ok) { Object.assign(e, prev); toast(`Échec — la vérification de ${e.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
+  void prev;
 }
 export function controleRejeterEmploye(id: string, motif: string) {
   const e = findEmploye(id);
@@ -471,12 +718,37 @@ export function openRejetEmployeModal(id: string) {
 
 export function ViewDG_employesAValider() {
   const data = useData();
-  const list = scoped(data.employes || []).filter((e: any) => e.statutValidationDG === "attente_dg");
+  const openEmp = (s: string) => s === "attente_dg" || s === "attente_controle_interne";
+  const list = scoped(data.employes || []).filter((e: any) => openEmp(e.statutValidationDG));
+  const modifications = scoped(data.employes || []).filter((e: any) => openEmp(e.modificationEnAttente?.statut || ""));
   const traites = scoped(data.employes || []).filter((e: any) => ["valide", "rejete"].includes(e.statutValidationDG));
   return (
     <>
+      <Panel title="Modifications de dossiers à valider" count={`${modifications.length} en attente`}>
+        <div className="rowsub" style={{ marginBottom: 10 }}>Toutes les modifications ouvertes (Contrôle ou DG). Les changements ne sont appliqués qu'après validation finale.</div>
+        <TableWrap>
+          <table>
+            <thead><tr><th>Référence</th><th>Employé</th><th>Modifications demandées</th><th>Vérifié par (Contrôle Interne)</th><th></th></tr></thead>
+            <tbody>
+              {modifications.length === 0 ? <EmptyRow cols={5}>Aucune modification de dossier en attente.</EmptyRow> : null}
+              {modifications.map((e: any) => (
+                <tr key={e.id}>
+                  <td className="ref">{e.ref}</td>
+                  <td className="rowtitle">{e.nom}</td>
+                  <td><EmployeeChangeSummary employee={e} /></td>
+                  <td className="rowsub">{e.modificationEnAttente.controleValidePar || "—"}</td>
+                  <td>
+                    <AsyncButton className="btn gold sm" onClick={() => resoudreModificationEmploye(e.id, "dg", "approved")}>Valider</AsyncButton>{" "}
+                    <button className="btn danger sm" onClick={() => openRejetModificationEmployeModal(e.id, "dg")}>Rejeter</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Panel>
       <Panel title="Dossiers employés à valider" count={`${list.length} en attente`}>
-        <div className="rowsub" style={{ marginBottom: 10 }}>Dossiers déjà vérifiés par le Contrôle Interne — dernière étape avant que l'employé soit éligible à la paie, aux congés et au suivi de performance.</div>
+        <div className="rowsub" style={{ marginBottom: 10 }}>Tous les dossiers ouverts : vous pouvez valider dès le dépôt (ou après le visa Contrôle), avant paie / congés / performance.</div>
         <TableWrap>
           <table>
             <thead><tr><th>Référence</th><th>Date</th><th>Nom</th><th>Poste</th><th>Salaire de base</th><th>Vérifié par (Contrôle Interne)</th><th></th></tr></thead>
@@ -491,8 +763,8 @@ export function ViewDG_employesAValider() {
                   <td className="amount">{fmtGNF(e.salaireBase)}</td>
                   <td className="rowsub">{e.controleValidePar || "—"}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => rhValiderEmploye(e.id, true)}>Valider</button>{" "}
-                    <button className="btn danger sm" onClick={() => rhValiderEmploye(e.id, false)}>Rejeter</button>
+                    <button className="btn gold sm" onClick={() => void rhValiderEmploye(e.id, true)}>Valider</button>{" "}
+                    <button className="btn danger sm" onClick={() => void rhValiderEmploye(e.id, false)}>Rejeter</button>
                   </td>
                 </tr>
               ))}
@@ -525,32 +797,57 @@ export function ViewDG_employesAValider() {
 export function ViewControle_employesAValider() {
   const data = useData();
   const list = scoped(data.employes || []).filter((e: any) => e.statutValidationDG === "attente_controle_interne");
+  const modifications = scoped(data.employes || []).filter((e: any) => e.modificationEnAttente?.statut === "attente_controle_interne");
   return (
-    <Panel title="Dossiers employés à valider" count={`${list.length} en attente`}>
-      <div className="rowsub" style={{ marginBottom: 10 }}>Chaque nouveau dossier employé passe par le Contrôle Interne avant validation finale par le DG.</div>
-      <TableWrap>
-        <table>
-          <thead><tr><th>Référence</th><th>Date</th><th>Nom</th><th>Poste</th><th>Filiale</th><th>Salaire de base</th><th></th></tr></thead>
-          <tbody>
-            {list.length === 0 ? <EmptyRow cols={7}>Aucun dossier en attente.</EmptyRow> : null}
-            {list.map((e: any) => (
-              <tr key={e.id}>
-                <td className="ref">{e.ref}</td>
-                <td className="rowsub">{e.dateCreation || "—"}<DelaiCI depuis={e.dateCreation} delai="5j" /></td>
-                <td className="rowtitle">{e.nom}</td>
-                <td>{e.poste}</td>
-                <td>{e.filiale}</td>
-                <td className="amount">{fmtGNF(e.salaireBase)}</td>
-                <td>
-                  <button className="btn gold sm" onClick={() => controleValiderEmploye(e.id)}>Valider</button>{" "}
-                  <button className="btn danger sm" onClick={() => openRejetEmployeModal(e.id)}>Rejeter</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableWrap>
-    </Panel>
+    <>
+      <Panel title="Modifications de dossiers à vérifier" count={`${modifications.length} en attente`}>
+        <div className="rowsub" style={{ marginBottom: 10 }}>Les valeurs actuelles restent actives pendant le contrôle. Après vérification, les modifications sont transmises au DG/DGA.</div>
+        <TableWrap>
+          <table>
+            <thead><tr><th>Référence</th><th>Employé</th><th>Modifications demandées</th><th></th></tr></thead>
+            <tbody>
+              {modifications.length === 0 ? <EmptyRow cols={4}>Aucune modification de dossier à vérifier.</EmptyRow> : null}
+              {modifications.map((e: any) => (
+                <tr key={e.id}>
+                  <td className="ref">{e.ref}</td>
+                  <td className="rowtitle">{e.nom}</td>
+                  <td><EmployeeChangeSummary employee={e} /></td>
+                  <td>
+                    <AsyncButton className="btn gold sm" onClick={() => resoudreModificationEmploye(e.id, "controle", "approved")}>Vérifier</AsyncButton>{" "}
+                    <button className="btn danger sm" onClick={() => openRejetModificationEmployeModal(e.id, "controle")}>Rejeter</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Panel>
+      <Panel title="Dossiers employés à valider" count={`${list.length} en attente`}>
+        <div className="rowsub" style={{ marginBottom: 10 }}>Chaque nouveau dossier employé passe par le Contrôle Interne avant validation finale par le DG.</div>
+        <TableWrap>
+          <table>
+            <thead><tr><th>Référence</th><th>Date</th><th>Nom</th><th>Poste</th><th>Filiale</th><th>Salaire de base</th><th></th></tr></thead>
+            <tbody>
+              {list.length === 0 ? <EmptyRow cols={7}>Aucun dossier en attente.</EmptyRow> : null}
+              {list.map((e: any) => (
+                <tr key={e.id}>
+                  <td className="ref">{e.ref}</td>
+                  <td className="rowsub">{e.dateCreation || "—"}<DelaiCI depuis={e.dateCreation} delai="5j" /></td>
+                  <td className="rowtitle">{e.nom}</td>
+                  <td>{e.poste}</td>
+                  <td>{e.filiale}</td>
+                  <td className="amount">{fmtGNF(e.salaireBase)}</td>
+                  <td>
+                    <button className="btn gold sm" onClick={() => void controleValiderEmploye(e.id)}>Valider</button>{" "}
+                    <button className="btn danger sm" onClick={() => openRejetEmployeModal(e.id)}>Rejeter</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+        </Panel>
+    </>
   );
 }
 
@@ -577,8 +874,10 @@ const emptyEmpDraft = () => ({
   positionCode: "",
   filiale: FILIALE,
   dateEmbauche: "",
+  dateFinEssai: "",
   salaireBase: "",
   typeContrat: "CDI",
+  candidatRef: "" as string,
   errors: {} as Record<string, boolean>,
 });
 const empDraft = createStore(emptyEmpDraft);
@@ -588,11 +887,25 @@ export function ViewRH_nouveauDossier() {
   const { role } = useSession();
   const d = empDraft.use();
   const err = d.errors || {};
-  if (!["administrateur", "rh"].includes(role?.roleBase || "")) {
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("dce_rh_prefill_candidat");
+      if (!raw) return;
+      const p = JSON.parse(raw);
+      empDraft.set({
+        nom: p.nom || "",
+        poste: p.poste || "",
+        department: (p.department || "achats") as Department,
+        candidatRef: p.candidatRef || "",
+      });
+      sessionStorage.removeItem("dce_rh_prefill_candidat");
+    } catch { /* ignore */ }
+  }, []);
+  if (!(role?.roleBase === "administrateur" || canPerformAs("rh"))) {
     return (
       <Panel title="Nouveau dossier employé">
         <div className="alert-box danger">
-          La création des dossiers employés est réservée aux Ressources humaines et à l'administrateur.
+          La création des dossiers employés est réservée aux Ressources humaines (ou DG/DGA agissant pour les RH) et à l'administrateur.
         </div>
       </Panel>
     );
@@ -636,6 +949,9 @@ export function ViewRH_nouveauDossier() {
         <Field label="Date d'embauche">
           <input type="date" className="field-input" value={d.dateEmbauche || ""} onChange={(e) => empDraft.set({ dateEmbauche: e.target.value })} />
         </Field>
+        <Field label="Fin de période d'essai">
+          <input type="date" className="field-input" value={d.dateFinEssai || ""} onChange={(e) => empDraft.set({ dateFinEssai: e.target.value })} />
+        </Field>
         <Field label="Salaire de base (GNF)" required={!!err.salaireBase} error={!!err.salaireBase}>
           <input type="text" className="field-input" placeholder="Ex : 3500000" value={d.salaireBase} onChange={(e) => empDraft.set({ salaireBase: e.target.value })} />
         </Field>
@@ -671,6 +987,7 @@ export async function empSubmit() {
     type_contrat: d.typeContrat,
     statut_validation_dg: "attente_controle_interne",
     solde_conges: soldeConges,
+    date_fin_essai: d.dateFinEssai || null,
     cree_par: creePar,
     date_creation: dateCreation,
   }));
@@ -686,6 +1003,8 @@ export async function empSubmit() {
     positionLevel: d.positionLevel,
     positionCode: d.positionCode.trim() || null,
     dateEmbauche: d.dateEmbauche || todayISOGuinee(),
+    dateFinEssai: d.dateFinEssai || null,
+    dateSortie: null,
     salaireBase,
     typeContrat: d.typeContrat,
     statutValidationDG: "attente_controle_interne",
@@ -700,7 +1019,16 @@ export async function empSubmit() {
   };
   DATA.employes = DATA.employes || [];
   DATA.employes.push(newE);
+  const candidatRef = d.candidatRef;
   empDraft.reset();
+  if (candidatRef) {
+    const cand = (DATA.candidats || []).find((c: any) => c.ref === candidatRef);
+    if (cand) {
+      cand.employeRef = ref;
+      cand.stage = "embauche";
+      void dbUpdate("candidats", candidatRef, { employe_ref: ref, stage: "embauche", date_mise_a_jour: todayISOGuinee() });
+    }
+  }
   toast(`${ref} créé — transmis au Contrôle Interne de ${newE.filiale} pour vérification.`);
   commit();
   go("rh_dossiers");
@@ -709,32 +1037,94 @@ export async function empSubmit() {
 /* ======================================================================== */
 /* Contrats de travail                                                       */
 /* ======================================================================== */
-const emptyCtDraft = () => ({ employeRef: "", typeContrat: "CDI", dateDebut: "", dateFin: "" });
+const emptyCtDraft = () => ({ mode: "nouveau" as "nouveau" | "existant", employeRef: "", typeContrat: "CDI", dateDebut: "", dateFin: "" });
 const ctDraft = createStore(emptyCtDraft);
+
+function contratsEmployesEligibles() {
+  return employesPourRh();
+}
 
 export function ViewRH_contrats() {
   const data = useData();
   const d = ctDraft.use();
   const list = (data.contratsTravail || []).slice().reverse();
-  const valides = employesValides();
+  const eligibles = contratsEmployesEligibles();
+  const sansContrat = eligibles.filter((e: any) => contratsDeEmploye(e.ref).length === 0);
+  const avecContrat = eligibles.filter((e: any) => contratsDeEmploye(e.ref).length > 0);
+  const choix = d.mode === "nouveau" ? sansContrat : avecContrat;
+  const contratsChoisis = d.employeRef && d.mode === "existant" ? contratsDeEmploye(d.employeRef) : [];
   return (
     <Panel title="Contrats de travail" count={`${list.length} contrat${plural(list.length)}`}>
-      <div className="rowsub" style={{ marginBottom: 12 }}>Chaque contrat émis passe par le Contrôle Interne puis le DG avant d'être considéré comme validé.</div>
+      <div className="rowsub" style={{ marginBottom: 12 }}>
+        Chaque contrat (nouveau ou modifié) passe par le <b>Contrôle Interne (spécialiste)</b> puis le <b>DG ou DGA</b> avant d'être considéré comme validé.
+        Employés au dossier prêt (actifs, créés par admin, ou validés DG/DGA). Les dossiers encore en validation RH (CI → DG/DGA) sont exclus, ainsi que l'administrateur, le DG, le DGA et le spécialiste Contrôle interne.
+      </div>
       <div style={{ marginBottom: 14, padding: 14, border: "1px solid var(--gray-100)", borderRadius: 8 }}>
-        <div className="r-grid" style={{ gap: 10 }}>
-          <select className="field-input" value={d.employeRef} onChange={(e) => ctDraft.set({ employeRef: e.target.value })}>
-            <option value="">Sélectionner un employé validé...</option>
-            {valides.map((e: any) => <option key={e.ref} value={e.ref}>{e.nom} — {e.poste}</option>)}
-          </select>
-          <select className="field-input" value={d.typeContrat} onChange={(e) => ctDraft.set({ typeContrat: e.target.value })}>
-            {TYPES_CONTRAT.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
-          <input type="date" className="field-input" value={d.dateDebut} onChange={(e) => ctDraft.set({ dateDebut: e.target.value })} />
-          <input type="date" className="field-input" placeholder="Date de fin (si CDD)" value={d.dateFin} onChange={(e) => ctDraft.set({ dateFin: e.target.value })} />
+        <div className="toolbar-row" style={{ marginBottom: 10 }}>
+          <button type="button" className={`btn sm ${d.mode === "nouveau" ? "gold" : "ghost"}`} onClick={() => ctDraft.set({ mode: "nouveau", employeRef: "" })}>
+            Nouveau contrat (employé sans contrat)
+          </button>
+          <button type="button" className={`btn sm ${d.mode === "existant" ? "gold" : "ghost"}`} onClick={() => ctDraft.set({ mode: "existant", employeRef: "" })}>
+            Modifier un contrat existant
+          </button>
         </div>
-        <div style={{ marginTop: 8 }}>
-          <AsyncButton className="btn gold sm" onClick={ctTravailSubmit}>Enregistrer le contrat</AsyncButton>
-        </div>
+        {d.mode === "nouveau" ? (
+          <>
+            <div className="rowsub" style={{ marginBottom: 8 }}>Employés sans contrat de travail enregistré ({sansContrat.length}).</div>
+            <div className="r-grid" style={{ gap: 10 }}>
+              <select className="field-input" value={d.employeRef} onChange={(e) => ctDraft.set({ employeRef: e.target.value })}>
+                <option value="">Sélectionner un employé...</option>
+                {choix.map((e: any) => (
+                  <option key={e.ref} value={e.ref}>
+                    {e.nom} — {e.poste || "—"}
+                  </option>
+                ))}
+              </select>
+              <select className="field-input" value={d.typeContrat} onChange={(e) => ctDraft.set({ typeContrat: e.target.value })}>
+                {TYPES_CONTRAT.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+              <input type="date" className="field-input" value={d.dateDebut} onChange={(e) => ctDraft.set({ dateDebut: e.target.value })} />
+              <input type="date" className="field-input" placeholder="Date de fin (si CDD)" value={d.dateFin} onChange={(e) => ctDraft.set({ dateFin: e.target.value })} />
+            </div>
+            {choix.length === 0 ? <div className="rowsub" style={{ marginTop: 8 }}>Tous les employés éligibles ont déjà un contrat — passez en « Modifier un contrat existant ».</div> : null}
+            <div style={{ marginTop: 8 }}>
+              <AsyncButton className="btn gold sm" onClick={ctTravailSubmit}>Créer le contrat → Contrôle Interne</AsyncButton>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="rowsub" style={{ marginBottom: 8 }}>Employés déjà pourvus d'un contrat ({avecContrat.length}). La modification renvoie le dossier au Contrôle Interne puis au DG/DGA.</div>
+            <select className="field-input" value={d.employeRef} onChange={(e) => ctDraft.set({ employeRef: e.target.value })} style={{ marginBottom: 10 }}>
+              <option value="">Sélectionner un employé déjà sous contrat...</option>
+              {choix.map((e: any) => (
+                <option key={e.ref} value={e.ref}>
+                  {e.nom} — {e.poste || "—"} ({contratsDeEmploye(e.ref).length} contrat{plural(contratsDeEmploye(e.ref).length)})
+                </option>
+              ))}
+            </select>
+            {d.employeRef ? (
+              <TableWrap>
+                <table>
+                  <thead><tr><th>Référence</th><th>Type</th><th>Début</th><th>Statut</th><th></th></tr></thead>
+                  <tbody>
+                    {contratsChoisis.length === 0 ? <EmptyRow cols={5}>Aucun contrat pour cet employé.</EmptyRow> : null}
+                    {contratsChoisis.map((c: any) => (
+                      <tr key={c.id}>
+                        <td className="ref">{c.ref}</td>
+                        <td>{c.typeContrat}</td>
+                        <td className="rowsub">{c.dateDebut}</td>
+                        <td>{contratTravailValidationBadge(c)}</td>
+                        <td>
+                          <button type="button" className="btn gold sm" onClick={() => openContratTravailEditModal(c.id)}>Modifier → revalidation</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            ) : null}
+          </>
+        )}
       </div>
       <TableWrap>
         <table>
@@ -752,11 +1142,18 @@ export function ViewRH_contrats() {
                   <td><span style={{ color: exp.color, fontWeight: 600 }}>{exp.l}</span></td>
                   <td>{contratTravailValidationBadge(c)}</td>
                   <td>
-                    {c.statut === "attente_dg" ? (
+                    {(c.statut === "attente_dg" || c.statut === "attente_controle_interne") && decideurDG() ? (
+                      <>
+                        <button className="btn gold sm" onClick={() => void dgValiderContratTravail(c.id)}>Valider (DG)</button>{" "}
+                        <button className="btn danger sm" onClick={() => openRejetContratTravailModal(c.id, "dg")}>Rejeter</button>{" "}
+                      </>
+                    ) : null}
+                    {(c.statut === "attente_dg" || c.statut === "attente_controle_interne") && !decideurDG() ? (
                       <><BoutonTransmettreDG ref_={c.ref} objet={`Contrat de travail ${c.employeNom}`}
                         details={`${c.typeContrat} · début ${c.dateDebut || "—"}${c.dateFin ? ` · fin ${c.dateFin}` : ""}`}
                         vue="Contrats de travail à valider" />{" "}</>
                     ) : null}
+                    <button className="btn ghost sm" onClick={() => openContratTravailEditModal(c.id)}>Modifier</button>{" "}
                     <button className="btn danger sm" onClick={() => supprimerSG("contratsTravail", c.id, c.ref)}>Supprimer</button>
                   </td>
                 </tr>
@@ -768,6 +1165,112 @@ export function ViewRH_contrats() {
     </Panel>
   );
 }
+
+function ContratTravailEditModal({ id }: { id: string }) {
+  const c = contratOf(id);
+  const employes = employesPourRh();
+  const [employeRef, setEmployeRef] = useState(c?.employeRef || "");
+  const [typeContrat, setTypeContrat] = useState(c?.typeContrat || "CDI");
+  const [dateDebut, setDateDebut] = useState(c?.dateDebut || "");
+  const [dateFin, setDateFin] = useState(c?.dateFin || "");
+  if (!c) return <Modal title="Contrat introuvable" footer={<button className="btn ghost" onClick={closeModal}>Fermer</button>} />;
+
+  const save = () => {
+    const emp = employes.find((e: any) => e.ref === employeRef);
+    if (!emp) { toast("Sélectionne un employé éligible."); return; }
+    if (!dateDebut) { toast("La date de début est requise."); return; }
+
+    const previous = {
+      employeRef: c.employeRef,
+      employeNom: c.employeNom,
+      typeContrat: c.typeContrat,
+      dateDebut: c.dateDebut,
+      dateFin: c.dateFin,
+      filiale: c.filiale,
+      statut: c.statut,
+      controleValidePar: c.controleValidePar,
+      controleValideLe: c.controleValideLe,
+      valideParDG: c.valideParDG,
+      dateValidationDG: c.dateValidationDG,
+      motifRejet: c.motifRejet,
+    };
+
+    c.employeRef = employeRef;
+    c.employeNom = emp.nom;
+    c.typeContrat = typeContrat;
+    c.dateDebut = dateDebut;
+    c.dateFin = dateFin || null;
+    c.filiale = emp.filiale || FILIALE;
+    c.statut = "attente_controle_interne";
+    c.controleValidePar = null;
+    c.controleValideLe = null;
+    c.valideParDG = null;
+    c.dateValidationDG = null;
+    c.motifRejet = null;
+
+    commit();
+    closeModal();
+    toast(`${c.ref} modifié — transmis à nouveau au Contrôle Interne.`);
+    dbUpdate("contrats_travail", c.ref, {
+      employe_ref: employeRef,
+      employe_nom: emp.nom,
+      type_contrat: typeContrat,
+      date_debut: dateDebut,
+      date_fin: dateFin || null,
+      filiale: c.filiale,
+      statut: "attente_controle_interne",
+      controle_valide_par: null,
+      controle_valide_le: null,
+      valide_par_dg: null,
+      date_validation_dg: null,
+      motif_rejet: null,
+    }).then((ok) => {
+      if (!ok) {
+        Object.assign(c, previous);
+        commit();
+        toast(`Échec — la modification de ${c.ref} n'a pas été enregistrée.`);
+      }
+    });
+  };
+
+  return (
+    <Modal
+      title={`Modifier le contrat — ${c.ref}`}
+      width={620}
+      footer={<>
+        <button className="btn ghost" onClick={closeModal}>Annuler</button>
+        <button className="btn gold" onClick={save}>Enregistrer les modifications</button>
+      </>}
+    >
+      <Grid cols={2} style={{ marginBottom: 12 }}>
+        <Field label="Employé">
+          <select className="field-input" value={employeRef} onChange={(e) => setEmployeRef(e.target.value)}>
+            <option value="">Sélectionner un employé...</option>
+            {employes.map((e: any) => <option key={e.ref} value={e.ref}>{e.nom} — {e.poste}</option>)}
+          </select>
+        </Field>
+        <Field label="Type de contrat">
+          <select className="field-input" value={typeContrat} onChange={(e) => setTypeContrat(e.target.value)}>
+            {TYPES_CONTRAT.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </Field>
+        <Field label="Date de début">
+          <input type="date" className="field-input" value={dateDebut} onChange={(e) => setDateDebut(e.target.value)} />
+        </Field>
+        <Field label="Date de fin">
+          <input type="date" className="field-input" value={dateFin} onChange={(e) => setDateFin(e.target.value)} />
+        </Field>
+      </Grid>
+      <div className="rowsub">Après modification, le contrat repasse obligatoirement par le Contrôle Interne (spécialiste) puis le DG ou DGA.</div>
+    </Modal>
+  );
+}
+
+export function openContratTravailEditModal(id: string) {
+  if (!contratOf(id)) return;
+  openModal(<ContratTravailEditModal id={id} />);
+}
+
 export async function ctTravailSubmit() {
   const d = ctDraft.get();
   const employeRef = d.employeRef;
@@ -777,20 +1280,26 @@ export async function ctTravailSubmit() {
   if (!employeRef || !dateDebut) { toast("Sélectionne un employé et une date de début."); return; }
   const emp = findEmploye(employeRef);
   if (!emp) { toast("Employé introuvable."); return; }
+  if (employeExcluRh(emp)) { toast("Cet employé n'est pas éligible (administrateur, DG, DGA ou spécialiste Contrôle interne)."); return; }
+  if (contratsDeEmploye(employeRef).length > 0) {
+    toast("Cet employé a déjà un contrat — passez en « Modifier un contrat existant ».");
+    return;
+  }
   const ref = await nextRefFrais("contrats_travail", "CTR-2026-", DATA.contratsTravail);
+  const filialeEmploye = emp.filiale || FILIALE;
   const newC: any = {
     id: uid("ctr"), ref, employeRef, employeNom: emp.nom, typeContrat, dateDebut, dateFin, fichier: null,
     statut: "attente_controle_interne", controleValidePar: null, controleValideLe: null, valideParDG: null, dateValidationDG: null, motifRejet: null,
-    creePar: currentPerson(), dateCreation: DATA.today, filiale: FILIALE,
+    creePar: currentPerson(), dateCreation: DATA.today, filiale: filialeEmploye,
   };
   DATA.contratsTravail = DATA.contratsTravail || [];
   DATA.contratsTravail.push(newC);
   ctDraft.reset();
-  toast(`${ref} enregistré pour ${emp.nom} — transmis au Contrôle Interne de ${emp.filiale}.`);
+  toast(`${ref} enregistré pour ${emp.nom} — transmis au Contrôle Interne pour vérification, puis DG/DGA.`);
   commit();
   dbInsert("contrats_travail", {
     ref, employe_ref: employeRef, employe_nom: emp.nom, type_contrat: typeContrat, date_debut: dateDebut, date_fin: dateFin,
-    statut: "attente_controle_interne", cree_par: newC.creePar, date_creation: newC.dateCreation,
+    statut: "attente_controle_interne", cree_par: newC.creePar, date_creation: newC.dateCreation, filiale: filialeEmploye,
   }).then((inserted) => {
     if (inserted) { newC.id = inserted.id; commit(); }
     else {
@@ -806,13 +1315,21 @@ export function controleValiderContratTravail(id: string) {
   if (!c) return;
   if (controleNePeutPasDecider(c.ref, c.creePar, c.employeNom)) return;
   const emp = findEmploye(c.employeRef);
-  if (emp && emp.statutValidationDG !== "valide") { toast(`${c.ref} : le dossier employé de ${c.employeNom} n'est pas encore validé. Rejetez ou attendez sa validation.`); return; }
-  logValidation({ dossier: c.ref, action: "Contrat de travail conforme — transmis au DG" });
+  if (emp && employeExcluRh(emp)) {
+    toast(`${c.ref} : ${c.employeNom} n'est pas éligible à un contrat RH (administrateur, DG, DGA ou spécialiste Contrôle interne).`);
+    return;
+  }
+  if (emp && !employeDossierPret(emp)) {
+    toast(`${c.ref} : le dossier de ${c.employeNom} n'est pas encore validé par le DG/DGA.`);
+    return;
+  }
+  logValidation({ dossier: c.ref, action: "Contrat de travail conforme — transmis au DG/DGA" });
   const prev = { statut: c.statut, controleValidePar: c.controleValidePar, controleValideLe: c.controleValideLe };
   c.statut = "attente_dg";
   c.controleValidePar = currentPerson();
   c.controleValideLe = DATA.today;
-  toast(`${c.ref} vérifié par le Contrôle Interne — transmis au DG pour validation finale.`);
+  toast(`${c.ref} vérifié par le Contrôle Interne — transmis au DG/DGA pour validation finale.`);
+  prevenirDG(`Contrat de travail ${c.ref} attend votre validation.`);
   commit();
   dbUpdate("contrats_travail", c.ref, { statut: c.statut, controle_valide_par: c.controleValidePar, controle_valide_le: c.controleValideLe }).then((ok) => {
     if (!ok) { Object.assign(c, prev); toast(`Échec — la vérification de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
@@ -833,6 +1350,22 @@ export function controleRejeterContratTravail(id: string, motif: string) {
     if (!ok) { Object.assign(c, prev); toast(`Échec — le refus de ${c.ref} n'a pas été enregistré, réessaie.`); commit(); }
   });
 }
+
+async function appliquerTypeContratValide(c: any): Promise<boolean> {
+  const emp = findEmploye(c.employeRef);
+  if (!emp) return false;
+  if (emp.typeContrat === c.typeContrat) return true;
+  const previousType = emp.typeContrat;
+  emp.typeContrat = c.typeContrat;
+  commit();
+  const ok = await dbUpdate("employes", emp.ref, { type_contrat: c.typeContrat });
+  if (!ok) {
+    emp.typeContrat = previousType;
+    commit();
+  }
+  return ok;
+}
+
 export async function dgValiderContratTravail(id: string) {
   const c = contratOf(id);
   if (!c) return;
@@ -845,19 +1378,29 @@ export async function dgValiderContratTravail(id: string) {
     c.statut = "valide";
     c.valideParDG = currentPerson();
     c.dateValidationDG = DATA.today;
-    toast(`${c.ref} validé — contrat de travail effectif.`);
     commit();
+    const typeSynchronise = await appliquerTypeContratValide(c);
+    toast(typeSynchronise
+      ? `${c.ref} validé — contrat de travail effectif.`
+      : `${c.ref} validé, mais le type de contrat de l'employé n'a pas été synchronisé.`);
     return;
   }
   const prev = { statut: c.statut, valideParDG: c.valideParDG, dateValidationDG: c.dateValidationDG };
   c.statut = "valide";
   c.valideParDG = currentPerson();
   c.dateValidationDG = DATA.today;
-  toast(`${c.ref} validé — contrat de travail effectif.`);
   commit();
-  dbUpdate("contrats_travail", c.ref, { statut: c.statut, valide_par_dg: c.valideParDG, date_validation_dg: c.dateValidationDG }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — la validation de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
+  const ok = await dbUpdate("contrats_travail", c.ref, { statut: c.statut, valide_par_dg: c.valideParDG, date_validation_dg: c.dateValidationDG });
+  if (!ok) {
+    Object.assign(c, prev);
+    toast(`Échec — la validation de ${c.ref} n'a pas été enregistrée, réessaie.`);
+    commit();
+    return;
+  }
+  const typeSynchronise = await appliquerTypeContratValide(c);
+  toast(typeSynchronise
+    ? `${c.ref} validé — contrat de travail effectif.`
+    : `${c.ref} validé, mais le type de contrat de l'employé n'a pas été synchronisé.`);
 }
 export async function dgRejeterContratTravail(id: string, motif: string) {
   const c = contratOf(id);
@@ -954,7 +1497,7 @@ export function ViewControle_contratsTravailAValider() {
 export function ViewDG_contratsTravailAValider() {
   const data = useData();
   const list = (data.contratsTravail || []).filter((c: any) => {
-    if (c.statut !== "attente_dg") return false;
+    if (c.statut !== "attente_dg" && c.statut !== "attente_controle_interne") return false;
     const emp = findEmploye(c.employeRef);
     return filialeVisible(emp ? emp.filiale : null);
   });
@@ -966,7 +1509,7 @@ export function ViewDG_contratsTravailAValider() {
   return (
     <>
       <Panel title="Contrats de travail à valider" count={`${list.length} en attente`}>
-        <div className="rowsub" style={{ marginBottom: 10 }}>Contrats déjà vérifiés par le Contrôle Interne — dernière étape avant que le contrat soit effectif.</div>
+        <div className="rowsub" style={{ marginBottom: 10 }}>Tous les contrats ouverts : validation possible dès le dépôt ou après le visa Contrôle.</div>
         <TableWrap>
           <table>
             <thead><tr><th>Référence</th><th>Employé</th><th>Type</th><th>Début</th><th>Vérifié par (Contrôle Interne)</th><th></th></tr></thead>
@@ -1016,34 +1559,90 @@ export function ViewDG_contratsTravailAValider() {
 /* ======================================================================== */
 export function ViewRH_conges() {
   const data = useData();
-  const list = (data.conges || []).slice().reverse();
+  const [onlyOpen, setOnlyOpen] = useState(true);
+  const retardJ = Math.max(1, Number(getAppConfig().rhCongeRetardJours) || 3);
+  const ageJ = (v: any) => {
+    const t = Date.parse(String(v || "").slice(0, 10));
+    if (Number.isNaN(t)) return 0;
+    return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+  };
+  let list = (data.conges || []).slice().reverse();
+  if (onlyOpen) list = list.filter((c: any) => c.statut === "attente_dg" || c.statut === "attente_controle_interne");
+  list = list.slice().sort((a: any, b: any) => {
+    const oa = a.statut === "attente_dg" || a.statut === "attente_controle_interne" ? 0 : 1;
+    const ob = b.statut === "attente_dg" || b.statut === "attente_controle_interne" ? 0 : 1;
+    return oa - ob || ageJ(b.dateCreation) - ageJ(a.dateCreation);
+  });
   return (
     <Panel title="Demandes de congé" count={`${list.length} demande${plural(list.length)}`}>
+      <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+        <button type="button" className={`btn sm ${onlyOpen ? "gold" : "ghost"}`} onClick={() => setOnlyOpen(true)}>En attente</button>
+        <button type="button" className={`btn sm ${!onlyOpen ? "gold" : "ghost"}`} onClick={() => setOnlyOpen(false)}>Tout</button>
+        <span className="rowsub">Retard ≥ {retardJ} j</span>
+      </div>
       <TableWrap>
         <table>
           <thead><tr><th>Référence</th><th>Employé</th><th>Type</th><th>Période</th><th>Jours</th><th>Statut</th><th></th></tr></thead>
           <tbody>
             {list.length === 0 ? <EmptyRow cols={7}>Aucune demande de congé.</EmptyRow> : null}
-            {list.map((c: any) => (
-              <tr key={c.id}>
-                <td className="ref">{c.ref}</td>
+            {list.map((c: any) => {
+              const late = (c.statut === "attente_dg" || c.statut === "attente_controle_interne") && ageJ(c.dateCreation) >= retardJ;
+              return (
+              <tr key={c.id} style={late ? { background: "var(--red-bg)" } : undefined}>
+                <td className="ref">{c.ref}{late ? <div className="lateflag">Retard {ageJ(c.dateCreation)} j</div> : null}</td>
                 <td className="rowtitle">{c.employeNom}</td>
                 <td>{c.type}</td>
                 <td className="rowsub">{c.dateDebut} → {c.dateFin}</td>
                 <td>{c.jours} j</td>
                 <td>{congeStatutBadge(c)}</td>
                 <td>
-                  {c.statut === "attente_dg" && decideurDG() ? (
+                  {(c.statut === "attente_dg" || c.statut === "attente_controle_interne") && decideurDG() ? (
                     <>
-                      <button className="btn gold sm" onClick={() => congeValider(c.id, true)}>Valider (DG)</button>{" "}
-                      <button className="btn danger sm" onClick={() => congeValider(c.id, false)}>Rejeter</button>
+                      <button className="btn gold sm" onClick={() => void congeValider(c.id, true)}>Valider (DG)</button>{" "}
+                      <button className="btn danger sm" onClick={() => void congeValider(c.id, false)}>Rejeter</button>
                     </>
                   ) : null}
-                  {c.statut === "attente_dg" ? (
+                  {(c.statut === "attente_dg" || c.statut === "attente_controle_interne") && !decideurDG() ? (
                     <BoutonTransmettreDG ref_={c.ref} objet={`Congé ${c.employeNom}`}
                       details={`${c.type} · ${c.dateDebut} → ${c.dateFin} · ${c.jours} j${c.motif ? ` · ${c.motif}` : ""}`}
                       vue="Congés à valider" />
                   ) : null}
+                </td>
+              </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </TableWrap>
+    </Panel>
+  );
+}
+
+export function ViewControle_congesAValider() {
+  const data = useData();
+  const list = (data.conges || []).filter((c: any) => c.statut === "attente_controle_interne");
+  return (
+    <Panel title="Congés à viser (Contrôle Interne)" count={`${list.length} en attente`}>
+      <div className="rowsub" style={{ marginBottom: 10 }}>
+        Visa CI avant transmission au DG/DGA. Un refus clôture la demande.
+      </div>
+      <TableWrap>
+        <table>
+          <thead><tr><th>Référence</th><th>Employé</th><th>Type</th><th>Période</th><th>Jours</th><th>Motif</th><th>Saisi par</th><th></th></tr></thead>
+          <tbody>
+            {list.length === 0 ? <EmptyRow cols={8}>Aucun congé en attente du Contrôle Interne.</EmptyRow> : null}
+            {list.map((c: any) => (
+              <tr key={c.id}>
+                <td className="ref">{c.ref}<DelaiCI depuis={c.dateCreation} delai="5j" /></td>
+                <td className="rowtitle">{c.employeNom}</td>
+                <td>{c.type}</td>
+                <td className="rowsub">{c.dateDebut} → {c.dateFin}</td>
+                <td>{c.jours} j</td>
+                <td className="rowsub">{c.motif || "—"}</td>
+                <td className="rowsub">{c.creePar || "—"}</td>
+                <td>
+                  <button className="btn gold sm" onClick={() => void congeValiderControle(c.id, true)}>Viser</button>{" "}
+                  <button className="btn danger sm" onClick={() => void congeValiderControle(c.id, false)}>Rejeter</button>
                 </td>
               </tr>
             ))}
@@ -1054,19 +1653,55 @@ export function ViewRH_conges() {
   );
 }
 
+export async function congeValiderControle(id: string, valide: boolean) {
+  const c = congeOf(id);
+  if (!c || c.statut !== "attente_controle_interne") { toast("Aucune demande CI en attente."); return; }
+  if (controleNePeutPasDecider(c.ref, c.creePar)) return;
+  const motif = valide ? "" : (prompt("Motif du rejet") || "").trim();
+  if (!valide && !motif) { toast("Un rejet exige un motif."); return; }
+  const prev = { statut: c.statut, controleValidePar: c.controleValidePar, controleValideLe: c.controleValideLe, motifRejet: c.motifRejet };
+  const next = valide
+    ? { statut: "attente_dg", controleValidePar: currentPerson(), controleValideLe: DATA.today, motifRejet: null as string | null }
+    : { statut: "rejete", controleValidePar: currentPerson(), controleValideLe: DATA.today, motifRejet: motif };
+  const ok = await dbUpdate("conges", c.ref, {
+    statut: next.statut,
+    controle_valide_par: next.controleValidePar || null,
+    controle_valide_le: next.controleValideLe || null,
+    motif_rejet: next.motifRejet || null,
+  });
+  if (!ok) {
+    toast(`Échec — la décision sur ${c.ref} n'a pas été enregistrée.`);
+    return;
+  }
+  Object.assign(c, next);
+  commit();
+  if (valide) {
+    logValidation({ dossier: c.ref, action: "Congé visé CI — transmis au DG" });
+    toast(`${c.ref} visé — transmis au DG/DGA.`);
+    await envoyerAuxRoles(["dg", "dga"],
+      `[Congé à valider] ${c.ref} — ${c.employeNom}\n${c.type} · ${c.dateDebut} → ${c.dateFin} · ${c.jours} j\nVisé par le Contrôle Interne (${currentPerson()}).`);
+  } else {
+    logValidation({ dossier: c.ref, action: "Congé rejeté par le Contrôle Interne", motif });
+    toast(`${c.ref} rejeté.`);
+    await envoyerAuxRoles(["rh"],
+      `[Congé rejeté CI] ${c.ref} — ${c.employeNom}\nMotif : ${motif}`);
+  }
+  void prev;
+}
+
 export function ViewDG_congesAValider() {
   const data = useData();
-  const list = (data.conges || []).filter((c: any) => c.statut === "attente_dg");
+  const list = (data.conges || []).filter((c: any) => c.statut === "attente_dg" || c.statut === "attente_controle_interne");
   const traites = (data.conges || []).filter((c: any) => ["valide", "rejete"].includes(c.statut)).slice().reverse();
   return (
     <>
       <Panel title="Congés à valider" count={`${list.length} en attente`}>
-        <div className="rowsub" style={{ marginBottom: 10 }}>Demandes de congé transmises par les RH. La validation déduit les jours du solde de l'employé.</div>
+        <div className="rowsub" style={{ marginBottom: 10 }}>Toutes les demandes ouvertes : vous pouvez valider dès le dépôt (ou après le visa Contrôle). La validation déduit les jours du solde.</div>
         <TableWrap>
           <table>
-            <thead><tr><th>Référence</th><th>Employé</th><th>Type</th><th>Période</th><th>Jours</th><th>Motif</th><th>Saisi par</th><th></th></tr></thead>
+            <thead><tr><th>Référence</th><th>Employé</th><th>Type</th><th>Période</th><th>Jours</th><th>Étape</th><th>Motif</th><th>Saisi par</th><th></th></tr></thead>
             <tbody>
-              {list.length === 0 ? <EmptyRow cols={8}>Aucune demande en attente.</EmptyRow> : null}
+              {list.length === 0 ? <EmptyRow cols={9}>Aucune demande en attente.</EmptyRow> : null}
               {list.map((c: any) => (
                 <tr key={c.id}>
                   <td className="ref">{c.ref}</td>
@@ -1074,11 +1709,12 @@ export function ViewDG_congesAValider() {
                   <td>{c.type}</td>
                   <td className="rowsub">{c.dateDebut} → {c.dateFin}</td>
                   <td>{c.jours} j</td>
+                  <td className="rowsub">{c.statut === "attente_controle_interne" ? "Soumis — Contrôle / DG" : "Visa CI reçu — décision DG"}</td>
                   <td className="rowsub">{c.motif || "—"}</td>
                   <td className="rowsub">{c.creePar || "—"}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => congeValider(c.id, true)}>Valider</button>{" "}
-                    <button className="btn danger sm" onClick={() => congeValider(c.id, false)}>Rejeter</button>
+                    <button className="btn gold sm" onClick={() => void congeValider(c.id, true)}>Valider</button>{" "}
+                    <button className="btn danger sm" onClick={() => void congeValider(c.id, false)}>Rejeter</button>
                   </td>
                 </tr>
               ))}
@@ -1130,25 +1766,34 @@ export async function congeValider(id: string, valide: boolean) {
     commit();
     return;
   }
-  const prevC = { statut: c.statut, valideParDG: c.valideParDG, dateValidation: c.dateValidation };
-  c.statut = valide ? "valide" : "rejete";
+  const nextStatut = valide ? "valide" : "rejete";
+  const ok = await dbUpdate("conges", c.ref, {
+    statut: nextStatut,
+    valide_par_dg: currentPerson(),
+    date_validation: DATA.today,
+  });
+  if (!ok) {
+    toast(`Échec — la décision sur ${c.ref} n'a pas été enregistrée, réessaie.`);
+    return;
+  }
+  c.statut = nextStatut;
   c.valideParDG = currentPerson();
   c.dateValidation = DATA.today;
   if (valide) {
     const emp = findEmploye(c.employeRef);
     if (emp) {
       const prevSolde = emp.soldeConges;
-      emp.soldeConges = Math.max(0, (emp.soldeConges || getAppConfig().congesAnnuelsJours) - c.jours);
-      dbUpdate("employes", emp.ref, { solde_conges: emp.soldeConges }).then((ok) => {
-        if (!ok) { emp.soldeConges = prevSolde; toast(`Échec — le solde de congés de ${emp.ref} n'a pas pu être mis à jour, réessaie.`); commit(); }
-      });
+      const nextSolde = Math.max(0, (emp.soldeConges || getAppConfig().congesAnnuelsJours) - c.jours);
+      const okSolde = await dbUpdate("employes", emp.ref, { solde_conges: nextSolde });
+      if (okSolde) emp.soldeConges = nextSolde;
+      else {
+        emp.soldeConges = prevSolde;
+        toast(`Congé enregistré, mais le solde de ${emp.ref} n'a pas pu être mis à jour.`);
+      }
     }
   }
   toast(`${c.ref} — ${valide ? "validé" : "rejeté"}.`);
   commit();
-  dbUpdate("conges", c.ref, { statut: c.statut, valide_par_dg: c.valideParDG, date_validation: c.dateValidation }).then((ok) => {
-    if (!ok) { Object.assign(c, prevC); toast(`Échec — la décision sur ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
 }
 
 const emptyCongeDraft = () => ({ employeRef: "", type: "Congé annuel", dateDebut: "", dateFin: "", motif: "", errors: {} as Record<string, boolean> });
@@ -1158,11 +1803,13 @@ export function ViewRH_nouveauConge() {
   const data = useData();
   const d = congeDraft.use();
   const err = d.errors || {};
-  const valides = (data.employes || []).filter((e: any) => e.statutValidationDG === "valide");
+  const valides = employesValides();
   return (
     <Panel title="Nouvelle demande de congé">
       <Field label="Employé" required={!!err.employeRef} error={!!err.employeRef} style={{ marginBottom: 12 }}>
-        <select className="field-input" value={d.employeRef} onChange={(e) => congeDraft.set({ employeRef: e.target.value })}>
+        <select className="field-input" value={d.employeRef} onChange={(e) => congeDraft.set({
+          employeRef: e.target.value, errors: { ...d.errors, employeRef: false },
+        })}>
           <option value="">Sélectionner...</option>
           {valides.map((e: any) => <option key={e.ref} value={e.ref}>{e.nom} — solde : {e.soldeConges || getAppConfig().congesAnnuelsJours}j</option>)}
         </select>
@@ -1173,11 +1820,15 @@ export function ViewRH_nouveauConge() {
             {TYPES_CONGE.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </Field>
-        <Field label="Du">
-          <input type="date" className="field-input" value={d.dateDebut || ""} onChange={(e) => congeDraft.set({ dateDebut: e.target.value })} />
+        <Field label="Du" required={!!err.dateDebut} error={!!err.dateDebut}>
+          <input type="date" className="field-input" value={d.dateDebut || ""} onChange={(e) => congeDraft.set({
+            dateDebut: e.target.value, errors: { ...d.errors, dateDebut: false },
+          })} />
         </Field>
-        <Field label="Au">
-          <input type="date" className="field-input" value={d.dateFin || ""} onChange={(e) => congeDraft.set({ dateFin: e.target.value })} />
+        <Field label="Au" required={!!err.dateFin} error={!!err.dateFin}>
+          <input type="date" className="field-input" value={d.dateFin || ""} onChange={(e) => congeDraft.set({
+            dateFin: e.target.value, errors: { ...d.errors, dateFin: false },
+          })} />
         </Field>
       </Grid>
       <Field label="Motif (optionnel)" style={{ marginBottom: 14 }}>
@@ -1194,30 +1845,41 @@ export async function congeSubmit() {
   const dateDebut = d.dateDebut;
   const dateFin = d.dateFin;
   const motif = (d.motif || "").trim();
-  if (!employeRef || !dateDebut || !dateFin) { congeDraft.set({ errors: { employeRef: !employeRef } }); return; }
+  const errors = {
+    employeRef: !employeRef,
+    dateDebut: !dateDebut,
+    dateFin: !dateFin,
+  };
+  if (Object.values(errors).some(Boolean)) {
+    congeDraft.set({ errors });
+    toast("Sélectionnez un employé et indiquez les dates de début et de fin.");
+    return;
+  }
+  if (dateFin < dateDebut) { toast("La date de fin doit être égale ou postérieure à la date de début."); return; }
   const emp = findEmploye(employeRef);
   if (!emp) { toast("Employé introuvable."); return; }
   const jours = Math.max(1, Math.round((new Date(dateFin).getTime() - new Date(dateDebut).getTime()) / 86400000) + 1);
   const ref = await nextRefFrais("conges", "CONGE-2026-", DATA.conges);
   const newC: any = {
-    id: uid("cg"), ref, employeRef, employeNom: emp.nom, type, dateDebut, dateFin, jours, motif: motif || null, statut: "attente_dg",
-    valideParDG: null, dateValidation: null, creePar: currentPerson(), dateCreation: DATA.today, filiale: FILIALE,
+    id: uid("cg"), ref, employeRef, employeNom: emp.nom, type, dateDebut, dateFin, jours, motif: motif || null, statut: "attente_controle_interne",
+    valideParDG: null, dateValidation: null, controleValidePar: null, controleValideLe: null, motifRejet: null,
+    creePar: currentPerson(), dateCreation: DATA.today, filiale: FILIALE,
   };
-  DATA.conges = DATA.conges || [];
-  DATA.conges.push(newC);
+  const inserted = await dbInsert("conges", {
+    ref, employe_ref: employeRef, employe_nom: emp.nom, type, date_debut: dateDebut, date_fin: dateFin,
+    jours, motif: newC.motif, statut: newC.statut, cree_par: newC.creePar, date_creation: newC.dateCreation,
+    filiale: FILIALE,
+  });
+  if (!inserted) return;
+  newC.id = inserted.id;
+  DATA.conges = [...(DATA.conges || []), newC];
   congeDraft.reset();
-  toast(`${ref} soumise — en attente de validation DG.`);
+  toast(`${ref} soumise — en attente du Contrôle Interne.`);
+  prevenirDG(`Congé ${ref} — ${emp.nom} (${type}, ${dateDebut} → ${dateFin}) soumis — à traiter.`);
   commit();
   go("rh_conges");
-  dbInsert("conges", { ref, employe_ref: employeRef, employe_nom: emp.nom, type, date_debut: dateDebut, date_fin: dateFin, jours, motif: newC.motif, statut: "attente_dg", cree_par: newC.creePar, date_creation: newC.dateCreation })
-    .then((inserted) => {
-      if (inserted) { newC.id = inserted.id; commit(); }
-      else {
-        DATA.conges = (DATA.conges || []).filter((x: any) => x !== newC);
-        toast(`Échec de l'enregistrement de ${ref} — réessaie de soumettre la demande de congé.`);
-        commit();
-      }
-    });
+  void envoyerAuxRoles(["controle"],
+    `[Congé à viser] ${ref} — ${emp.nom}\n${type} · ${dateDebut} → ${dateFin} · ${jours} j\nSaisi par ${currentPerson()} (RH).`);
 }
 
 /* ======================================================================== */
@@ -1229,16 +1891,26 @@ const ptDraft = createStore(emptyPtDraft);
 export function ViewRH_pointage() {
   const data = useData();
   const d = ptDraft.use();
-  const list = (data.pointages || []).slice().reverse().slice(0, 100);
-  const valides = employesValides();
+  const [q, setQ] = useState("");
+  const [todayOnly, setTodayOnly] = useState(false);
+  const employes = employesValides();
+  const lastRef = (data.pointages || []).slice().reverse().find((p: any) => p.employeRef)?.employeRef;
+  let list = (data.pointages || []).slice().reverse().slice(0, 100);
+  if (todayOnly) list = list.filter((p: any) => String(p.date || "").startsWith(String(data.today)));
+  if (q.trim()) {
+    const needle = q.trim().toLowerCase();
+    list = list.filter((p: any) => `${p.employeNom} ${p.type} ${p.commentaire || ""}`.toLowerCase().includes(needle));
+  }
   return (
-    <Panel title="Pointage" count={`${list.length} signalement${plural(list.length)} (100 derniers)`}>
+    <Panel title="Pointage" count={`${list.length} signalement${plural(list.length)}`}>
       <div className="rowsub" style={{ marginBottom: 12 }}>Signalement uniquement — aucune déduction automatique. La décision de déduire revient au rapport de performance mensuel, poste par poste.</div>
       <div style={{ marginBottom: 14, padding: 14, border: "1px solid var(--gray-100)", borderRadius: 8 }}>
         <div className="r-grid" style={{ gap: 10 }}>
           <select className="field-input" value={d.employeRef} onChange={(e) => ptDraft.set({ employeRef: e.target.value })}>
             <option value="">Employé...</option>
-            {valides.map((e: any) => <option key={e.ref} value={e.ref}>{e.nom}</option>)}
+            {employes.map((e: any) => (
+              <option key={e.ref} value={e.ref}>{e.nom}{e.poste ? ` — ${e.poste}` : ""}</option>
+            ))}
           </select>
           <select className="field-input" value={d.type} onChange={(e) => ptDraft.set({ type: e.target.value })}>
             <option value="retard">Retard</option>
@@ -1247,13 +1919,25 @@ export function ViewRH_pointage() {
           <input type="text" className="field-input" placeholder="Minutes de retard" value={d.minutes} onChange={(e) => ptDraft.set({ minutes: e.target.value })} />
           <input type="text" className="field-input" placeholder="Commentaire (optionnel)" value={d.commentaire} onChange={(e) => ptDraft.set({ commentaire: e.target.value })} />
         </div>
-        <button className="btn gold sm" style={{ marginTop: 8 }} onClick={pointageSubmit}>Signaler</button>
+        <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
+          <button className="btn gold sm" type="button" onClick={pointageSubmit}>Signaler</button>
+          {lastRef ? (
+            <button className="btn ghost sm" type="button" onClick={() => ptDraft.set({ employeRef: lastRef })}>
+              Reprendre dernier employé
+            </button>
+          ) : null}
+          <button className="btn ghost sm" type="button" onClick={() => go("rh_performance")}>Rapport performance</button>
+        </div>
+      </div>
+      <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+        <input className="field-input" style={{ flex: 1, minWidth: 160 }} placeholder="Filtrer employé / type…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" className={`btn sm ${todayOnly ? "gold" : "ghost"}`} onClick={() => setTodayOnly((v) => !v)}>Aujourd'hui</button>
       </div>
       <TableWrap>
         <table>
-          <thead><tr><th>Date</th><th>Employé</th><th>Type</th><th>Détail</th><th>Commentaire</th></tr></thead>
+          <thead><tr><th>Date</th><th>Employé</th><th>Type</th><th>Détail</th><th>Commentaire</th><th></th></tr></thead>
           <tbody>
-            {list.length === 0 ? <EmptyRow cols={5}>Aucun signalement.</EmptyRow> : null}
+            {list.length === 0 ? <EmptyRow cols={6}>Aucun signalement.</EmptyRow> : null}
             {list.map((p: any) => (
               <tr key={p.id}>
                 <td className="rowsub">{p.date}</td>
@@ -1261,6 +1945,11 @@ export function ViewRH_pointage() {
                 <td><span className={`tag ${p.type === "absence" ? "tag-red" : "tag-neutral"}`}>{p.type === "absence" ? "Absence" : "Retard"}</span></td>
                 <td>{p.type === "retard" ? `${p.minutesRetard || 0} min` : "—"}</td>
                 <td className="rowsub">{p.commentaire || "—"}</td>
+                <td>
+                  <button type="button" className="btn ghost sm" onClick={() => ptDraft.set({ employeRef: p.employeRef || "", type: p.type || "retard", minutes: "", commentaire: "" })}>
+                    Même employé
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1282,6 +1971,10 @@ export function pointageSubmit() {
   }
   const emp = findEmploye(employeRef);
   if (!emp) { toast("Employé introuvable."); return; }
+  if (employeExcluRh(emp) || !employeDossierPret(emp)) {
+    toast("Sélectionne un employé au dossier prêt (hors validation RH en cours).");
+    return;
+  }
   const newP: any = { id: uid("pt"), employeRef, employeNom: emp.nom, date: DATA.today, type, minutesRetard, commentaire: commentaire || null, creePar: currentPerson(), filiale: FILIALE };
   DATA.pointages = DATA.pointages || [];
   DATA.pointages.push(newP);
@@ -1389,26 +2082,23 @@ export function ViewRH_parametres() {
   useData();
   const d = paramDraft.use();
   const taux = d.taux !== "" ? d.taux : tauxDeductionRH();
-  const [conges, setConges] = useState(String(getAppConfig().congesAnnuelsJours));
-  const [minutes, setMinutes] = useState(String(getAppConfig().minutesRetardSeuil));
+  const [docsOblig, setDocsOblig] = useState(
+    ((DATA.parametresRH?.documentsObligatoires as string[]) || ["CNI", "Contrat signé", "RIB"]).join(", "),
+  );
   const save = async () => {
+    const docs = docsOblig.split(",").map((s) => s.trim()).filter(Boolean);
+    DATA.parametresRH = DATA.parametresRH || {};
+    DATA.parametresRH.documentsObligatoires = docs;
     parametresRHSubmit();
-    const ok = await persistAppConfig({
-      congesAnnuelsJours: Math.max(0, parseMontant(conges)),
-      minutesRetardSeuil: Math.max(0, parseMontant(minutes)),
-    });
-    if (!ok) toast("⚠ Les seuils de congés et de retard n'ont pas été enregistrés.");
+    await dbUpsert("parametres_rh", [{ cle: "documents_obligatoires", valeur: JSON.stringify(docs) }], "cle");
   };
   return (
-    <Panel title="Paramètres RH">
+    <Panel title="Paramètres paie & documents" sub="Les seuils congés / retard / alertes se règlent dans Paramètres (pack Directeur RH).">
       <Field label="Taux de déduction par jour de retard (% du salaire de base)" style={{ marginBottom: 12, maxWidth: 400 }}>
         <input type="text" className="field-input" value={taux} onChange={(e) => paramDraft.set({ taux: e.target.value })} />
       </Field>
-      <Field label="Congés annuels à l'embauche (jours)" style={{ marginBottom: 12, maxWidth: 400 }}>
-        <input type="text" className="field-input" value={conges} onChange={(e) => setConges(e.target.value)} />
-      </Field>
-      <Field label="Retard compté à partir de (minutes)" style={{ marginBottom: 12, maxWidth: 400 }}>
-        <input type="text" className="field-input" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+      <Field label="Documents obligatoires (séparés par des virgules)" style={{ marginBottom: 12, maxWidth: 560 }} hint="Utilisés pour détecter les pièces manquantes.">
+        <input type="text" className="field-input" value={docsOblig} onChange={(e) => setDocsOblig(e.target.value)} />
       </Field>
       <button className="btn gold" onClick={save}>Enregistrer</button>
     </Panel>
@@ -1460,7 +2150,11 @@ export function ViewRH_paie() {
         <div className="r-grid" style={{ gap: 10 }}>
           <select className="field-input" value={st.employeRef} onChange={(e) => paieState.set({ employeRef: e.target.value })}>
             <option value="">Employé...</option>
-            {valides.map((e: any) => <option key={e.ref} value={e.ref}>{e.nom} — {fmtGNF(e.salaireBase)}</option>)}
+            {valides.map((e: any) => (
+              <option key={e.ref} value={e.ref}>
+                {e.nom} — {e.poste || "Poste non renseigné"} — {fmtGNF(e.salaireBase)}
+              </option>
+            ))}
           </select>
           <input type="text" className="field-input" placeholder="Mois (ex: 2026-09)" value={st.mois} onChange={(e) => paieState.set({ mois: e.target.value })} />
         </div>
@@ -1473,7 +2167,7 @@ export function ViewRH_paie() {
       </div>
       {a ? (
         <div style={{ border: "1px solid var(--gray-200)", borderRadius: 8, padding: 16, background: "var(--gray-50)", marginBottom: 14 }}>
-          <h4 style={{ margin: "0 0 10px" }}>Aperçu — {a.employeNom} — {a.mois}</h4>
+          <h4 style={{ margin: "0 0 10px" }}>Aperçu — {a.employeNom}{findEmploye(a.employeRef)?.poste ? ` — ${findEmploye(a.employeRef)?.poste}` : ""} — {a.mois}</h4>
           <StatRow label="Salaire de base" value={fmtGNF(a.salaireBase)} />
           {a.primes > 0 ? <StatRow label="Primes" value={`+${fmtGNF(a.primes)}`} tone="pos" /> : null}
           {a.heuresSupMontant > 0 ? <StatRow label="Heures supplémentaires" value={`+${fmtGNF(a.heuresSupMontant)}`} tone="pos" /> : null}
@@ -1492,7 +2186,7 @@ export function ViewRH_paie() {
       ) : null}
       <div style={{ marginBottom: 14, padding: 14, border: "1px solid var(--gray-100)", borderRadius: 8 }}>
         <div className="rowsub" style={{ fontWeight: 700, marginBottom: 8 }}>Génération en masse</div>
-        <div className="rowsub" style={{ marginBottom: 8 }}>Calcule et enregistre le bulletin de tous les employés validés pour le mois choisi (salaire de base + déduction performance uniquement — les primes/heures sup/avances se gèrent en individuel). Les employés ayant déjà un bulletin pour ce mois sont automatiquement ignorés.</div>
+        <div className="rowsub" style={{ marginBottom: 8 }}>Calcule et enregistre le bulletin de tous les employés au dossier prêt pour le mois choisi. Les employés ayant déjà un bulletin pour ce mois sont ignorés.</div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <input type="text" className="field-input" style={{ maxWidth: 200 }} placeholder="Mois (ex: 2026-09)" value={st.moisMasse} onChange={(e) => paieState.set({ moisMasse: e.target.value })} />
           <AsyncButton className="btn gold sm" onClick={paieGenererEnMasse}>Générer pour tous les employés</AsyncButton>
@@ -1520,7 +2214,10 @@ export function ViewRH_paie() {
               <tr key={b.id}>
                 <td className="ref">{b.ref}</td>
                 <td className="rowsub">{b.dateCreation || "—"}</td>
-                <td className="rowtitle">{b.employeNom}</td>
+                <td className="rowtitle">
+                  {b.employeNom}
+                  {findEmploye(b.employeRef)?.poste ? <div className="rowsub">{findEmploye(b.employeRef)?.poste}</div> : null}
+                </td>
                 <td>{b.mois}</td>
                 <td className="amount">{fmtGNF(b.salaireNet)}</td>
                 <td>

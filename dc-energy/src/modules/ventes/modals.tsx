@@ -5,14 +5,17 @@ import { dbUpdate } from "@/lib/db";
 import { Modal, closeModal, openModal, toast } from "@/lib/ui";
 import { PJ } from "@/lib/documents";
 import { fmtGNF } from "@/lib/format";
+import { controleSeuilsCommande } from "@/store/clientSettings";
 import { FileDrop } from "@/components/kit";
+import { SectionVisasVerrouilles } from "@/components/SectionVisasVerrouilles";
 import { transporteurBloque } from "@/modules/achats";
 import { transporteurDepasseSeuil, transporteurNbIncidents } from "@/modules/dg";
 import {
   blAjouterCiterne, blImprimer, blQuantiteRepartie, blQuantiteTotale, blReporterReliquat, blSetChamp, blSetQuantite,
-  blSupprimerCiterne, blToggleLivre, commercialRejeterCommande, comptableConfirmerCommandeClient, comptableRefuserCommandeClient,
-  comptableTransmettreDepassementSeuil, controleRejeterBC, controleRejeterCommandeClientVente, controleRejeterSeuilDepasse,
-  dgRejeterCommandeClient, operationsPriseEnCharge,
+  blSupprimerCiterne, blToggleLivre, commercialRejeterCommande, comptableConfirmerCommandeClient,
+  comptableRefuserCommandeClient, comptableTransmettreDepassementSeuil,
+  controleRejeterBC, controleRejeterCommandeClientVente, controleRejeterSeuilDepasse,
+  dgRejeterCommandeClient, migrerCommandeVersNouveauCircuit, operationsPriseEnCharge,
 } from "./actions";
 
 const labelStyle = { fontSize: 12, color: "var(--text-2)", fontWeight: 600, display: "block", marginTop: 10 } as const;
@@ -63,6 +66,58 @@ export function openRejectCommandeModal(commandeId: string, kind: string) {
   openModal(<RejectCommandeModal commandeId={commandeId} kind={kind} />);
 }
 
+function MigrerCommandeModal({ commandeId }: { commandeId: string }) {
+  const c = findCommande(commandeId);
+  const [motif, setMotif] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  if (!c) return null;
+
+  const submit = async () => {
+    const trimmedMotif = motif.trim();
+    if (trimmedMotif.length < 5) {
+      toast("Un motif de migration d'au moins 5 caractères est obligatoire.");
+      return;
+    }
+    if (submitting) return;
+
+    setSubmitting(true);
+    try {
+      const migrated = await migrerCommandeVersNouveauCircuit(commandeId, trimmedMotif);
+      if (migrated) closeModal();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Migrer vers le nouveau circuit — ${c.ref}`}
+      sub={`${c.client} · ${c.objet}`}
+      footer={
+        <>
+          <button className="btn ghost" onClick={closeModal} disabled={submitting}>Annuler</button>
+          <button className="btn gold" onClick={submit} disabled={submitting}>
+            {submitting ? "Migration…" : "Confirmer la migration"}
+          </button>
+        </>
+      }
+    >
+      <label className="field-label">Motif de migration (5 caractères minimum)</label>
+      <textarea
+        className="field-input"
+        rows={3}
+        placeholder="Saisissez le motif de migration..."
+        value={motif}
+        onChange={(e) => setMotif(e.target.value)}
+      />
+    </Modal>
+  );
+}
+
+export function openMigrerCommandeModal(commandeId: string) {
+  openModal(<MigrerCommandeModal commandeId={commandeId} />);
+}
+
 /* ---- Vérification du seuil de créance (Comptabilité) ---- */
 function SeuilModal({ commandeId }: { commandeId: string }) {
   useData();
@@ -70,7 +125,8 @@ function SeuilModal({ commandeId }: { commandeId: string }) {
   if (!c) return null;
   const cl = DATA.clients[c.client] || { seuilCredit: 100000000, encours: 0 };
   const total = cl.encours + c.montant;
-  const depasse = total > cl.seuilCredit;
+  const ctl = controleSeuilsCommande(c);
+  const depasse = ctl.depasse;
   const pct = cl.seuilCredit > 0 ? Math.min(100, Math.round((total / cl.seuilCredit) * 100)) : total > 0 ? 100 : 0;
   return (
     <Modal
@@ -79,9 +135,15 @@ function SeuilModal({ commandeId }: { commandeId: string }) {
       footer={
         <>
           <button className="btn danger" onClick={() => { closeModal(); openRejectCommandeModal(commandeId, "seuil"); }}>Refuser</button>
-          <button className="btn gold" onClick={() => (depasse ? comptableTransmettreDepassementSeuil(commandeId) : comptableConfirmerCommandeClient(commandeId))}>
-            {depasse ? "Transmettre au Contrôle Interne (dépassement)" : "Confirmer la commande"}
-          </button>
+          {depasse ? (
+            <button className="btn gold" onClick={() => comptableTransmettreDepassementSeuil(commandeId)}>
+              Transmettre au Contrôle Interne
+            </button>
+          ) : (
+            <button className="btn gold" onClick={() => comptableConfirmerCommandeClient(commandeId)}>
+              Confirmer la commande
+            </button>
+          )}
         </>
       }
     >
@@ -98,7 +160,14 @@ function SeuilModal({ commandeId }: { commandeId: string }) {
       {depasse ? (
         <div className="alert-item" style={{ border: "1px solid var(--red)", borderRadius: 8, padding: 10, marginTop: 10, background: "var(--red-bg)" }}>
           <span className="ic warn">!</span>
-          <div><div className="tt">Dépassement du seuil de {fmtGNF(total - cl.seuilCredit)}</div><div className="ds">Validation à risque — décision exceptionnelle possible</div></div>
+          <div>
+            <div className="tt">
+              {ctl.creanceDepassee ? `Dépassement du seuil de créance de ${fmtGNF(total - cl.seuilCredit)}` : null}
+              {ctl.creanceDepassee && ctl.engagementDepasse ? " · " : null}
+              {ctl.engagementDepasse ? `Seuil d'engagement du client (${fmtGNF(ctl.seuilEngagement)}) dépassé de ${fmtGNF(c.montant - ctl.seuilEngagement)}` : null}
+            </div>
+            <div className="ds">Validation à risque — décision exceptionnelle possible</div>
+          </div>
         </div>
       ) : (
         <div className="alert-item" style={{ border: "1px solid var(--green)", borderRadius: 8, padding: 10, marginTop: 10, background: "var(--green-bg)" }}>
@@ -284,6 +353,7 @@ export function openDestinationLivraisonModal(commandeId: string, idx: number) {
 
 /* ---- Modification d'une commande client (et correction d'un BC refusé) ---- */
 function CommandeClientEditModal({ idOrRef }: { idOrRef: string }) {
+  useData();
   const c = DATA.commandesClients.find((x: any) => (x.id && x.id === idOrRef) || x.ref === idOrRef);
   const [f, setF] = useState(() => ({
     objet: c?.objet || "", description: c?.description || "", quantite: c?.quantite || "", montant: String(c?.montant || 0),
@@ -352,6 +422,11 @@ function CommandeClientEditModal({ idOrRef }: { idOrRef: string }) {
         folder="commandes-clients" value={nouveauBc}
         label={nouveauBc ? "Remplacer le fichier joint" : "Joindre un fichier"}
         onChange={(stored) => setNouveauBc(stored)}
+      />
+      <SectionVisasVerrouilles
+        tableName="commandes_clients"
+        record={c}
+        onRefresh={() => commit()}
       />
     </Modal>
   );

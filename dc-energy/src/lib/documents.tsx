@@ -32,6 +32,7 @@ export const ACCEPT_TABLEURS = ".xlsx,.xls,.xlsm,.csv,.ods";
 export async function uploadAttachment(file: File | null | undefined, folder: string): Promise<string> {
   if (!file) return "";
   const url = await uploadFile(file, folder);
+  if (!url) return "";
   const result = JSON.stringify({ name: file.name, url });
   if (folder !== "archives") {
     try {

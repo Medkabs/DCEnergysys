@@ -6,8 +6,10 @@ import { AuthProvider } from "./contexts/AuthContext";
 import "./index.css";
 import "./styles/refonte.css";
 import "./styles/auth.css";
+import { installOrdresDG } from "./store/ordresDG";
 
 initTheme();
+installOrdresDG();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

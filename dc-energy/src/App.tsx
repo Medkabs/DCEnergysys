@@ -6,14 +6,32 @@ import { ThemeChoice } from "@/app/ThemeChoice";
 import { Shell } from "@/app/Shell";
 import { SupabaseTest } from "@/pages/SupabaseTest";
 import { isModalOpen, ModalHost, ToastHost, toast } from "@/lib/ui";
-import { commit, dateTick, loadAll, refreshHotTables, startRealtime, stopRealtime } from "@/store/data";
+import { commit, dateTick, finishRealtimeBootstrap, loadAll, refreshHotTables, startRealtime, stopRealtime } from "@/store/data";
 import { restoreSession, useSession } from "@/store/session";
+
+/**
+ * Theme screen / logo intro: skip on refresh in this tab, but play again when
+ * the tab or browser is closed (sessionStorage is cleared) or in a new browser.
+ */
+const ACCUEIL_VU = "dc-energy-accueil-vu";
+function accueilDejaVu(): boolean {
+  try { return sessionStorage.getItem(ACCUEIL_VU) === "1"; } catch { return false; }
+}
+function marquerAccueilVu() {
+  try {
+    sessionStorage.setItem(ACCUEIL_VU, "1");
+    localStorage.removeItem(ACCUEIL_VU); // older builds used localStorage
+  } catch { /* private mode */ }
+}
 
 export default function App() {
   const { status } = useSession();
   const booted = useRef(false);
   const [hash, setHash] = useState(() => location.hash);
-  const [accueil, setAccueil] = useState<"theme" | "intro" | null>(() => (OUVERT_PAR_LIEN_RECUPERATION ? null : "theme"));
+  const [accueil, setAccueil] = useState<"theme" | "intro" | null>(() => {
+    if (OUVERT_PAR_LIEN_RECUPERATION || accueilDejaVu()) return null;
+    return "theme";
+  });
 
   useEffect(() => {
     const onHash = () => setHash(location.hash);
@@ -38,18 +56,28 @@ export default function App() {
     }
     let cancelled = false;
     (async () => {
-      const loaded = await loadAll();
-      if (cancelled) return;
-      if (!loaded) toast("Certaines données essentielles ou les profils n'ont pas pu être chargés depuis Supabase. Vérifiez la connexion et les droits d'accès.");
-      startRealtime(() => {
+      await startRealtime(() => {
         if (!isModalOpen()) commit();
       });
+      if (cancelled) return;
+      let loaded = false;
+      try {
+        loaded = await loadAll();
+      } catch (error) {
+        console.error("[initial data load]", error);
+      } finally {
+        if (!cancelled) finishRealtimeBootstrap();
+      }
+      if (cancelled) return;
+      if (!loaded) toast("Certaines données essentielles ou les profils n'ont pas pu être chargés depuis Supabase. Vérifiez la connexion et les droits d'accès.");
     })();
     const clock = setInterval(() => dateTick(), 60_000);
+    // Safety net only — realtime covers hot tables. Keep this sparse to avoid UI jank.
     const poll = setInterval(() => {
       if (isModalOpen()) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       refreshHotTables();
-    }, 25_000);
+    }, 90_000);
     return () => {
       cancelled = true;
       clearInterval(clock);
@@ -60,8 +88,26 @@ export default function App() {
 
   if (hash === "#/supabase-test") return <SupabaseTest />;
 
-  if (accueil === "theme") return <ThemeChoice onChoisi={() => setAccueil("intro")} />;
-  if (accueil === "intro") return <Intro onFin={() => setAccueil(null)} />;
+  if (accueil === "theme") {
+    return (
+      <ThemeChoice
+        onChoisi={() => {
+          marquerAccueilVu();
+          setAccueil("intro");
+        }}
+      />
+    );
+  }
+  if (accueil === "intro") {
+    return (
+      <Intro
+        onFin={() => {
+          marquerAccueilVu();
+          setAccueil(null);
+        }}
+      />
+    );
+  }
 
   if (status === "loading") {
     return (

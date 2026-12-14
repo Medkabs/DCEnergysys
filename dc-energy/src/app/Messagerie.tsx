@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Check, Download, FileText, MessageSquare, Paperclip, Pencil, Send, Trash2, Users, X } from "lucide-react";
+import { ArrowLeft, Check, Download, FileText, MessageSquare, Paperclip, Pencil, Phone, Send, Trash2, Users, Video, X } from "lucide-react";
+import { lancerAppel, type AppelKind } from "@/lib/appels";
 import { FILIALE } from "@/lib/config";
 import { ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { dbDelete, dbInsert, dbSelect, dbUpdate, dbUpsert, sb } from "@/lib/db";
@@ -262,6 +263,33 @@ export async function envoyerAuxRoles(roles: string[], contenu: string): Promise
   return destinataires.length;
 }
 
+/** Journalise un appel manqué dans le DM partagé (déduplication par salle). */
+export async function posterAppelManque(input: {
+  de: { id: string; nom: string };
+  vers: { id: string; nom: string };
+  kind: AppelKind;
+  roomId: string;
+}): Promise<void> {
+  const a = input.de?.id;
+  const b = input.vers?.id;
+  if (!a || !b || a === b) return;
+  const cle = `dce_appel_manque_${input.roomId}_${[a, b].sort().join("_")}`;
+  try {
+    if (sessionStorage.getItem(cle)) return;
+    sessionStorage.setItem(cle, "1");
+  } catch { /* private mode */ }
+  const kindLabel = input.kind === "video" ? "vidéo" : "vocal";
+  const contenu = `📞 Appel manqué — ${kindLabel} de ${input.de.nom} vers ${input.vers.nom}`;
+  const channel = "DM:" + [a, b].sort().join("|");
+  await envoyerMessage(contenu, channel);
+}
+
+/** DM simple (invitation réunion, etc.). */
+export async function envoyerDm(profileId: string, contenu: string): Promise<void> {
+  if (!profileId || !contenu.trim()) return;
+  await envoyerMessage(contenu.trim(), dmChannel(profileId));
+}
+
 async function envoyerMessage(contenu: string, channel: string, fichiers: MessageFichier[] = []) {
   const r = currentRole();
   let pieces: MessageFichier[] = [];
@@ -401,7 +429,10 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     void (async () => {
       setChatGroups(await chargerGroupes());
-      await open(ouvrirSur || GROUP_CHANNEL);
+      await rafraichirBadgeMessagerie();
+      const unreadChannels = Object.keys(unread.channels);
+      const cible = ouvrirSur || unreadChannels[0] || GROUP_CHANNEL;
+      await open(cible);
       ouvrirSur = null;
       if (typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches) {
         setMobilePane("list");
@@ -574,6 +605,14 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
     toast(`Groupe « ${name} » créé.`);
   };
 
+  const appeler = async (kind: AppelKind) => {
+    const ids = channel === GROUP_CHANNEL ? people.map((p: any) => p.id) : participants(channel, chatGroups);
+    const cibles = ids.map((id) => ({ id, nom: nomsDe([id])[0] })).filter((c) => c.nom !== "?");
+    if (!cibles.length) { toast("Aucun correspondant à appeler dans cette conversation."); return; }
+    const ok = await lancerAppel(cibles, kind, cibles.length > 1 ? titre : "");
+    if (ok) void envoyerMessage(`📞 ${kind === "video" ? "Appel vidéo" : "Appel vocal"}${cibles.length > 1 ? " de groupe" : ""} lancé par ${me()} — réponds depuis l'alerte d'appel.`, channel);
+  };
+
   const saveRename = () => {
     const name = renameVal.trim();
     if (!name || !currentGroup) return;
@@ -605,6 +644,8 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
 
   const groupes = chatGroups.filter((g) => g.memberIds.includes(myId()));
   const legacyGroupes = badge.conversations.filter((c) => c.startsWith("GRP:") && !groupes.some((g) => g.channel === c));
+  const listedDm = new Set(people.map((p: any) => dmChannel(p.id)));
+  const orphanDms = badge.conversations.filter((c) => c.startsWith("DM:") && !listedDm.has(c));
   const dot = (ch: string) => (badge.channels[ch] ? <span className="msg-unread" /> : null);
 
   useEffect(() => {
@@ -688,7 +729,7 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
             ))}
 
             <div className="ms-label">Collaborateurs</div>
-            {people.length === 0 && <div className="msg-empty-side">{peopleStatus}</div>}
+            {people.length === 0 && orphanDms.length === 0 && <div className="msg-empty-side">{peopleStatus}</div>}
             {people.map((p: any) => {
               const ch = dmChannel(p.id);
               return (
@@ -699,6 +740,20 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
                     <div className="mc-sub">{p.label}</div>
                   </span>
                   {dot(ch)}
+                </button>
+              );
+            })}
+            {orphanDms.map((c) => {
+              const autres = participants(c, chatGroups);
+              const titre = nomsDe(autres).join(", ") || "Message privé";
+              return (
+                <button key={c} className={`msg-chan ${channel === c && picker === "none" ? "active" : ""}`} onClick={() => open(c)}>
+                  <span className="msg-av">{makeInitials(titre)}</span>
+                  <span className="msg-chan-text">
+                    <div>{titre}</div>
+                    <div className="mc-sub">Message privé</div>
+                  </span>
+                  {dot(c)}
                 </button>
               );
             })}
@@ -803,6 +858,12 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
                     <>
                       <div className="msg-head-row">
                         <div className="msg-rowtitle">{titre}</div>
+                        <button className="msg-btn-ghost-xs" title="Appel vocal" onClick={() => void appeler("audio")}>
+                          <Phone size={12} /> Appeler
+                        </button>
+                        <button className="msg-btn-ghost-xs" title="Appel vidéo" onClick={() => void appeler("video")}>
+                          <Video size={12} /> Vidéo
+                        </button>
                         {currentGroup && (
                           <button
                             className="msg-btn-ghost-xs"
@@ -859,7 +920,7 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
                                 </button>
                               </div>
                             )}
-                            <div className="bubble">
+                            <div className={`bubble${/Appel manqué/i.test(String(m.contenu || "")) ? " msg-appel-manque" : ""}`}>
                               {m.contenu}
                               <MessageAttachments fichiers={m.fichiers} mine={mine} />
                             </div>

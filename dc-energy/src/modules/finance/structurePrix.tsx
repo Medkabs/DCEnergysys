@@ -100,6 +100,8 @@ export function ViewStructurePrixCarburant() {
       <div className="rowsub" style={{ marginBottom: 12 }}>Ces prix sont fixés mensuellement par arrêté ministériel et s'appliquent au litre, selon le régime douanier applicable à chaque commande. À mettre à jour chaque mois lors de la publication de la nouvelle structure.</div>
       <div className="toolbar-row">
         <button className="btn ghost sm" onClick={() => openEditMoisCarburantModal()}><CalendarDays size={14} /> Modifier le mois / la date d'effet</button>
+        <button className="btn ghost sm" onClick={() => assurerRegimesCanoniques()}>Initialiser Réseau TTC / Hors TTC / Minier</button>
+        <button className="btn gold sm" onClick={() => openNouveauRegimeCustom()}><Plus size={14} /> Régime personnalisé</button>
         <span className="rowsub">Mois en cours : <b>{sp.moisEnCours}</b></span>
       </div>
       <TableWrap>
@@ -177,6 +179,63 @@ export function openRegimeCarburantModal(id: string) {
   const r = (DATA.structurePrixCarburant.regimes || []).find((x: any) => x.id === id);
   if (!r) return;
   openModal(<RegimeCarburantModal r={r} />);
+}
+
+/** Ensure the three canonical regimes exist; keep any custom ones already entered. */
+export function assurerRegimesCanoniques() {
+  const sp = DATA.structurePrixCarburant;
+  sp.regimes = sp.regimes || [];
+  const canon = [
+    { id: "ttc_reseau", nom: "Réseau TTC" },
+    { id: "ttc_hors_reseau", nom: "Réseau Hors TTC" },
+    { id: "minier", nom: "Minier" },
+  ];
+  let added = 0;
+  for (const c of canon) {
+    if (sp.regimes.some((r: any) => r.id === c.id)) continue;
+    sp.regimes.push({ id: c.id, nom: c.nom, essence: null, gasoil: null });
+    added++;
+  }
+  commit();
+  if (!added) { toast("Les régimes Réseau TTC, Hors TTC et Minier sont déjà présents."); return; }
+  toast(`${added} régime(s) canonique(s) ajouté(s) — renseignez les prix officiels.`);
+  void persistStructurePrixCarburant();
+}
+
+function NouveauRegimeCustomModal() {
+  const [nom, setNom] = useState("");
+  const [essence, setEssence] = useState("");
+  const [gasoil, setGasoil] = useState("");
+  const submit = () => {
+    const label = nom.trim();
+    if (!label) { toast("Indiquez le nom du régime."); return; }
+    const id = `custom_${label.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_")}`.replace(/_+$/, "");
+    const sp = DATA.structurePrixCarburant;
+    sp.regimes = sp.regimes || [];
+    if (sp.regimes.some((r: any) => r.id === id || r.nom.toLowerCase() === label.toLowerCase())) {
+      toast("Ce régime existe déjà.");
+      return;
+    }
+    sp.regimes.push({
+      id, nom: label, custom: true,
+      essence: essence ? parseFloat(essence.replace(",", ".")) : null,
+      gasoil: gasoil ? parseFloat(gasoil.replace(",", ".")) : null,
+    });
+    closeModal(); commit();
+    toast(`Régime « ${label} » ajouté.`);
+    void persistStructurePrixCarburant();
+  };
+  return (
+    <Modal title="Nouveau régime personnalisé" sub="Extensible au-delà de Réseau TTC, Hors TTC et Minier" footer={footer(submit)}>
+      <Field label="Nom du régime"><input className="field-input" value={nom} onChange={(e) => setNom(e.target.value)} placeholder="Ex : Ambassades, EDG…" /></Field>
+      <Field label="Essence (GNF/L)"><input className="field-input" value={essence} onChange={(e) => setEssence(e.target.value)} /></Field>
+      <Field label="Gasoil (GNF/L)"><input className="field-input" value={gasoil} onChange={(e) => setGasoil(e.target.value)} /></Field>
+    </Modal>
+  );
+}
+
+export function openNouveauRegimeCustom() {
+  openModal(<NouveauRegimeCustomModal />);
 }
 
 function TarifNouveauModal() {

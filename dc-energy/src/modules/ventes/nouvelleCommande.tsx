@@ -1,14 +1,21 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { CheckCircle2 } from "lucide-react";
+import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit, currentFiliale, useData } from "@/store/data";
+import { currentPerson } from "@/store/session";
 import { dbInsert } from "@/lib/db";
 import { toast } from "@/lib/ui";
 import { uploadAttachment } from "@/lib/documents";
-import { uid } from "@/lib/format";
+import { fmtGNF, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
 import { FileDrop } from "@/components/kit";
 import { transporteurBloque } from "@/modules/achats";
 import { transporteurDepasseSeuil, transporteurNbIncidents } from "@/modules/dg";
+import { regimesActifs, valoriserCommande } from "@/lib/carburant";
+import { ApercuValorisation } from "@/modules/finance/carburantViews";
+import { currentIsDirector } from "@/store/positionAccess";
+import { envoyerAuxRoles } from "@/app/Messagerie";
+import { seuilsClient } from "@/store/clientSettings";
 
 /*
  * Draft of the "Nouvelle commande client" form, kept at module level like the original `ccDraft`
@@ -41,6 +48,17 @@ export function ccSetField(key: string, val: any) {
   ccCapture();
   ccDraft[key] = val;
   if (ccDraft.errors[key]) delete ccDraft.errors[key];
+  if (["quantite", "produitCarburant", "regime"].includes(key) && ccDraft.type === "produit") {
+    const v = valoriserCommande({
+      quantite: key === "quantite" ? val : ccDraft.quantite,
+      produit: key === "produitCarburant" ? val : ccDraft.produitCarburant,
+      regime: key === "regime" ? val : ccDraft.regime,
+    });
+    if (v.prixUnitaire > 0) {
+      ccDraft.montant = String(v.montant);
+      delete ccDraft.errors.montant;
+    }
+  }
   ccNotify();
 }
 export function ccToggleTransporteur(nom: string, checked: boolean) {
@@ -99,6 +117,28 @@ export function ccSubmit() {
   const ref = refSaisie;
   const d = ccDraft;
   const produit = d.type === "produit";
+  const montant = parseInt(d.montant.replace(/\D/g, ""), 10);
+  const cfg = getAppConfig();
+  const paramsClient = seuilsClient(clientName);
+  const plafond = paramsClient.plafondCommande;
+  const auDessusPlafond = plafond > 0 && montant > plafond;
+  if (auDessusPlafond && !currentIsDirector()) {
+    toast(`Montant ${fmtGNF(montant)} au-dessus du plafond de ce client (${fmtGNF(plafond)}) — le Directeur Commercial est notifié.`);
+    void envoyerAuxRoles(["commercial"],
+      `[Plafond commande] ${ref} — ${clientName}\nMontant ${fmtGNF(montant)} > plafond ${fmtGNF(plafond)}\nSaisi par ${currentPerson()} (employé commercial).`);
+  }
+  let remisePct = 0;
+  if (produit && d.produitCarburant && d.regime) {
+    const list = valoriserCommande({ quantite: d.quantite, produit: d.produitCarburant, regime: d.regime });
+    if (list.montant > 0 && montant < list.montant) {
+      remisePct = Math.round(((list.montant - montant) / list.montant) * 1000) / 10;
+      const maxRemise = paramsClient.remiseMaxPct;
+      if (remisePct > maxRemise && !currentIsDirector()) {
+        toast(`Remise ${remisePct} % > plafond ${maxRemise} % — réservé au Directeur Commercial.`);
+        return;
+      }
+    }
+  }
   const newCC: any = {
     id: uid("vc"), ref, numeroBlBc: (d.numeroBlBc || "").trim() || null, client: clientName, filiale, type: d.type, objet: d.objet.trim(),
     description: d.description.trim(), quantite: d.quantite.trim(),
@@ -110,8 +150,11 @@ export function ccSubmit() {
     transporteursNoms: produit && d.transporteur === "enregistre" ? d.transporteursNoms : [],
     chauffeur: produit && d.transporteur === "client" ? d.chauffeur.trim() : null,
     camion: produit && d.transporteur === "client" ? d.camion.trim() : null,
-    montant: parseInt(d.montant.replace(/\D/g, ""), 10), statut: "attente_comptable_seuil", jours: 0, equipe: null, citernes: [], motif: null,
+    montant, statut: "attente_comptable_seuil", jours: 0, equipe: null, citernes: [], motif: null,
     pieceJointe: d.pieceJointe, saisieManuelle: true, dateCreation: DATA.today,
+    creePar: currentPerson(),
+    auDessusPlafondCommercial: auDessusPlafond || undefined,
+    remisePctCommercial: remisePct > 0 ? remisePct : undefined,
   };
   DATA.commandesClients.push(newCC);
 
@@ -239,6 +282,7 @@ export function ViewCommercial_nouvelleCommande() {
       <div style={{ marginBottom: 14 }}>
         <Lbl err={err.montant}>Montant estimé (GNF)</Lbl>
         <input type="text" inputMode="numeric" className="field-input" style={errBorder(err.montant)} placeholder="0" {...input("montant")} />
+        {d.type === "produit" ? <ApercuValorisation quantite={d.quantite} produit={d.produitCarburant} regime={d.regime} destination={d.destination} /> : null}
       </div>
 
       {d.type === "produit" ? (
@@ -267,7 +311,10 @@ export function ViewCommercial_nouvelleCommande() {
           </div>
           <div style={{ marginBottom: 10 }}>
             <Lbl>Régime (optionnel — carburant)</Lbl>
-            <input type="text" className="field-input" placeholder="Minier / Réseau / TTC" {...input("regime")} />
+            <select className="field-input" value={d.regime} onChange={(e) => ccSetField("regime", e.target.value)}>
+              <option value="">Sélectionner un régime…</option>
+              {regimesActifs().map((r) => <option key={r.id} value={r.id}>{r.nom}</option>)}
+            </select>
           </div>
           <div style={{ marginBottom: 10 }}>
             <Lbl>Qui assure le transport ?</Lbl>

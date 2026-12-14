@@ -18,7 +18,10 @@ import { ModalLabel, ModeReglementCheckboxes, ProgressBar, showModal, supprimerD
 /* ---------------------------------------------------------------------- */
 export function ViewProjetsMarches_dossiersAO() {
   useData();
-  const list = (DATA.dossiersAO || []).slice().reverse();
+  const [incomplets, setIncomplets] = useState(true);
+  let list = (DATA.dossiersAO || []).slice().reverse();
+  list = list.slice().sort((a: any, b: any) => dossierAOAvancement(a) - dossierAOAvancement(b));
+  if (incomplets) list = list.filter((d: any) => dossierAOAvancement(d) < 100);
   return (
     <Panel
       title="Préparation des appels d'offre"
@@ -26,6 +29,10 @@ export function ViewProjetsMarches_dossiersAO() {
     >
       <div className="rowsub" style={{ marginBottom: 12 }}>
         Préparez l'offre technique, financière et administrative d'un appel d'offre, pièce par pièce, puis générez le dossier complet prêt pour signature.
+      </div>
+      <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+        <button type="button" className={`btn sm ${incomplets ? "gold" : "ghost"}`} onClick={() => setIncomplets(true)}>Incomplets d'abord</button>
+        <button type="button" className={`btn sm ${!incomplets ? "gold" : "ghost"}`} onClick={() => setIncomplets(false)}>Tous</button>
       </div>
       <TableWrap>
         <table>
@@ -35,13 +42,16 @@ export function ViewProjetsMarches_dossiersAO() {
             {list.map((d: any) => {
               const avg = dossierAOAvancement(d);
               return (
-                <tr key={d.id || d.ref}>
+                <tr key={d.id || d.ref} style={avg < 100 ? { background: avg < 50 ? "var(--red-bg)" : "var(--gold-light)" } : undefined}>
                   <td className="ref">{d.ref}</td>
                   <td className="rowsub">{d.dateCreation || "—"}</td>
                   <td className="rowtitle">{d.intitule}</td>
                   <td className="rowsub">{d.autoriteContractante}</td>
                   <td><ProgressBar pct={avg} /><div className="rowsub">{avg}%</div></td>
-                  <td><button className="btn ghost sm" onClick={() => openDossierAOModal(d.id)}>Ouvrir</button></td>
+                  <td>
+                    <button className="btn gold sm" onClick={() => openDossierAOModal(d.id)}>Ouvrir</button>{" "}
+                    {avg >= 80 ? <button className="btn ghost sm" onClick={() => genererDossierAO(d.id)}>Générer</button> : null}
+                  </td>
                 </tr>
               );
             })}

@@ -1,0 +1,418 @@
+/*
+ * Appels audio / vidéo, individuels et de groupe (WebRTC en maillage).
+ * Signalisation : canaux « broadcast » Supabase Realtime (aucune table, aucune migration).
+ *  - appel-inbox:<profil>  : sonnerie (invitation, annulation, refus) d'un utilisateur
+ *  - appel-room:<salle>    : échanges SDP / ICE entre les participants d'une salle
+ * Le média passe directement de poste à poste (STUN public ; TURN optionnel via VITE_TURN_*).
+ */
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import { sb } from "@/lib/db";
+import { toast } from "@/lib/ui";
+
+export type AppelKind = "audio" | "video";
+export type AppelPeer = { id: string; nom: string; stream: MediaStream | null; etat: "connexion" | "connecte" | "echec" };
+export type AppelEtat = {
+  phase: "idle" | "entrant" | "sortant" | "actif";
+  roomId: string;
+  titre: string;
+  kind: AppelKind;
+  de: { id: string; nom: string } | null;
+  invites: { id: string; nom: string }[];
+  peers: AppelPeer[];
+  local: MediaStream | null;
+  muet: boolean;
+  camOff: boolean;
+  debut: number | null;
+};
+
+const IDLE: AppelEtat = {
+  phase: "idle", roomId: "", titre: "", kind: "audio", de: null, invites: [], peers: [],
+  local: null, muet: false, camOff: false, debut: null,
+};
+
+let etat: AppelEtat = IDLE;
+const listeners = new Set<() => void>();
+function set(patch: Partial<AppelEtat>) {
+  etat = { ...etat, ...patch };
+  listeners.forEach((l) => l());
+}
+export function appelSubscribe(l: () => void) {
+  listeners.add(l);
+  return () => { listeners.delete(l); };
+}
+export function appelSnapshot() {
+  return etat;
+}
+
+/* ------------------------------------------------------------------ */
+const ICE: RTCConfiguration = {
+  iceServers: [
+    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+    ...(import.meta.env.VITE_TURN_URL
+      ? [{ urls: String(import.meta.env.VITE_TURN_URL), username: String(import.meta.env.VITE_TURN_USER || ""), credential: String(import.meta.env.VITE_TURN_CREDENTIAL || "") }]
+      : []),
+  ],
+};
+const DELAI_SONNERIE_MS = 45_000;
+
+type PeerEntry = { pc: RTCPeerConnection; nom: string; pending: RTCIceCandidateInit[]; remote: boolean; chain: Promise<void>; quitte: boolean };
+const pcs = new Map<string, PeerEntry>();
+let room: RealtimeChannel | null = null;
+let inbox: RealtimeChannel | null = null;
+let moi = { id: "", nom: "" };
+const senders = new Map<string, { ch: RealtimeChannel; ready: Promise<void> }>();
+let timeoutSonnerie: ReturnType<typeof setTimeout> | null = null;
+let aDejaEuUnPair = false;
+
+export function appelsSupportes() {
+  return typeof RTCPeerConnection !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+}
+
+/* Inbox ----------------------------------------------------------------- */
+export function installerAppels(id: string, nom: string) {
+  if (moi.id === id && inbox) return;
+  desinstallerAppels();
+  moi = { id, nom };
+  inbox = sb.channel(`appel-inbox:${id}`, { config: { broadcast: { self: false } } });
+  inbox
+    .on("broadcast", { event: "invite" }, ({ payload }) => recevoirInvitation(payload))
+    .on("broadcast", { event: "cancel" }, ({ payload }) => {
+      if (etat.phase === "entrant" && etat.roomId === payload?.roomId) {
+        // L'appelant journalise l'appel manqué ; ici on affiche seulement.
+        toast(`Appel manqué de ${etat.de?.nom || "—"}.`);
+        reinitialiser();
+      }
+    })
+    .on("broadcast", { event: "decline" }, ({ payload }) => {
+      if (etat.roomId !== payload?.roomId || etat.phase === "idle") return;
+      toast(payload?.occupe
+        ? `${payload.nom} est déjà en communication.`
+        : payload?.manque
+          ? `${payload?.nom || "Un correspondant"} n'a pas répondu.`
+          : `${payload?.nom || "Un correspondant"} a refusé l'appel.`);
+      const restants = etat.invites.filter((i) => i.id !== payload?.id);
+      set({ invites: restants });
+      if (etat.phase === "sortant" && restants.length === 0 && !aDejaEuUnPair) {
+        void cloreAppelSansReponse();
+      }
+    })
+    .subscribe();
+}
+
+export function desinstallerAppels() {
+  if (etat.phase !== "idle") void terminerAppel();
+  if (inbox) void sb.removeChannel(inbox);
+  inbox = null;
+  senders.forEach((s) => void sb.removeChannel(s.ch));
+  senders.clear();
+  moi = { id: "", nom: "" };
+}
+
+function canalEnvoi(id: string) {
+  let e = senders.get(id);
+  if (!e) {
+    const ch = sb.channel(`appel-inbox:${id}`, { config: { broadcast: { self: false } } });
+    const ready = new Promise<void>((res) => {
+      ch.subscribe((s) => { if (s === "SUBSCRIBED") res(); });
+      setTimeout(res, 6000);
+    });
+    e = { ch, ready };
+    senders.set(id, e);
+  }
+  return e;
+}
+async function envoyerInbox(id: string, event: string, payload: any) {
+  const e = canalEnvoi(id);
+  await e.ready;
+  try { await e.ch.send({ type: "broadcast", event, payload }); } catch { /* destinataire hors ligne */ }
+}
+
+/* Médias ---------------------------------------------------------------- */
+async function capturer(kind: AppelKind): Promise<{ stream: MediaStream; kind: AppelKind } | null> {
+  if (!appelsSupportes()) {
+    toast("Les appels demandent un navigateur récent et une connexion sécurisée (https).");
+    return null;
+  }
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  try {
+    if (kind === "video") {
+      try {
+        return { stream: await navigator.mediaDevices.getUserMedia({ audio, video: { width: { ideal: 640 }, height: { ideal: 480 } } }), kind };
+      } catch {
+        toast("Caméra indisponible — l'appel continue en audio.");
+      }
+    }
+    return { stream: await navigator.mediaDevices.getUserMedia({ audio, video: false }), kind: "audio" };
+  } catch {
+    toast("Microphone inaccessible. Autorise le micro dans le navigateur pour passer un appel.");
+    return null;
+  }
+}
+
+/* Salle ----------------------------------------------------------------- */
+function entrerSalle(roomId: string) {
+  room = sb.channel(`appel-room:${roomId}`, { config: { broadcast: { self: false } } });
+  room
+    .on("broadcast", { event: "hello" }, ({ payload }) => {
+      if (!payload?.id || payload.id === moi.id) return;
+      // Les présents répondent au nouvel arrivant, puis chacun applique la même règle d'offre.
+      void room?.send({ type: "broadcast", event: "present", payload: { id: moi.id, nom: moi.nom, to: payload.id } });
+      considerer(payload.id, payload.nom);
+    })
+    .on("broadcast", { event: "present" }, ({ payload }) => {
+      if (payload?.to === moi.id) considerer(payload.id, payload.nom);
+    })
+    .on("broadcast", { event: "signal" }, ({ payload }) => {
+      if (payload?.to === moi.id) void recevoirSignal(payload.from, payload.nom, payload.data);
+    })
+    .on("broadcast", { event: "bye" }, ({ payload }) => retirerPeer(payload?.id))
+    .subscribe((s) => {
+      if (s === "SUBSCRIBED") void room?.send({ type: "broadcast", event: "hello", payload: { id: moi.id, nom: moi.nom } });
+    });
+}
+
+function envoyerSignal(to: string, data: any) {
+  void room?.send({ type: "broadcast", event: "signal", payload: { from: moi.id, nom: moi.nom, to, data } });
+}
+
+function majPeer(id: string, nom: string, patch: Partial<AppelPeer>) {
+  const existant = etat.peers.find((p) => p.id === id);
+  const peers = existant
+    ? etat.peers.map((p) => (p.id === id ? { ...p, ...patch } : p))
+    : [...etat.peers, { id, nom, stream: null, etat: "connexion" as const, ...patch }];
+  set({ peers });
+}
+
+function creerPeer(id: string, nom: string): PeerEntry {
+  const deja = pcs.get(id);
+  if (deja) return deja;
+  const pc = new RTCPeerConnection(ICE);
+  const entry: PeerEntry = { pc, nom, pending: [], remote: false, chain: Promise.resolve(), quitte: false };
+  pcs.set(id, entry);
+  etat.local?.getTracks().forEach((t) => pc.addTrack(t, etat.local!));
+  pc.onicecandidate = (e) => { if (e.candidate) envoyerSignal(id, { candidate: e.candidate.toJSON() }); };
+  pc.ontrack = (e) => {
+    majPeer(id, nom, { stream: e.streams[0] || null });
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "connected") {
+      aDejaEuUnPair = true;
+      majPeer(id, nom, { etat: "connecte" });
+      if (etat.phase === "sortant") {
+        if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
+        set({ phase: "actif", debut: Date.now() });
+      }
+    } else if (pc.connectionState === "failed") {
+      majPeer(id, nom, { etat: "echec" });
+    } else if (pc.connectionState === "closed") {
+      retirerPeer(id);
+    }
+  };
+  majPeer(id, nom, {});
+  return entry;
+}
+
+/** Règle déterministe pour éviter les offres croisées : l'identifiant le plus petit propose. */
+function considerer(id: string, nom: string) {
+  if (!id || id === moi.id || pcs.has(id)) return;
+  const e = creerPeer(id, nom);
+  if (moi.id < id) {
+    e.chain = e.chain.then(async () => {
+      try {
+        const offre = await e.pc.createOffer();
+        await e.pc.setLocalDescription(offre);
+        envoyerSignal(id, { sdp: e.pc.localDescription });
+      } catch (err) {
+        console.warn("[appel] offre", err);
+      }
+    });
+  }
+}
+
+async function recevoirSignal(from: string, nom: string, data: any) {
+  if (!from || etat.phase === "idle" || etat.phase === "entrant") return;
+  const e = creerPeer(from, nom);
+  e.chain = e.chain.then(async () => {
+    try {
+      if (data?.sdp) {
+        await e.pc.setRemoteDescription(data.sdp);
+        e.remote = true;
+        for (const c of e.pending.splice(0)) await e.pc.addIceCandidate(c).catch(() => {});
+        if (data.sdp.type === "offer") {
+          const reponse = await e.pc.createAnswer();
+          await e.pc.setLocalDescription(reponse);
+          envoyerSignal(from, { sdp: e.pc.localDescription });
+        }
+      } else if (data?.candidate) {
+        if (e.remote) await e.pc.addIceCandidate(data.candidate).catch(() => {});
+        else e.pending.push(data.candidate);
+      }
+    } catch (err) {
+      console.warn("[appel] signal", err);
+    }
+  });
+}
+
+function retirerPeer(id?: string) {
+  if (!id) return;
+  const e = pcs.get(id);
+  if (e) { e.quitte = true; try { e.pc.close(); } catch { /* déjà fermé */ } }
+  pcs.delete(id);
+  const nom = etat.peers.find((p) => p.id === id)?.nom;
+  set({ peers: etat.peers.filter((p) => p.id !== id) });
+  if (nom && etat.phase === "actif") toast(`${nom} a quitté l'appel.`);
+  // Appel individuel : il se termine quand l'autre raccroche.
+  if (etat.phase === "actif" && etat.peers.length === 0 && aDejaEuUnPair) {
+    void terminerAppel();
+  }
+}
+
+/* Invitations ----------------------------------------------------------- */
+function recevoirInvitation(p: any) {
+  if (!p?.roomId || !p?.de?.id) return;
+  if (etat.phase !== "idle") {
+    if (etat.roomId !== p.roomId) void envoyerInbox(p.de.id, "decline", { roomId: p.roomId, id: moi.id, nom: moi.nom, occupe: true });
+    return;
+  }
+  set({ ...IDLE, phase: "entrant", roomId: p.roomId, titre: p.titre || "", kind: p.kind === "video" ? "video" : "audio", de: p.de, invites: p.invites || [] });
+  if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
+  timeoutSonnerie = setTimeout(() => {
+    if (etat.phase === "entrant") {
+      toast(`Appel manqué de ${etat.de?.nom || "—"}.`);
+      if (etat.de) {
+        void envoyerInbox(etat.de.id, "decline", { roomId: etat.roomId, id: moi.id, nom: moi.nom, manque: true });
+        void journaliserManque(etat.de, { id: moi.id, nom: moi.nom }, etat.kind, etat.roomId);
+      }
+      reinitialiser();
+    }
+  }, DELAI_SONNERIE_MS);
+  try {
+    if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+      new Notification(`Appel ${p.kind === "video" ? "vidéo" : "vocal"} — ${p.de.nom}`, { body: p.titre || "Appel entrant", tag: "appel-entrant" });
+    }
+  } catch { /* notification indisponible */ }
+}
+
+/** Lance un appel vers une ou plusieurs personnes (plus d'une personne = appel de groupe). */
+export async function lancerAppel(cibles: { id: string; nom: string }[], kind: AppelKind, titre = ""): Promise<boolean> {
+  if (!moi.id) { toast("Appels indisponibles : session non prête."); return false; }
+  if (etat.phase !== "idle") { toast("Un appel est déjà en cours."); return false; }
+  const liste = cibles.filter((c) => c.id && c.id !== moi.id);
+  if (!liste.length) { toast("Choisis au moins un correspondant."); return false; }
+  const cap = await capturer(kind);
+  if (!cap) return false;
+  const roomId = crypto.randomUUID();
+  const groupe = liste.length > 1;
+  const titreAffiche = titre || (groupe ? `Appel de groupe (${liste.length + 1})` : liste[0].nom);
+  aDejaEuUnPair = false;
+  set({ ...IDLE, phase: "sortant", roomId, kind: cap.kind, titre: titreAffiche, invites: liste, local: cap.stream, de: { id: moi.id, nom: moi.nom } });
+  entrerSalle(roomId);
+  for (const c of liste) {
+    void envoyerInbox(c.id, "invite", { roomId, kind: cap.kind, titre: titreAffiche, de: { id: moi.id, nom: moi.nom }, invites: [...liste, { id: moi.id, nom: moi.nom }] });
+  }
+  if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
+  timeoutSonnerie = setTimeout(() => {
+    if (etat.phase === "sortant" && !aDejaEuUnPair) {
+      toast("Pas de réponse — appel manqué.");
+      void cloreAppelSansReponse();
+    }
+  }, DELAI_SONNERIE_MS);
+  return true;
+}
+
+async function journaliserManque(
+  de: { id: string; nom: string },
+  vers: { id: string; nom: string },
+  kind: AppelKind,
+  roomId: string,
+) {
+  try {
+    const { posterAppelManque } = await import("@/app/Messagerie");
+    await posterAppelManque({ de, vers, kind, roomId });
+  } catch (err) {
+    console.warn("[appel] journal manque", err);
+  }
+}
+
+/** Fin d'appel sortant sans personne connectée → manqués + annulation des sonneries. */
+async function cloreAppelSansReponse() {
+  if (etat.phase !== "sortant") { await terminerAppel(); return; }
+  const roomId = etat.roomId;
+  const kind = etat.kind;
+  const de = { id: moi.id, nom: moi.nom };
+  const sansReponse = etat.invites.filter((i) => i.id !== moi.id && !etat.peers.some((p) => p.id === i.id));
+  for (const i of sansReponse) {
+    void envoyerInbox(i.id, "cancel", { roomId });
+    void journaliserManque(de, i, kind, roomId);
+  }
+  reinitialiser();
+}
+
+/** Ajoute des personnes à l'appel en cours (l'appel devient un appel de groupe). */
+export async function inviterAppel(cibles: { id: string; nom: string }[]) {
+  if (etat.phase !== "actif" && etat.phase !== "sortant") return;
+  const nouveaux = cibles.filter((c) => c.id !== moi.id && !pcs.has(c.id));
+  for (const c of nouveaux) {
+    void envoyerInbox(c.id, "invite", {
+      roomId: etat.roomId, kind: etat.kind, titre: etat.titre, de: { id: moi.id, nom: moi.nom },
+      invites: [...etat.invites, ...nouveaux, { id: moi.id, nom: moi.nom }],
+    });
+  }
+  set({ invites: [...etat.invites, ...nouveaux.filter((n) => !etat.invites.some((i) => i.id === n.id))] });
+  if (nouveaux.length) toast(`Invitation envoyée à ${nouveaux.map((n) => n.nom).join(", ")}.`);
+}
+
+export async function accepterAppel() {
+  if (etat.phase !== "entrant") return;
+  const cap = await capturer(etat.kind);
+  if (!cap) { refuserAppel(); return; }
+  if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
+  aDejaEuUnPair = false;
+  set({ phase: "actif", kind: cap.kind, local: cap.stream, debut: Date.now() });
+  entrerSalle(etat.roomId);
+}
+
+export function refuserAppel() {
+  if (etat.phase !== "entrant") return;
+  if (etat.de?.id) void envoyerInbox(etat.de.id, "decline", { roomId: etat.roomId, id: moi.id, nom: moi.nom });
+  reinitialiser();
+}
+
+export async function terminerAppel() {
+  if (etat.phase === "idle") return;
+  if (etat.phase === "sortant" && !aDejaEuUnPair) {
+    await cloreAppelSansReponse();
+    return;
+  }
+  if (room) {
+    try { await room.send({ type: "broadcast", event: "bye", payload: { id: moi.id } }); } catch { /* salle fermée */ }
+  }
+  // Annule la sonnerie des personnes qui n'ont pas encore répondu.
+  if (etat.phase === "sortant") {
+    for (const i of etat.invites) void envoyerInbox(i.id, "cancel", { roomId: etat.roomId });
+  }
+  reinitialiser();
+}
+
+function reinitialiser() {
+  if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
+  timeoutSonnerie = null;
+  pcs.forEach((e) => { try { e.pc.close(); } catch { /* déjà fermé */ } });
+  pcs.clear();
+  etat.local?.getTracks().forEach((t) => t.stop());
+  if (room) void sb.removeChannel(room);
+  room = null;
+  aDejaEuUnPair = false;
+  set({ ...IDLE });
+}
+
+export function basculerMicro() {
+  const muet = !etat.muet;
+  etat.local?.getAudioTracks().forEach((t) => { t.enabled = !muet; });
+  set({ muet });
+}
+export function basculerCamera() {
+  const camOff = !etat.camOff;
+  etat.local?.getVideoTracks().forEach((t) => { t.enabled = !camOff; });
+  set({ camOff });
+}

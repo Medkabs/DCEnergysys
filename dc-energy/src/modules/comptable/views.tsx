@@ -1,7 +1,9 @@
+import { useMemo, useState } from "react";
 import { Plus, RefreshCw } from "lucide-react";
-import { dossierEnRetard } from "@/store/appConfig";
+import { dossierEnRetard, getAppConfig } from "@/store/appConfig";
 import { DATA, useData, scoped } from "@/store/data";
-import { currentPerson } from "@/store/session";
+import { currentIsDirector } from "@/store/positionAccess";
+import { currentPerson, go } from "@/store/session";
 import { PJ } from "@/lib/documents";
 import { fmtGNF, fmtM } from "@/lib/format";
 import { CatTag, Late } from "@/lib/statuts";
@@ -18,48 +20,92 @@ function AlertItem({ ic, icCls, tt, ds }: { ic: string; icCls: string; tt: strin
   return <div className="alert-item"><span className={`ic ${icCls}`}>{ic}</span><div><div className="tt">{tt}</div><div className="ds">{ds}</div></div></div>;
 }
 
+type ApFiltre = "urgence" | "a_valider" | "a_payer" | "ecarts" | "plafond";
+
 export function ViewComptable_dashboard() {
   useData();
+  const [filtre, setFiltre] = useState<ApFiltre>("urgence");
+  const [q, setQ] = useState("");
+  const cfg = getAppConfig();
+  const apRetardJ = Math.max(1, Number(cfg.comptaApRetardJours) || 3);
+  const plafond = Number(cfg.comptaPlafondPaiementEmploye) || 0;
+  const chef = currentIsDirector();
   const paiementsScoped = scoped(DATA.paiements);
   const aValider = paiementsScoped.filter((p: any) => p.statut === "attente_comptable");
   const pretAPayer = paiementsScoped.filter((p: any) => p.statut === "autorisee");
   const payees = paiementsScoped.filter((p: any) => p.statut === "payee");
   const montantPaye = payees.reduce((s: number, p: any) => s + p.montant, 0);
-  const rows = [...aValider, ...pretAPayer].sort((a: any, b: any) => b.jours - a.jours);
+  const seuilsN = (DATA.commandesClients || []).filter((c: any) => c.statut === "attente_comptable_seuil").length;
+  const baseRows = useMemo(() => {
+    let rows = [...aValider, ...pretAPayer];
+    if (filtre === "a_valider") rows = aValider;
+    else if (filtre === "a_payer") rows = pretAPayer;
+    else if (filtre === "ecarts") rows = rows.filter((p: any) => p.ecart);
+    else if (filtre === "plafond") rows = rows.filter((p: any) => plafond > 0 && Number(p.montantAutorise || p.montant) > plafond);
+    return rows.sort((a: any, b: any) => (Number(b.jours) || 0) - (Number(a.jours) || 0));
+  }, [aValider, pretAPayer, filtre, plafond]);
+  const rows = baseRows.filter((p: any) => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return true;
+    return `${p.ref} ${p.fournisseur} ${p.dossierRef} ${p.categorie}`.toLowerCase().includes(needle);
+  });
   const rep = repartitionCategorie(paiementsScoped);
   const ecarts = paiementsScoped.filter((p: any) => p.ecart);
-  const creances = scoped(DATA.creances);
-  const enRetard = rows.filter((r: any) => dossierEnRetard(r.jours)).length;
+  const creances = scoped(DATA.creances).filter((c: any) => (Number(c.montant) || 0) > (Number(c.montantEncaisse) || 0));
+  const creancesUrgentes = creances.filter((c: any) => Number(c.retard) > 0).slice(0, 8);
+  const enRetard = aValider.filter((r: any) => (Number(r.jours) || 0) >= apRetardJ || dossierEnRetard(r.jours)).length;
   const alerts = [
-    ...ecarts.map((p: any) => <AlertItem key={"e" + p.id} ic="!" icCls="warn" tt="Écart montant facture / bon de commande" ds={`${p.ref} — facture ${fmtGNF(p.montant)} vs BC ${fmtGNF(p.montantBC)}`} />),
-    ...(enRetard > 0 ? [<AlertItem key="retard" ic="i" icCls="info" tt={`${enRetard} autorisation${enRetard > 1 ? "s" : ""} en attente depuis plus de 48h`} ds="Voir tableau principal" />] : []),
+    ...ecarts.slice(0, 5).map((p: any) => <AlertItem key={"e" + p.id} ic="!" icCls="warn" tt="Écart montant facture / bon de commande" ds={`${p.ref} — facture ${fmtGNF(p.montant)} vs BC ${fmtGNF(p.montantBC)}`} />),
+    ...(enRetard > 0 ? [<AlertItem key="retard" ic="i" icCls="info" tt={`${enRetard} AP en retard (≥ ${apRetardJ} j)`} ds="Filtre Urgence — traiter en priorité" />] : []),
+    ...(seuilsN > 0 ? [<AlertItem key="seuil" ic="i" icCls="info" tt={`${seuilsN} commande${seuilsN > 1 ? "s" : ""} — seuil de créance`} ds="Raccourci ci-dessous" />] : []),
   ];
+  const chip = (id: ApFiltre, label: string, n?: number) => (
+    <button type="button" className={`btn sm ${filtre === id ? "gold" : "ghost"}`} onClick={() => setFiltre(id)}>
+      {label}{n != null ? ` (${n})` : ""}
+    </button>
+  );
 
   return (
     <>
-      <div className="greet"><div><h1>Bonjour, {currentPerson().split(" ")[0]}</h1><p>{DATA.today}, {DATA.heure} — {rows.length} autorisation{rows.length > 1 ? "s" : ""} de paiement attendent votre action</p></div></div>
+      <div className="greet"><div><h1>Bonjour, {currentPerson().split(" ")[0]}{chef ? " — Chef Comptable" : ""}</h1><p>{DATA.today}, {DATA.heure} — {aValider.length + pretAPayer.length} autorisation{(aValider.length + pretAPayer.length) > 1 ? "s" : ""} de paiement attendent votre action</p></div></div>
+      <div className="row wrap" style={{ gap: 8, marginBottom: 12 }}>
+        <button type="button" className="btn ghost sm" onClick={() => go("commandes_clients_seuil")}>Seuils créance{seuilsN ? ` (${seuilsN})` : ""}</button>
+        <button type="button" className="btn ghost sm" onClick={() => go("factures_clients")}>Factures clients</button>
+        <button type="button" className="btn ghost sm" onClick={() => go("caisse_journal")}>Caisse</button>
+        <button type="button" className="btn ghost sm" onClick={() => go("rapprochement_bancaire")}>Rapprochement</button>
+        <button type="button" className="btn ghost sm" onClick={() => go("pilotage_equipe")}>{chef ? "Pilotage équipe" : "Ma file"}</button>
+        <button type="button" className="btn ghost sm" onClick={() => go("bc_charges")}>BC chargés</button>
+      </div>
       <div className="kpi-grid">
-        <div className="kpi"><div className="lbl">À valider (contrôle initial)</div><div className={`val ${aValider.length > 0 ? "danger" : ""}`}>{String(aValider.length).padStart(2, "0")}</div></div>
+        <div className="kpi"><div className="lbl">À valider</div><div className={`val ${aValider.length > 0 ? "danger" : ""}`}>{String(aValider.length).padStart(2, "0")}</div></div>
         <div className="kpi"><div className="lbl">Prêtes à payer</div><div className="val">{String(pretAPayer.length).padStart(2, "0")}</div></div>
-        <div className="kpi"><div className="lbl">Paiements exécutés — août</div><div className="val">{payees.length}</div></div>
-        <div className="kpi"><div className="lbl">Montant payé — août</div><div className="val">{fmtM(montantPaye)}</div><div className="sub">GNF</div></div>
+        <div className="kpi"><div className="lbl">En retard</div><div className={`val ${enRetard ? "danger" : ""}`}>{enRetard}</div></div>
+        <div className="kpi"><div className="lbl">Payés (période)</div><div className="val">{fmtM(montantPaye)}</div><div className="sub">GNF · {payees.length} dossiers</div></div>
       </div>
       <div className="layout2">
         <div>
           <div className="panel">
-            <div className="panel-head"><h3>Autorisations de paiement</h3><span className="count">{rows.length} dossiers — triés par urgence</span></div>
-            <button className="btn gold sm" style={{ marginBottom: 12 }} onClick={() => ouvrirNouvelleAPTransportManuelle()}><Plus size={14} /> Nouvelle autorisation de paiement — facture transporteur</button>
+            <div className="panel-head"><h3>Autorisations de paiement</h3><span className="count">{rows.length} dossiers</span></div>
+            <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+              {chip("urgence", "Urgence")}
+              {chip("a_valider", "À valider", aValider.length)}
+              {chip("a_payer", "À payer", pretAPayer.length)}
+              {chip("ecarts", "Écarts", ecarts.length)}
+              {chef ? chip("plafond", `> plafond`, pretAPayer.filter((p: any) => Number(p.montantAutorise || p.montant) > plafond).length) : null}
+            </div>
+            <input className="field-input" style={{ marginBottom: 10 }} placeholder="Chercher réf., fournisseur, dossier…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <button className="btn gold sm" style={{ marginBottom: 12 }} onClick={() => ouvrirNouvelleAPTransportManuelle()}><Plus size={14} /> Nouvelle AP — facture transporteur</button>
             <TableWrap>
               <table>
                 <thead><tr><th>Référence</th><th>Dossier</th><th>Catégorie</th><th>Montant</th><th></th></tr></thead>
                 <tbody>
-                  {rows.length === 0 ? <EmptyRow cols={5}>Aucune autorisation en attente.</EmptyRow> : null}
+                  {rows.length === 0 ? <EmptyRow cols={5}>Aucune autorisation pour ce filtre.</EmptyRow> : null}
                   {rows.map((p: any) => (
-                    <tr key={p.id}>
+                    <tr key={p.id} style={(Number(p.jours) || 0) >= apRetardJ || (plafond > 0 && Number(p.montant) > plafond && p.statut === "autorisee") ? { background: "var(--red-bg)" } : undefined}>
                       <td className="ref">{p.ref}</td>
                       <td>
                         <div className="rowtitle">{p.fournisseur}</div><div className="rowsub">{p.dossierRef} — {p.filiale}</div>
-                        {p.statut === "attente_comptable" ? <Late jours={p.jours} seuil={2} /> : null}
+                        {p.statut === "attente_comptable" ? <Late jours={p.jours} seuil={apRetardJ} /> : null}
                         {p.statut === "attente_comptable" && p.motif ? <div className="rowsub" style={{ marginTop: 4, color: "var(--red-dark)" }}>⚠ Rejeté par le Contrôle : {p.motif}</div> : null}
                       </td>
                       <td><CatTag cat={p.categorie} /></td>
@@ -72,20 +118,30 @@ export function ViewComptable_dashboard() {
             </TableWrap>
           </div>
           <div className="panel">
-            <div className="panel-head"><h3>Créances clients à recouvrer</h3><span className="count">{creances.length} factures échues ou proches de l'échéance</span></div>
+            <div className="panel-head">
+              <h3>Créances urgentes</h3>
+              <span className="count">{creancesUrgentes.length} échues · <button type="button" className="btn ghost sm" onClick={() => go("recouvrement_consult")}>Tout voir</button></span>
+            </div>
             <TableWrap>
               <table>
-                <thead><tr><th>Référence</th><th>Client</th><th>Échéance</th><th>Montant</th><th></th></tr></thead>
+                <thead><tr><th>Référence</th><th>Client</th><th>Échéance</th><th>Solde</th><th></th></tr></thead>
                 <tbody>
-                  {creances.map((c: any) => (
-                    <tr key={c.id || c.ref}>
-                      <td className="ref">{c.ref}</td>
-                      <td><div className="rowtitle">{c.client}</div>{c.retard > 0 ? <div className="lateflag">Échue depuis {c.retard} jours</div> : null}</td>
-                      <td>{c.echeance}</td>
-                      <td className="amount">{fmtGNF(c.montant)}</td>
-                      <td>{c.retard > 0 ? <button className="btn ghost sm" onClick={() => creanceRelancer(c.ref)}>Relancer</button> : <span className="tag tag-neutral">À échoir</span>}</td>
-                    </tr>
-                  ))}
+                  {creancesUrgentes.length === 0 ? <EmptyRow cols={5}>Aucune créance échue.</EmptyRow> : null}
+                  {creancesUrgentes.map((c: any) => {
+                    const solde = (Number(c.montant) || 0) - (Number(c.montantEncaisse) || 0);
+                    return (
+                      <tr key={c.id || c.ref}>
+                        <td className="ref">{c.ref}</td>
+                        <td><div className="rowtitle">{c.client}</div><div className="lateflag">Échue depuis {c.retard} jours</div></td>
+                        <td>{c.echeance}</td>
+                        <td className="amount">{fmtGNF(solde)}</td>
+                        <td>
+                          <button className="btn ghost sm" onClick={() => creanceRelancer(c.ref)}>Relancer</button>{" "}
+                          <button className="btn gold sm" onClick={() => openEncaisserModal(c.ref || c.id)}>Encaisser</button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </TableWrap>

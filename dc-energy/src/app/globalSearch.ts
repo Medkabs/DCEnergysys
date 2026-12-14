@@ -29,14 +29,20 @@ const TARGETS: Record<string, string[]> = {
   fournisseur: ["fournisseurs", "fournisseurs_a_enregistrer", "fournisseurs_a_valider", "evaluation_fournisseurs"],
   transporteur: ["evaluation_fournisseurs", "factures_transport"],
   intention: ["intentions_commande", "intentions_a_valider", "gestion_stock"],
-  stock: ["gestion_stock", "audit_fraude_carburant"],
-  marche: ["pm_marches", "pm_nouveau_marche", "eb_projets_marches"],
-  projet: ["pm_projets", "pm_nouveau_projet"],
+  stock: ["gestion_stock", "audit_fraude_carburant", "stock_temps_reel", "transit_vue_dg"],
+  chargement: ["transit_vue_dg", "bons_a_charger", "bons_charges"],
+  transit: ["transit_vue_dg", "bons_a_charger", "bons_charges"],
+  bl: ["transit_vue_dg", "bons_a_charger", "bons_charges", "suivi_bl", "bl"],
+  marche: ["pm_marches", "pm_nouveau_marche", "eb_projets_marches", "pm_vue_dg"],
+  projet: ["pm_projets", "pm_nouveau_projet", "pm_vue_dg"],
   ao: ["pm_procedure_ao", "pm_dossiers_ao", "pm_documents_admin", "pm_rentabilite"],
   decaissement: ["decaissement", "decaissement_a_valider", "decaissement_a_confirmer", "decaissement_a_executer", "decaissement_a_verifier", "decaissements_supprimes"],
   cheque: ["cheques_fournisseurs", "cheques_clients", "controle_cheques_virements"],
   virement: ["ordres_virement", "controle_cheques_virements"],
   banque: ["rapprochement_bancaire", "rapprochements_a_valider", "tresorerie"],
+  sage: ["rapprochement_bancaire"],
+  excel: ["rapprochement_bancaire", "export"],
+  rapprochement: ["rapprochement_bancaire", "rapprochements_a_valider"],
   facture_transport: ["factures_transport"],
   facture_sonap: ["facture_sonap", "structure_prix"],
   douane: ["decade_douane"],
@@ -690,5 +696,13 @@ export function runGlobalSearch(
 
 export function resolveSearchTarget(hit: SearchHit, menuIds: Set<string>): string | null {
   if (hit.type === "vue") return hit.targets[0] || hit.id;
-  return (hit.targets || []).find((v) => menuIds.has(v)) || null;
+  const direct = (hit.targets || []).find((v) => menuIds.has(v));
+  if (direct) return direct;
+  // DG / DGA : les écrans des directions sont préfixés « <direction>:<écran> ».
+  const ids = [...menuIds];
+  for (const v of hit.targets || []) {
+    const hitId = ids.find((id) => id.endsWith(":" + v));
+    if (hitId) return hitId;
+  }
+  return null;
 }

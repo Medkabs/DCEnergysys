@@ -1,5 +1,6 @@
 /* Menu id -> screen, per direction (original VIEW_MAP, DC Energy only). */
 import type { ComponentType } from "react";
+import { currentActingAs } from "@/store/session";
 import * as shared from "@/modules/shared";
 import * as achats from "@/modules/achats";
 import * as comptable from "@/modules/comptable";
@@ -13,6 +14,9 @@ import * as sgrh from "@/modules/sgrh";
 import * as manuel from "@/modules/manuel";
 import * as boards from "@/modules/roleDashboards";
 import * as ciIntl from "@/modules/controle/internationaux";
+import * as ciHub from "@/modules/controle/ciHub";
+import { ViewOrdresDG } from "./OrdresDG";
+import * as sorties from "@/modules/comptable/sorties";
 
 type ViewTable = Record<string, ComponentType<any>>;
 
@@ -29,6 +33,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     da_confirmer: dg.ViewDG_daConfirmer,
     ap_autoriser: dg.ViewDG_apAutoriser,
     decaissement_a_valider: shared.ViewDG_decaissementsAValider,
+    sorties_a_valider: sorties.ViewDG_sortiesAValider,
     fournisseur_achat_a_valider: achats.ViewDG_fournisseurAchatAValider,
     intentions_a_valider: operations.ViewDG_intentionsAValider,
     commandes_a_valider: ventes.ViewDG_commandesAValider,
@@ -39,6 +44,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     intentions_commande: operations.ViewOperations_intentionsCommande,
     achats_admin: achats.ViewAchats_dashboard,
     expression_besoin: shared.ViewExpressionBesoin,
+    mon_rh: sgrh.ViewMonRH,
     decaissement: shared.ViewDecaissement,
     contrats_signature: commercial.ViewDG_contratsSignature,
     gapd_signature: finance.ViewDG_gapdSignature,
@@ -46,15 +52,32 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     rh_dossiers: sgrh.ViewRH_dossiers,
     rh_nouveau_dossier: sgrh.ViewRH_nouveauDossier,
     rh_fiche: sgrh.ViewFicheEmploye,
+    rh_documents: sgrh.ViewRH_documents,
+    rh_absences: sgrh.ViewRH_absences,
+    rh_conges: sgrh.ViewRH_conges,
     employes_a_valider: sgrh.ViewDG_employesAValider,
     contrats_travail_a_valider: sgrh.ViewDG_contratsTravailAValider,
     conges_a_valider: sgrh.ViewDG_congesAValider,
+    pm_vue_dg: dg.ViewDG_projetsMarches,
+    pm_marches: projets.ViewProjetsMarches_marches,
+    pm_projets: projets.ViewProjetsMarches_projets,
+    pm_procedure_ao: projets.ViewProjetsMarches_procedureAO,
+    pm_dossiers_ao: projets.ViewProjetsMarches_dossiersAO,
+    pm_documents_admin: projets.ViewProjetsMarches_documentsAdmin,
+    pm_contrats: projets.ViewProjetsMarches_contrats,
+    pm_rentabilite: projets.ViewProjetsMarches_rentabilite,
+    pm_financements: projets.ViewProjetsMarches_financements,
+    transit_vue_dg: dg.ViewDG_transitaire,
+    bons_a_charger: manuel.ViewBonsACharger,
+    bons_charges: manuel.ViewBonsCharges,
     audit_export: shared.ViewAudit_export,
     reporting_financier: finance.ViewComptable_reportingFinancier,
+    tresorerie: comptable.ViewComptable_tresorerie,
     procedure_achats: dg.ViewDG_procedureAchats,
     procedure_vente: dg.ViewDG_procedureVente,
     administration: dg.ViewAdministration_comptes,
     demandes_mdp: dg.ViewDemandesMotDePasse,
+    reset_donnees: dg.ViewAdmin_resetDonnees,
     deletion_requests: dg.ViewDeletionRequests,
     parametres: dg.ViewSettings,
     demande_impression: sgrh.ViewDirection_demandeImpression,
@@ -69,6 +92,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     dashboard: boards.ViewAchatsBoard,
     attente: achats.ViewAchats_dashboard,
     indicateurs: achats.ViewAchats_dashboard,
+    pilotage_equipe: shared.ViewAchats_equipe,
     locaux: AchatsLocaux,
     internationaux: AchatsInternationaux,
     intl_fournisseurs: ciIntl.ViewIntlFournisseurs,
@@ -90,6 +114,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
   },
   comptable: {
     dashboard: boards.ViewComptableBoard,
+    pilotage_equipe: shared.ViewComptable_equipe,
     attente: comptable.ViewComptable_dashboard,
     indicateurs: comptable.ViewComptable_dashboard,
     factures_fourn: comptable.ViewComptable_facturesFournisseurs,
@@ -112,8 +137,13 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     fournisseurs_a_enregistrer: achats.ViewComptable_fournisseursAEnregistrer,
     facture_sonap: finance.ViewComptable_factureSonap,
     decade_douane: finance.ViewComptable_decadeDouane,
+    prevision_factures: finance.ViewComptable_previsionFactures,
+    garanties_carburant: finance.ViewComptable_garantiesCarburant,
+    da_douane: finance.ViewComptable_daDouane,
+    enlevements: finance.ViewOperations_enlevements,
     export: shared.ViewExport_generic,
     cheques_fournisseurs: comptable.ViewComptable_chequesFournisseurs,
+    sorties_suivi: sorties.ViewComptable_sortiesSuivi,
     ordres_virement: comptable.ViewComptable_ordresVirement,
     cheques_clients: comptable.ViewComptable_chequesClients,
     rapprochement_bancaire: comptable.ViewComptable_rapprochementBancaire,
@@ -130,9 +160,15 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     recouvrement_consult: RecouvrementConsult,
   },
   controle: {
-    dashboard: dg.ViewControle_dashboard,
-    attente: dg.ViewControle_dashboard,
-    indicateurs: dg.ViewControle_dashboard,
+    dashboard: boards.ViewControleBoard,
+    attente: ciHub.ViewControle_fileUnique,
+    indicateurs: boards.ViewControleBoard,
+    dossier_360: ciHub.ViewControle_dossier360,
+    modifs_apres_coup: ciHub.ViewControle_modifsApresCoup,
+    investigations_ci: ciHub.ViewControle_investigations,
+    antifraude_action: ciHub.ViewControle_antifraudeAction,
+    echantillonnage: ciHub.ViewControle_echantillonnage,
+    segregation_fonctions: ciHub.ViewControle_sod,
     ap_view: dg.ViewControle_apView,
     da_view: dg.ViewControle_daView,
     anomalies: dg.ViewControle_anomalies,
@@ -143,14 +179,17 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     expression_besoin: shared.ViewExpressionBesoin,
     decaissement: shared.ViewDecaissement,
     decaissement_a_verifier: shared.ViewControle_decaissementsAVerifier,
+    sorties_a_verifier: sorties.ViewControle_sortiesAVerifier,
     contrats_a_valider: commercial.ViewControle_contratsAValider,
     fournisseurs_a_valider: achats.ViewControle_fournisseursAValider,
     employes_a_valider: sgrh.ViewControle_employesAValider,
     contrats_travail_a_valider: sgrh.ViewControle_contratsTravailAValider,
+    conges_a_valider: sgrh.ViewControle_congesAValider,
     audit_export: shared.ViewAudit_export,
     demande_impression: sgrh.ViewDirection_demandeImpression,
     seuils_a_valider: ventes.ViewControle_seuilsAValider,
     bc_a_viser: ventes.ViewControle_bcAValider,
+    commandes_vente_a_valider: ventes.ViewControle_commandesClientsAValider,
     rapprochements_a_valider: comptable.ViewControle_rapprochementsAValider,
     controle_cheques_virements: comptable.ViewControle_chequesVirements,
     controle_gapd: finance.ViewControle_gapd,
@@ -176,6 +215,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     dashboard: boards.ViewCommercialBoard,
     attente: commercial.ViewCommercial_dashboard,
     indicateurs: commercial.ViewCommercial_dashboard,
+    pilotage_equipe: shared.ViewCommercial_equipe,
     prospects: commercial.ViewCommercial_prospects,
     devis: commercial.ViewCommercial_devis,
     contrats: commercial.ViewCommercial_contrats,
@@ -186,6 +226,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     decaissement: shared.ViewDecaissement,
     profils_clients: commercial.ViewClientsProfils,
     recouvrement: comptable.ViewComptable_recouvrement,
+    cheques_clients: () => <comptable.ViewComptable_chequesClients modeCommercial />,
     nouvelle_commande_client: ventes.ViewCommercial_nouvelleCommande,
     export: shared.ViewExport_generic,
     demande_impression: sgrh.ViewDirection_demandeImpression,
@@ -198,9 +239,15 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     dashboard: boards.ViewOperationsBoard,
     attente: operations.ViewOperations_dashboard,
     indicateurs: operations.ViewOperations_dashboard,
+    pilotage_equipe: shared.ViewOperations_equipe,
     encours: operations.ViewOperations_encours,
     bl: operations.ViewOperations_bl,
     suivi_bl: operations.ViewOperations_suiviBL,
+    enlevements: finance.ViewOperations_enlevements,
+    transit_dashboard: boards.ViewTransitaireBoard,
+    transit_file: shared.ViewTransitaire_file,
+    bons_a_charger: manuel.ViewBonsACharger,
+    bons_charges: manuel.ViewBonsCharges,
     expression_besoin: shared.ViewExpressionBesoin,
     decaissement: shared.ViewDecaissement,
     gestion_stock: operations.ViewOperations_gestionStock,
@@ -211,7 +258,9 @@ export const VIEW_MAP: Record<string, ViewTable> = {
   },
   projets_marches: {
     dashboard: boards.ViewProjetsBoard,
+    pilotage_equipe: shared.ViewProjets_equipe,
     indicateurs: projets.ViewProjetsMarches_dashboard,
+    expression_besoin: shared.ViewExpressionBesoin,
     pm_expression_besoin: shared.ViewExpressionBesoin,
     decaissement: shared.ViewDecaissement,
     pm_marches: projets.ViewProjetsMarches_marches,
@@ -232,6 +281,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
   },
   secretariat_general: {
     dashboard: boards.ViewSGBoard,
+    pilotage_equipe: shared.ViewSG_equipe,
     indicateurs: sgrh.ViewSG_dashboard,
     expression_besoin: shared.ViewExpressionBesoin,
     sg_archives: sgrh.ViewSG_archives,
@@ -250,12 +300,22 @@ export const VIEW_MAP: Record<string, ViewTable> = {
   rh: {
     dashboard: boards.ViewRHBoard,
     indicateurs: sgrh.ViewRH_dashboard,
+    mon_rh: sgrh.ViewMonRH,
+    pilotage_equipe: shared.ViewRH_equipe,
+    expression_besoin: shared.ViewExpressionBesoin,
     rh_effectifs: sgrh.ViewEffectifs,
     rh_fiche: sgrh.ViewFicheEmploye,
     rh_dossiers: sgrh.ViewRH_dossiers,
     rh_nouveau_dossier: sgrh.ViewRH_nouveauDossier,
     rh_contrats: sgrh.ViewRH_contrats,
+    rh_alertes: sgrh.ViewRH_alertes,
+    rh_absences: sgrh.ViewRH_absences,
+    rh_documents: sgrh.ViewRH_documents,
+    rh_recrutement: sgrh.ViewRH_recrutement,
+    rh_onboarding: sgrh.ViewRH_onboarding,
+    rh_rapports: sgrh.ViewRH_rapports,
     rh_conges: sgrh.ViewRH_conges,
+    conges_a_valider: sgrh.ViewRH_conges,
     rh_nouveau_conge: sgrh.ViewRH_nouveauConge,
     rh_pointage: sgrh.ViewRH_pointage,
     rh_performance: sgrh.ViewRH_performance,
@@ -264,12 +324,6 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     administration: dg.ViewAdministration_comptes,
     demandes_mdp: dg.ViewDemandesMotDePasse,
     demande_impression: sgrh.ViewDirection_demandeImpression,
-    parametres: dg.ViewSettings,
-  },
-  transitaire: {
-    dashboard: boards.ViewTransitaireBoard,
-    bons_a_charger: manuel.ViewBonsACharger,
-    bons_charges: manuel.ViewBonsCharges,
     parametres: dg.ViewSettings,
   },
 };
@@ -282,6 +336,10 @@ export function resolveView(
   roleKey?: string,
   positionLevel?: string,
 ): ComponentType<any> | null {
+  if (view === "mon_rh") return sgrh.ViewMonRH;
+  if (view === "rh_fiche") return sgrh.ViewFicheEmploye;
+  if (view === "rh_documents") return sgrh.ViewRH_documents;
+  if (view === "ordres_dg") return ViewOrdresDG;
   if (view === "department_home") {
     return roleKey !== "administrateur"
       && !!positionLevel
@@ -290,6 +348,23 @@ export function resolveView(
       : null;
   }
   if (roleKey === "administrateur" && view === "dashboard") return dg.ViewAdmin_dashboard;
+  // Compte Transit : board chargements (sans montants), même direction Opérations.
+  if (roleKey === "transitaire" && (view === "dashboard" || view === "indicateurs")) {
+    return boards.ViewTransitaireBoard;
+  }
+  // DG / DGA / Admin : « <direction>:<écran> » ouvre l'écran de la direction.
+  if ((roleKey === "dg" || roleKey === "dga" || roleKey === "administrateur") && view.includes(":")) {
+    const [dir, id] = view.split(":");
+    const t = VIEW_MAP[dir];
+    // Extras DG (transit_vue_dg, pm_vue_dg…) vivent sur VIEW_MAP.dg — fallback si absents de la direction.
+    return (t && t[id]) || VIEW_MAP.dg?.[id] || null;
+  }
+  // Fallback : deep link sans préfixe pendant un « agissant pour »
+  if ((roleKey === "dg" || roleKey === "dga" || roleKey === "administrateur") && !view.includes(":")) {
+    const acting = currentActingAs()?.direction;
+    if (acting && VIEW_MAP[acting]?.[view]) return VIEW_MAP[acting][view];
+    if (VIEW_MAP.dg?.[view]) return VIEW_MAP.dg[view];
+  }
   const table = roleKey === "administrateur" ? ADMIN_VIEW_TABLE : VIEW_MAP[direction];
   if (!table) return null;
   return table[view] || table.dashboard || null;

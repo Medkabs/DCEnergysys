@@ -21,7 +21,8 @@ export function seedData(): any {
     messagerieConversations: [] as string[],
     archives: [], courrier: [], procesVerbaux: [], demandesImpression: [], notesService: [],
     employes: [], suiviEmploye: [] as any[], contratsTravail: [], conges: [], pointages: [], performances: [], bulletinsPaie: [],
-    parametresRH: { tauxDeductionRetardPct: 0.2 },
+    employeDocuments: [] as any[], candidats: [] as any[], onboardingChecklists: [] as any[],
+    parametresRH: { tauxDeductionRetardPct: 0.2, documentsObligatoires: ["CNI", "Contrat signé", "RIB"] as string[] },
     anomalies: [], risques: [],
     demandes: [],
     paiements: [],
@@ -31,10 +32,40 @@ export function seedData(): any {
     clients: {} as Record<string, any>,
     commandesClients: [],
     stats: { tresorerieBase: 0, caObjectif: 0, conformesBase: 0, nonConformesBase: 0, paiementsExecutesBase: 0, montantPayeBase: 0, montantVerifieBase: 0, montantEngageBase: 0, bcEmisBase: 0 },
-    seuilEngagement: 80000000,
+    /** Pending treasury/CA: DG/DGA→CI→other, or CI→both DG and DGA. */
+    parametresFinanciersPending: null as null | {
+      tresorerieBase: number;
+      caObjectif: number;
+      proposeParId: string;
+      proposePar: string;
+      proposeParRole: string;
+      proposeLe: string;
+      /** attente_controle | attente_direction (DG/DGA origin) | attente_dg_dga (CI origin). */
+      statut: "attente_controle" | "attente_direction" | "attente_dg_dga";
+      controleParId?: string;
+      controlePar?: string;
+      controleLe?: string;
+      visaDg?: { id: string; person: string; le: string };
+      visaDga?: { id: string; person: string; le: string };
+    },
+    /** Pending app_config: DG/DGA→CI→other, or CI→both DG and DGA. */
+    appConfigPending: null as null | {
+      config: Record<string, any>;
+      proposeParId: string;
+      proposePar: string;
+      proposeParRole: string;
+      proposeLe: string;
+      /** attente_controle | attente_direction (DG/DGA origin) | attente_dg_dga (CI origin). */
+      statut: "attente_controle" | "attente_direction" | "attente_dg_dga";
+      controleParId?: string;
+      controlePar?: string;
+      controleLe?: string;
+      visaDg?: { id: string; person: string; le: string };
+      visaDga?: { id: string; person: string; le: string };
+    },
     appConfig: {} as Record<string, any>,
     gapd: [],
-    structurePrixCarburant: { moisEnCours: "", dateEffet: "", regimes: [] as any[] },
+    structurePrixCarburant: { moisEnCours: "", dateEffet: "", regimes: [] as any[], postesAyantsDroit: [] as any[] },
     contrats: [],
     fournisseurSonap: { nom: "SONAP", type: "Fournisseur produit — carburant", dateAjout: "01 janvier 2026", statut: "actif" },
     fournisseursTransport: [],
@@ -44,8 +75,12 @@ export function seedData(): any {
     forfaitsCategories: [],
     facturesSonap: [],
     decadesDouanes: [],
+    proformasCarburant: [] as any[],
+    cautionsBancaires: [] as any[],
+    declarationsDouane: [] as any[],
     auditLog: [],
     profilesComptes: [],
+    reunions: [] as any[],
     stockCarburant: { Gasoil: 0, Essence: 0 } as Record<string, number>,
     mouvementsStock: [],
     rapprochementsStock: [],
@@ -69,8 +104,14 @@ export function seedData(): any {
     caisse: { ouverture: null as number | null, mouvements: [] as any[], appros: [] as any[], comptages: [] as any[] },
     restesAPayer: [] as any[],
     demandesSupprimees: [] as any[],
+    deletionRequests: [] as any[],
     historiqueValidations: [] as any[],
+    ordresDG: [] as any[],
+    clientsParametres: {} as Record<string, any>,
+    visasSorties: {} as Record<string, any>,
     workflowApprovals: [] as any[],
+    /** Module Contrôle Interne production (file meta, investigations, échantillons, conformité, SoD). */
+    ciControl: null as any,
   };
 }
 
@@ -83,6 +124,11 @@ let version = 0;
 const listeners = new Set<() => void>();
 function subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
 
+/** Snapshot id for DATA — used to memoize badges/alerts within a render cycle. */
+export function getDataVersion(): number {
+  return version;
+}
+
 /** Re-renders every component reading DATA (original: render()). */
 export function commit() {
   version++;
@@ -92,8 +138,11 @@ export const render = commit;
 
 /** Keeps DATA.today / DATA.heure in Guinea time (original clock tick). */
 export function dateTick() {
-  DATA.today = dateDuJourFR();
-  DATA.heure = heureActuelleFR();
+  const today = dateDuJourFR();
+  const heure = heureActuelleFR();
+  if (DATA.today === today && DATA.heure === heure) return;
+  DATA.today = today;
+  DATA.heure = heure;
   commit();
 }
 
@@ -126,12 +175,40 @@ function strictDCE(rows: any[] | null | undefined): any[] {
   return (rows || []).filter((r) => r && r.filiale === FILIALE);
 }
 
+function mapClients(rows: any[] | null | undefined): Record<string, any> {
+  const clients: Record<string, any> = {};
+  strictDCE(rows).forEach((r) => {
+    clients[r.nom] = {
+      id: r.id, categorie: r.categorie || null, secteur: r.secteur, contact: r.contact, telephone: r.telephone, email: r.email, adresse: r.adresse,
+      filiale: r.filiale, seuilCredit: Number(r.seuil_credit) || 0, encours: Number(r.encours) || 0, clientDepuis: r.client_depuis,
+      rccm: r.rccm || null, nif: r.nif || null, echeanceJours: r.echeance_jours != null ? Number(r.echeance_jours) : 30,
+    };
+  });
+  return clients;
+}
+
 /* ---------------------------------------------------------------------- */
 /* Settings (persisted in parametres_groupe, keys prefixed for DC Energy)  */
 /* ---------------------------------------------------------------------- */
 const SETTING_PREFIX = "dce_";
 export async function saveSetting(cle: string, valeur: any): Promise<boolean> {
-  return dbUpsert("parametres_groupe", [{ cle: SETTING_PREFIX + cle, valeur: JSON.stringify(valeur) }], "cle");
+  const key = SETTING_PREFIX + cle;
+  const json = JSON.stringify(valeur);
+
+  console.log("[SAVE SETTING]", {
+    key,
+    value: json,
+  });
+
+  const ok = await dbUpsert(
+    "parametres_groupe",
+    [{ cle: key, valeur: json }],
+    "cle",
+  );
+
+  console.log("[SAVE SETTING RESULT]", { key, ok });
+
+  return ok;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -139,11 +216,14 @@ export async function saveSetting(cle: string, valeur: any): Promise<boolean> {
 /* ---------------------------------------------------------------------- */
 export let dbStatus: "connecting" | "ok" | "error" = "connecting";
 
+const CORE_REQUIRED_TABLES = new Set(["demandes_achat", "autorisations_paiement", "commandes_clients"]);
+
 async function load(table: string, order = "created_at", ascending = true) {
   const r = await dbSelect(table, { order, ascending });
   if (r.error) {
-    // A missing optional table must never block the app.
-    if (!/does not exist|schema cache/i.test(r.error.message)) console.warn(`[${table}]`, r.error.message);
+    const tableMissing = /does not exist|schema cache/i.test(r.error.message);
+    if (tableMissing && !CORE_REQUIRED_TABLES.has(table)) console.info(`[${table}] optional table unavailable: ${r.error.message}`);
+    else console.error(`[${table}] failed to load: ${r.error.message}`);
     return null;
   }
   return r.data || [];
@@ -151,9 +231,10 @@ async function load(table: string, order = "created_at", ascending = true) {
 
 /** Loads every DC Energy table. Equivalent of the original loadFromSupabase(), scoped to DC Energy. */
 export async function loadAll(): Promise<boolean> {
-  const [d, p, o, c, cl, cc] = await Promise.all([
+  const [d, p, o, c, cl, cc, deletionRequests] = await Promise.all([
     load("demandes_achat"), load("autorisations_paiement"), load("opportunites"),
     load("creances"), load("clients"), load("commandes_clients"),
+    load("deletion_requests"),
   ]);
   if (!d || !p || !cc) { dbStatus = "error"; commit(); return false; }
   DATA.demandes = strictDCE(d).map(M.fromDbDemande);
@@ -161,14 +242,8 @@ export async function loadAll(): Promise<boolean> {
   DATA.opportunites = strictDCE(o).map(M.fromDbOpportunite);
   DATA.creances = strictDCE(c).map(M.fromDbCreance);
   DATA.commandesClients = strictDCE(cc).map(M.fromDbCommandeClient);
-  DATA.clients = {};
-  strictDCE(cl).forEach((r) => {
-    DATA.clients[r.nom] = {
-      id: r.id, categorie: r.categorie || null, secteur: r.secteur, contact: r.contact, telephone: r.telephone, email: r.email, adresse: r.adresse,
-      filiale: r.filiale, seuilCredit: Number(r.seuil_credit) || 0, encours: Number(r.encours) || 0, clientDepuis: r.client_depuis,
-      rccm: r.rccm || null, nif: r.nif || null, echeanceJours: r.echeance_jours != null ? Number(r.echeance_jours) : 30,
-    };
-  });
+  if (deletionRequests) DATA.deletionRequests = deletionRequests;
+  DATA.clients = mapClients(cl);
 
   const [g, ch, ft, tt, fc, ct, frt] = await Promise.all([
     load("gapd_dossiers"), load("charges_financieres"), load("factures_transport"),
@@ -183,11 +258,18 @@ export async function loadAll(): Promise<boolean> {
   DATA.contrats = strictDCE(ct).map(M.fromDbContrat);
   DATA.fournisseursTransport = (frt || []).map(M.fromDbFournisseurTransport);
 
-  const [stk, mvt, ic, sonap, dec, rpp] = await Promise.all([
+  const [stockResult, mvt, ic, sonap, dec, rpp] = await Promise.all([
     dbSelect("stock_carburant", { eq: { ref: FILIALE } }), load("mouvements_stock"), load("intentions_commande"),
     load("factures_sonap"), load("decades_douanes"), load("rapprochements_stock_physique"),
   ]);
-  const stock = stk.data && stk.data[0];
+  if (stockResult.error) {
+    console.error("[stock_carburant]", stockResult.error.message);
+    dbStatus = "error";
+    commit();
+    return false;
+  }
+  const stockRows = stockResult.data;
+  const stock = stockRows?.[0];
   if (stock) DATA.stockCarburant = { Gasoil: Number(stock.gasoil) || 0, Essence: Number(stock.essence) || 0 };
   DATA.mouvementsStock = onlyDCE(mvt).map(M.fromDbMouvementStock);
   DATA.intentionsCommande = onlyDCE(ic).map(M.fromDbIntention);
@@ -224,11 +306,13 @@ export async function loadAll(): Promise<boolean> {
   DATA.demandesImpression = onlyDCE(imp).map(M.fromDbDemandeImpression);
   DATA.notesService = onlyDCE(ns).map(M.fromDbNoteService);
 
-  const [emp, ctr, cg, pt, perf, bul, param] = await Promise.all([
+  const [emp, ctr, cg, pt, perf, bul, param, edocs, cands, onb] = await Promise.all([
     load("employes"), load("contrats_travail"), load("conges"), load("pointages"),
     load("performances"), load("bulletins_paie"), load("parametres_rh", "cle"),
+    load("employe_documents"), load("candidats"), load("onboarding_checklists"),
   ]);
-  DATA.employes = strictDCE(emp).map(M.fromDbEmploye);
+  // Keep DC Energy rows and legacy/direct inserts with empty filiale (treat as DC Energy).
+  DATA.employes = onlyDCE(emp).map(M.fromDbEmploye);
   const suivi = await load("suivi_employe", "created_at", false);
   DATA.suiviEmploye = (suivi || []).map((r: any) => ({
     id: r.id, employeRef: r.employe_ref, type: r.type, titre: r.titre || "", contenu: r.contenu || "",
@@ -240,9 +324,23 @@ export async function loadAll(): Promise<boolean> {
   DATA.conges = ofDCEmploye(cg).map(M.fromDbConge);
   DATA.pointages = ofDCEmploye(pt).map(M.fromDbPointage);
   DATA.performances = ofDCEmploye(perf).map(M.fromDbPerformance);
+  DATA.employeDocuments = ofDCEmploye(edocs).map(M.fromDbEmployeDocument);
+  DATA.candidats = onlyDCE(cands).map(M.fromDbCandidat);
+  DATA.onboardingChecklists = ofDCEmploye(onb).map(M.fromDbOnboarding);
   DATA.bulletinsPaie = ofDCEmploye(bul).map(M.fromDbBulletinPaie);
   const t = (param || []).find((x) => x.cle === "taux_deduction_retard_pct");
-  if (t) DATA.parametresRH = { tauxDeductionRetardPct: parseFloat(t.valeur) };
+  const docsParam = (param || []).find((x) => x.cle === "documents_obligatoires");
+  let docsObligatoires = DATA.parametresRH?.documentsObligatoires || ["CNI", "Contrat signé", "RIB"];
+  if (docsParam?.valeur) {
+    try {
+      const parsed = typeof docsParam.valeur === "string" ? JSON.parse(docsParam.valeur) : docsParam.valeur;
+      if (Array.isArray(parsed)) docsObligatoires = parsed;
+    } catch { /* keep default */ }
+  }
+  DATA.parametresRH = {
+    tauxDeductionRetardPct: t ? parseFloat(t.valeur) : (DATA.parametresRH?.tauxDeductionRetardPct ?? 0.2),
+    documentsObligatoires: docsObligatoires,
+  };
 
   const [anom, risq] = await Promise.all([load("anomalies", "date_detection", false), load("risques", "created_at", false)]);
   DATA.anomalies = strictDCE(anom).map(M.fromDbAnomalie);
@@ -290,10 +388,15 @@ export async function loadAll(): Promise<boolean> {
 
 /** DC Energy accounts only (plus group functions that serve DC Energy: SG, RH). */
 export async function loadProfiles(): Promise<boolean> {
-  let { data, error } = await dbSelect("profiles", { order: "created_at" });
-  if (!error && (data || []).length <= 1) {
-    const annuaire = await sb.rpc("annuaire_comptes");
-    if (!annuaire.error && Array.isArray(annuaire.data)) data = annuaire.data;
+  // Prefer the security-definer directory so every role (incl. DG) sees all
+  // active accounts for Messagerie — RLS on profiles alone is often partial.
+  const annuaire = await sb.rpc("annuaire_comptes");
+  let data: any[] | null = (!annuaire.error && Array.isArray(annuaire.data)) ? annuaire.data : null;
+  let error: { message?: string } | null = annuaire.error || null;
+  if (!data) {
+    const res = await dbSelect("profiles", { order: "created_at" });
+    data = res.data || null;
+    error = res.error;
   }
   if (error || !data) {
     if (error) console.error("[profiles]", error.message);
@@ -307,19 +410,51 @@ export async function loadProfiles(): Promise<boolean> {
 }
 
 async function loadSettings() {
-  const { data } = await dbSelect("parametres_groupe");
+  const { data, error } = await dbSelect("parametres_groupe");
+  if (error) {
+    console.error("[parametres_groupe]", error.message);
+    return;
+  }
   (data || []).forEach((p: any) => {
     const key = String(p.cle || "");
     if (!key.startsWith(SETTING_PREFIX)) return;
-    let v: any;
-    try { v = JSON.parse(p.valeur); } catch { return; }
     const k = key.slice(SETTING_PREFIX.length);
-    if (k === "structure_prix_carburant" && v && v.regimes) DATA.structurePrixCarburant = v;
+    let v: any;
+    try { v = JSON.parse(p.valeur); } catch (parseError) {
+      if (k === "structure_prix_carburant") console.error(`[${key}] invalid JSON setting`, parseError);
+      return;
+    }
+    if (k === "structure_prix_carburant" && v && typeof v === "object" && !Array.isArray(v)) {
+      DATA.structurePrixCarburant = {
+        ...DATA.structurePrixCarburant,
+        ...v,
+        regimes: Array.isArray(v.regimes) ? v.regimes : [],
+        postesAyantsDroit: Array.isArray(v.postesAyantsDroit) ? v.postesAyantsDroit : [],
+      };
+    }
+    else if (k === "proformas_carburant" && Array.isArray(v)) DATA.proformasCarburant = v;
+    else if (k === "cautions_bancaires" && Array.isArray(v)) DATA.cautionsBancaires = v;
+    else if (k === "declarations_douane" && Array.isArray(v)) DATA.declarationsDouane = v;
     else if (k === "tresorerie_base") DATA.stats.tresorerieBase = Number(v) || 0;
     else if (k === "ca_objectif_mensuel") DATA.stats.caObjectif = Number(v) || 0;
+    else if (k === "parametres_financiers_pending") {
+      if (v && typeof v === "object" && v.proposeParId) {
+        const s = v.statut === "attente_direction" || v.statut === "attente_dg_dga" ? v.statut : "attente_controle";
+        DATA.parametresFinanciersPending = { ...v, statut: s };
+      } else {
+        DATA.parametresFinanciersPending = null;
+      }
+    }
+    else if (k === "app_config_pending") {
+      if (v && typeof v === "object" && v.proposeParId && v.config) {
+        const s = v.statut === "attente_direction" || v.statut === "attente_dg_dga" ? v.statut : "attente_controle";
+        DATA.appConfigPending = { ...v, statut: s };
+      } else {
+        DATA.appConfigPending = null;
+      }
+    }
     else if (k === "app_config" && v && typeof v === "object") {
       DATA.appConfig = v;
-      if (v.seuilEngagement != null) DATA.seuilEngagement = Number(v.seuilEngagement) || DATA.seuilEngagement;
     }
     else if (k === "caisse" && v && typeof v === "object") {
       DATA.caisse = {
@@ -327,12 +462,31 @@ async function loadSettings() {
         mouvements: Array.isArray(v.mouvements) ? v.mouvements : [],
         appros: Array.isArray(v.appros) ? v.appros : [],
         comptages: Array.isArray(v.comptages) ? v.comptages : [],
+        sorties: Array.isArray(v.sorties) ? v.sorties : [],
       };
     }
     else if (k === "restes_a_payer" && Array.isArray(v)) DATA.restesAPayer = v;
     else if (k === "historique_validations" && Array.isArray(v)) DATA.historiqueValidations = v;
+    else if (k === "ordres_dg" && Array.isArray(v)) (DATA as any).ordresDG = v;
+    else if (k === "visas_sorties" && v && typeof v === "object" && !Array.isArray(v)) (DATA as any).visasSorties = v;
+    else if (k === "clients_parametres" && v && typeof v === "object" && !Array.isArray(v)) (DATA as any).clientsParametres = v;
+    else if (k === "marketing" && v && typeof v === "object") (DATA as any).marketing = {
+      campagnes: Array.isArray(v.campagnes) ? v.campagnes : [],
+      contenus: Array.isArray(v.contenus) ? v.contenus : [],
+    };
     else if (k === "demandes_supprimees" && Array.isArray(v)) DATA.demandesSupprimees = v;
     else if (k === "achats_internationaux" && v && typeof v === "object") (DATA as any).achatsIntl = v;
+    else if (k === "reunions" && Array.isArray(v)) (DATA as any).reunions = v;
+    else if (k === "ci_control" && v && typeof v === "object") {
+      DATA.ciControl = {
+        version: Number(v.version) || 1,
+        meta: v.meta && typeof v.meta === "object" ? v.meta : {},
+        investigations: Array.isArray(v.investigations) ? v.investigations : [],
+        echantillons: Array.isArray(v.echantillons) ? v.echantillons : [],
+        conformiteSnapshots: Array.isArray(v.conformiteSnapshots) ? v.conformiteSnapshots : [],
+        sod: v.sod && typeof v.sod === "object" ? v.sod : {},
+      };
+    }
   });
   await loadJournaux();
 }
@@ -384,43 +538,69 @@ async function loadJournaux() {
   }
 }
 
-export function persistAchatsIntl() {
-  void saveSetting("achats_internationaux", (DATA as any).achatsIntl);
+export async function persistAchatsIntl(): Promise<boolean> {
+  return saveSetting("achats_internationaux", (DATA as any).achatsIntl);
 }
 
-export function persistCaisse() {
+export function persistCaisse(): Promise<boolean> {
   const { comptages, ...caisse } = DATA.caisse || {};
-  void saveSetting("caisse", { ...caisse, comptages: (comptages || []).filter((x: any) => !x.journalId) });
+  return saveSetting("caisse", { ...caisse, comptages: (comptages || []).filter((x: any) => !x.journalId) });
 }
 
 export function persistRestes() {
-  void saveSetting("restes_a_payer", DATA.restesAPayer || []);
+  return saveSetting("restes_a_payer", DATA.restesAPayer || []);
 }
 
 /** Caisse et restes à payer — partagés entre les postes (Comptabilité, DG/DGA). */
-export function persistProcedureState() {
-  persistCaisse();
-  persistRestes();
+export async function persistProcedureState(): Promise<boolean> {
+  const results = await Promise.all([persistCaisse(), persistRestes()]);
+  return results.every(Boolean);
 }
 
 /** Light periodic refresh of the tables other people change most (original: every 25s). */
-export async function refreshHotTables() {
-  const [cc, da, gp, fra, ct, dc, p, cg, imp] = await Promise.all([
-    load("commandes_clients"), load("demandes_achat"), load("gapd_dossiers"),
-    load("fournisseurs_autres"), load("contrats"), load("decaissements"), load("autorisations_paiement"),
-    load("conges"), load("demandes_impression"),
-  ]);
-  if (cc) DATA.commandesClients = strictDCE(cc).map(M.fromDbCommandeClient);
-  if (da) DATA.demandes = strictDCE(da).map(M.fromDbDemande);
-  if (gp) DATA.gapd = gp.map(M.fromDbGapd);
-  if (fra) DATA.fournisseursAutres = strictDCE(fra).map(M.fromDbFournisseurAutre);
-  if (ct) DATA.contrats = strictDCE(ct).map(M.fromDbContrat);
-  if (dc) DATA.decaissements = strictDCE(dc).map(M.fromDbDecaissement);
-  if (p) DATA.paiements = strictDCE(p).map(M.fromDbPaiement);
-  if (cg) DATA.conges = cg.map(M.fromDbConge);
-  if (imp) DATA.demandesImpression = imp.map(M.fromDbDemandeImpression);
-  await loadSettings();
+export async function reloadEmployes() {
+  const emp = await load("employes");
+  if (emp) DATA.employes = onlyDCE(emp).map(M.fromDbEmploye);
   commit();
+}
+
+/** Fingerprint to skip no-op reloads (avoids full-app re-render). */
+function listFingerprint(rows: any[] | null | undefined): string {
+  const list = rows || [];
+  if (!list.length) return "0";
+  const last = list[list.length - 1];
+  return `${list.length}:${last?.id ?? ""}:${last?.statut ?? last?.updated_at ?? last?.modifie_le ?? ""}`;
+}
+
+/**
+ * Light safety-net refresh for tables poorly covered by realtime (impressions, etc.).
+ * Hot workflow tables are already synced via startRealtime — do not re-fetch them here.
+ * Settings come from the parametres_groupe realtime channel.
+ */
+export async function refreshHotTables() {
+  const [imp, cg] = await Promise.all([
+    load("demandes_impression"),
+    load("conges"),
+  ]);
+  let dirty = false;
+  if (imp) {
+    const next = onlyDCE(imp).map(M.fromDbDemandeImpression);
+    if (listFingerprint(DATA.demandesImpression) !== listFingerprint(next)) {
+      DATA.demandesImpression = next;
+      dirty = true;
+    }
+  }
+  if (cg) {
+    const empRefs = new Set((DATA.employes || []).map((e: any) => e.ref));
+    const next = cg
+      .filter((r: any) => (r.filiale ? r.filiale === FILIALE : !r.employe_ref || empRefs.has(r.employe_ref)))
+      .map(M.fromDbConge);
+    if (listFingerprint(DATA.conges) !== listFingerprint(next)) {
+      DATA.conges = next;
+      dirty = true;
+    }
+  }
+  if (dirty) commit();
 }
 
 /* ---------------------------------------------------------------------- */
@@ -431,44 +611,247 @@ const REALTIME_SYNC_TABLES = [
   { table: "autorisations_paiement", dataKey: "paiements", mapper: M.fromDbPaiement },
   { table: "decaissements", dataKey: "decaissements", mapper: M.fromDbDecaissement },
   { table: "commandes_clients", dataKey: "commandesClients", mapper: M.fromDbCommandeClient },
+  { table: "employes", dataKey: "employes", mapper: M.fromDbEmploye },
+  { table: "contrats_travail", dataKey: "contratsTravail", mapper: M.fromDbContratTravail },
+  { table: "conges", dataKey: "conges", mapper: M.fromDbConge },
+  { table: "intentions_commande", dataKey: "intentionsCommande", mapper: M.fromDbIntention },
   { table: "opportunites", dataKey: "opportunites", mapper: M.fromDbOpportunite },
   { table: "creances", dataKey: "creances", mapper: M.fromDbCreance },
   { table: "gapd_dossiers", dataKey: "gapd", mapper: M.fromDbGapd },
   { table: "fournisseurs_autres", dataKey: "fournisseursAutres", mapper: M.fromDbFournisseurAutre },
   { table: "fournisseurs_transport", dataKey: "fournisseursTransport", mapper: M.fromDbFournisseurTransport },
   { table: "contrats", dataKey: "contrats", mapper: M.fromDbContrat },
+  { table: "mouvements_stock", dataKey: "mouvementsStock", mapper: M.fromDbMouvementStock },
+  { table: "rapprochements_stock_physique", dataKey: "rapprochementsStock", mapper: M.fromDbRapprochementStock },
+  { table: "cheques_fournisseurs", dataKey: "chequesFournisseurs", mapper: M.fromDbBanque },
+  { table: "ordres_virement", dataKey: "ordresVirement", mapper: M.fromDbBanque },
+  { table: "cheques_clients", dataKey: "chequesClients", mapper: M.fromDbBanque },
+  { table: "rapprochements_bancaires", dataKey: "rapprochementsBancaires", mapper: M.fromDbBanque },
+  { table: "employe_documents", dataKey: "employeDocuments", mapper: M.fromDbEmployeDocument },
+  { table: "pointages", dataKey: "pointages", mapper: M.fromDbPointage },
+  { table: "performances", dataKey: "performances", mapper: M.fromDbPerformance },
+  { table: "bulletins_paie", dataKey: "bulletinsPaie", mapper: M.fromDbBulletinPaie },
+  { table: "candidats", dataKey: "candidats", mapper: M.fromDbCandidat },
+  { table: "onboarding_checklists", dataKey: "onboardingChecklists", mapper: M.fromDbOnboarding },
+  { table: "suivi_employe", dataKey: "suiviEmploye", mapper: (r: any) => ({
+    id: r.id,
+    employeRef: r.employe_ref,
+    type: r.type,
+    titre: r.titre || "",
+    contenu: r.contenu || "",
+    statut: r.statut || "",
+    echeance: r.echeance || "",
+    creePar: r.cree_par || "",
+    filiale: r.filiale || "",
+    createdAt: r.created_at,
+  }) },
+  { table: "tarifs_transport", dataKey: "tarifsTransport", mapper: M.fromDbTarif },
+  { table: "factures_transport", dataKey: "facturesTransport", mapper: M.fromDbFactureTransport },
+  { table: "factures_sonap", dataKey: "facturesSonap", mapper: M.fromDbFactureSonap },
+  { table: "deletion_requests", dataKey: "deletionRequests", mapper: (row: any) => row },
+  { table: "demandes_impression", dataKey: "demandesImpression", mapper: M.fromDbDemandeImpression },
+  { table: "anomalies", dataKey: "anomalies", mapper: M.fromDbAnomalie },
 ];
+const EMPLOYEE_SCOPED_REALTIME_TABLES = new Set([
+  "contrats_travail", "conges", "pointages", "performances",
+  "employe_documents", "onboarding_checklists", "bulletins_paie",
+]);
 let realtimeChannels: any[] = [];
 let realtimeTimer: any = null;
+let realtimeOnChange: (() => void) | null = null;
+let realtimeBuffering = false;
+let realtimeEventBuffer: { table: string; payload: any }[] = [];
+let stockRefreshRequest = 0;
+let clientsRefreshRequest = 0;
 
-export function startRealtime(onChange: () => void) {
-  if (!sb) return;
-  stopRealtime();
-  REALTIME_SYNC_TABLES.forEach((cfg) => {
-    const ch = sb!.channel("dce-sync-" + cfg.table)
-      .on("postgres_changes", { event: "*", schema: "public", table: cfg.table }, (payload: any) => {
-        const row = payload.new;
-        if (row && row.filiale && row.filiale !== FILIALE) return;
-        const list: any[] = (DATA[cfg.dataKey] = DATA[cfg.dataKey] || []);
-        if (payload.eventType === "INSERT") {
-          const item = cfg.mapper(row);
-          if (!list.some((x) => x.id === item.id)) list.push(item);
-        } else if (payload.eventType === "UPDATE") {
-          const item = cfg.mapper(row);
-          const idx = list.findIndex((x) => x.id === item.id);
-          if (idx > -1) list[idx] = item; else list.push(item);
-        } else if (payload.eventType === "DELETE") {
-          const oldId = payload.old && payload.old.id;
-          if (oldId != null) DATA[cfg.dataKey] = list.filter((x) => x.id !== oldId);
-        }
-        clearTimeout(realtimeTimer);
-        realtimeTimer = setTimeout(onChange, 150);
-      })
-      .subscribe();
-    realtimeChannels.push(ch);
-  });
+function scheduleRealtimeChange() {
+  if (!realtimeOnChange) return;
+  clearTimeout(realtimeTimer);
+  realtimeTimer = setTimeout(realtimeOnChange, 250);
 }
+
+async function refreshStockCarburant() {
+  const request = ++stockRefreshRequest;
+  const { data, error } = await dbSelect("stock_carburant", { eq: { ref: FILIALE } });
+  if (error) {
+    console.error("[stock_carburant realtime]", error.message);
+    return;
+  }
+  if (request !== stockRefreshRequest) return;
+  const stock = data?.[0];
+  if (!stock) return;
+  DATA.stockCarburant = {
+    Gasoil: Number(stock.gasoil) || 0,
+    Essence: Number(stock.essence) || 0,
+  };
+  commit();
+}
+
+async function refreshClients() {
+  const request = ++clientsRefreshRequest;
+  const { data, error } = await dbSelect("clients");
+  if (error) {
+    console.error("[clients realtime]", error.message);
+    return;
+  }
+  if (request !== clientsRefreshRequest) return;
+  DATA.clients = mapClients(data);
+  commit();
+}
+
+function handleRealtimeListEvent(cfg: (typeof REALTIME_SYNC_TABLES)[number], payload: any) {
+  const row = payload.new || payload.old;
+  if (row?.filiale && row.filiale !== FILIALE) return;
+  if (
+    row && !row.filiale && EMPLOYEE_SCOPED_REALTIME_TABLES.has(cfg.table) &&
+    !(payload.eventType === "DELETE" && row.employe_ref == null) &&
+    !(DATA.employes || []).some((employee: any) => employee.ref === row.employe_ref)
+  ) return;
+  const list: any[] = (DATA[cfg.dataKey] = DATA[cfg.dataKey] || []);
+  if (payload.eventType === "INSERT") {
+    const item = cfg.mapper(payload.new);
+    if (!list.some((x) => x.id === item.id)) list.push(item);
+  } else if (payload.eventType === "UPDATE") {
+    const item = cfg.mapper(payload.new);
+    const idx = list.findIndex((x) => x.id === item.id);
+    if (idx > -1) list[idx] = item; else list.push(item);
+  } else if (payload.eventType === "DELETE") {
+    const oldId = payload.old?.id;
+    if (oldId != null) {
+      DATA[cfg.dataKey] = list.filter((x) => x.id !== oldId);
+    } else {
+      console.warn(`[${cfg.table} realtime] DELETE did not include old.id; refreshing current IDs`);
+      void dbSelect(cfg.table).then(({ data, error }) => {
+        if (error) {
+          console.error(`[${cfg.table} realtime DELETE refresh]`, error.message);
+          return;
+        }
+        if (!Array.isArray(data)) {
+          console.error(`[${cfg.table} realtime DELETE refresh] query returned no rows`);
+          return;
+        }
+        const currentIds = new Set((data || []).map((r: any) => r.id));
+        const currentList: any[] = DATA[cfg.dataKey] || [];
+        DATA[cfg.dataKey] = currentList.filter((item) => currentIds.has(item.id));
+        commit();
+      }).catch((error) => {
+        console.error(`[${cfg.table} realtime DELETE refresh]`, error);
+      });
+      return;
+    }
+  }
+  scheduleRealtimeChange();
+}
+
+function handleRealtimeEvent(table: string, payload: any) {
+  if (table === "stock_carburant") {
+    const row = payload.new || payload.old;
+    if (row?.ref && row.ref !== FILIALE) return;
+    void refreshStockCarburant();
+    return;
+  }
+  if (table === "clients") {
+    const row = payload.new || payload.old;
+    if (row?.filiale && row.filiale !== FILIALE) return;
+    void refreshClients();
+    return;
+  }
+  if (table === "parametres_groupe") {
+    clearTimeout(realtimeTimer);
+    realtimeTimer = setTimeout(() => {
+      void loadSettings().then(() => realtimeOnChange?.()).catch((error) => {
+        console.error("[parametres_groupe realtime]", error);
+      });
+    }, 250);
+    return;
+  }
+  const cfg = REALTIME_SYNC_TABLES.find((item) => item.table === table);
+  if (cfg) handleRealtimeListEvent(cfg, payload);
+}
+
+function receiveRealtimeEvent(table: string, payload: any) {
+  if (realtimeBuffering) {
+    realtimeEventBuffer.push({ table, payload });
+    return;
+  }
+  handleRealtimeEvent(table, payload);
+}
+
+export function finishRealtimeBootstrap() {
+  realtimeBuffering = false;
+  const events = realtimeEventBuffer;
+  realtimeEventBuffer = [];
+  const refreshTables = new Set<string>();
+  for (const event of events) {
+    if (event.table === "stock_carburant" || event.table === "clients") {
+      refreshTables.add(event.table);
+    } else {
+      handleRealtimeEvent(event.table, event.payload);
+    }
+  }
+  refreshTables.forEach((table) => handleRealtimeEvent(table, {}));
+}
+
+export function startRealtime(onChange: () => void): Promise<boolean> {
+  if (!sb) return Promise.resolve(false);
+  stopRealtime();
+  realtimeOnChange = onChange;
+  realtimeBuffering = true;
+  let subscriptionPromises: Promise<boolean>[] = [];
+
+  const subscribe = (channel: any, label: string) => {
+    realtimeChannels.push(channel);
+    subscriptionPromises.push(new Promise<boolean>((resolve) => {
+      let settled = false;
+      channel.subscribe((status: string, error: any) => {
+        if (status === "SUBSCRIBED") {
+          if (!settled) {
+            settled = true;
+            resolve(true);
+          }
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          console.error(`[${label} realtime subscription]`, error?.message || status);
+          if (!settled) {
+            settled = true;
+            resolve(false);
+          }
+        }
+      });
+    }));
+  };
+
+  const registerTable = (table: string, label = table) => {
+    const channel = sb!.channel("dce-sync-" + table)
+      .on("postgres_changes", { event: "*", schema: "public", table }, (payload: any) => {
+        receiveRealtimeEvent(table, payload);
+      });
+    subscribe(channel, label);
+  };
+
+  REALTIME_SYNC_TABLES.forEach((cfg) => registerTable(cfg.table));
+  registerTable("stock_carburant");
+  registerTable("clients");
+  registerTable("parametres_groupe", "parametres_groupe");
+
+  let timeout: ReturnType<typeof setTimeout>;
+  const allSubscriptions = Promise.all(subscriptionPromises).then((statuses) => statuses.every(Boolean));
+  const readinessTimeout = new Promise<boolean>((resolve) => {
+    timeout = setTimeout(() => {
+      console.error("[realtime] subscription readiness timed out");
+      resolve(false);
+    }, 10000);
+  });
+  return Promise.race([allSubscriptions, readinessTimeout]).finally(() => clearTimeout(timeout));
+}
+
 export function stopRealtime() {
+  clearTimeout(realtimeTimer);
+  realtimeTimer = null;
+  realtimeBuffering = false;
+  realtimeEventBuffer = [];
+  realtimeOnChange = null;
+  stockRefreshRequest++;
+  clientsRefreshRequest++;
   if (!sb) return;
   realtimeChannels.forEach((ch) => sb!.removeChannel(ch));
   realtimeChannels = [];

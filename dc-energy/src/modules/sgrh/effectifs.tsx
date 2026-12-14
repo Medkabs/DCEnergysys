@@ -7,11 +7,12 @@ import { useState } from "react";
 import { DATA, commit, useData } from "@/store/data";
 import { currentPerson, currentProfile, go, useSession } from "@/store/session";
 import { DIRECTION_LABELS } from "@/store/roles";
-import { dbInsert, dbUpdate } from "@/lib/db";
+import { dbInsert, dbUpdate, dbDelete } from "@/lib/db";
 import { FILIALE } from "@/lib/config";
 import { fmtGNF } from "@/lib/format";
 import { toast } from "@/lib/ui";
 import { EmptyRow, Field, Panel, TableWrap } from "@/components/kit";
+import { PJ } from "@/lib/documents";
 import { ouvrirConversation } from "@/app/Messagerie";
 
 const FICHE_KEY = "dce_fiche_employe";
@@ -43,6 +44,10 @@ export function ouvrirFicheEmploye(ref: string) {
 }
 
 function compteLie(e: any) {
+  if (e?.id) {
+    const byId = (DATA.profilesComptes || []).find((c: any) => c.employee_id === e.id && c.actif !== false);
+    if (byId) return byId;
+  }
   const nom = String(e?.nom || "").trim().toLowerCase();
   return (DATA.profilesComptes || []).find((c: any) => String(c.full_name || "").trim().toLowerCase() === nom && c.actif !== false);
 }
@@ -78,14 +83,23 @@ function lignesEmploye(nom: string) {
 
 export function ViewEffectifs() {
   useData();
-  const [secteur, setSecteur] = useState("achats");
+  const [secteur, setSecteur] = useState("tous");
   const employes = DATA.employes || [];
   const tabs = [...SECTEURS, "non_renseigne"];
-  const list = employes.filter((e: any) => serviceEmploye(e) === secteur);
-  const label = secteur === "non_renseigne" ? "Direction non renseignée" : DIRECTION_LABELS[secteur];
+  const list = secteur === "tous"
+    ? employes
+    : employes.filter((e: any) => serviceEmploye(e) === secteur);
+  const label = secteur === "tous"
+    ? "Tous les employés"
+    : secteur === "non_renseigne"
+      ? "Direction non renseignée"
+      : DIRECTION_LABELS[secteur];
   return (
     <div>
       <div className="row wrap" style={{ gap: 8, marginBottom: 14 }}>
+        <button type="button" className={`btn sm ${secteur === "tous" ? "gold" : "ghost"}`} onClick={() => setSecteur("tous")}>
+          Tous les employés ({employes.length})
+        </button>
         {tabs.map((id) => {
           const n = employes.filter((e: any) => serviceEmploye(e) === id).length;
           const nom = id === "non_renseigne" ? "Non renseignée" : DIRECTION_LABELS[id];
@@ -149,6 +163,30 @@ async function majTache(item: any, statut: string) {
   if (!ok) { item.statut = prev; toast("Le statut n'a pas été enregistré."); commit(); }
 }
 
+async function supprimerSuivi(item: any) {
+  if (!item?.id) {
+    toast("Impossible de supprimer cet enregistrement.");
+    return;
+  }
+
+  const confirme = window.confirm(
+    `Supprimer définitivement "${item.titre || item.contenu || "cet enregistrement"}" ?`
+  );
+
+  if (!confirme) return;
+
+  const ok = await dbDelete("suivi_employe", item.id, "id");
+
+  if (!ok) return;
+
+  DATA.suiviEmploye = (DATA.suiviEmploye || []).filter(
+    (s: any) => s.id !== item.id
+  );
+
+  commit();
+  toast("Enregistrement supprimé.");
+}
+
 export function ViewFicheEmploye() {
   useData();
   const session = useSession();
@@ -160,7 +198,7 @@ export function ViewFicheEmploye() {
   if (!e) {
     return (
       <Panel title="Fiche employé">
-        <p className="rowsub">Choisissez un employé dans Effectifs par direction.</p>
+        <p className="rowsub">Choisissez un employé dans Tous les employés ou Effectifs par direction.</p>
         <button type="button" className="btn ghost" onClick={() => go("rh_effectifs")}>Retour aux effectifs</button>
       </Panel>
     );
@@ -194,11 +232,27 @@ export function ViewFicheEmploye() {
       </div>
 
       <div className="kpi-grid" style={{ marginBottom: 14 }}>
-        <div className="kpi"><div className="lbl">Contrat</div><div className="val" style={{ fontSize: 18 }}>{e.typeContrat || "—"}</div><div className="sub">Embauche {e.dateEmbauche || "—"}</div></div>
+        <div className="kpi"><div className="lbl">Contrat</div><div className="val" style={{ fontSize: 18 }}>{e.typeContrat || "—"}</div><div className="sub">Embauche {e.dateEmbauche || "—"}{e.dateFinEssai ? ` · essai jusqu'au ${e.dateFinEssai}` : ""}</div></div>
         <div className="kpi"><div className="lbl">Salaire de base</div><div className="val" style={{ fontSize: 18 }}>{fmtGNF(e.salaireBase || 0)}</div></div>
         <div className="kpi"><div className="lbl">Congés restants</div><div className="val">{e.soldeConges ?? 0} j</div></div>
         <div className="kpi"><div className="lbl">Avancement des tâches</div><div className="val">{progression}%</div><div className="sub">{terminees.length} terminée{terminees.length > 1 ? "s" : ""} / {taches.length}</div></div>
       </div>
+
+      <Panel title="Documents RH" count={`${(DATA.employeDocuments || []).filter((d: any) => d.employeRef === e.ref).length}`}
+        sub={<button type="button" className="btn ghost sm" onClick={() => go("rh_documents")}>Gérer les documents</button>}>
+        <TableWrap>
+          <table>
+            <thead><tr><th>Type</th><th>Expiration</th><th>Fichier</th></tr></thead>
+            <tbody>
+              {(DATA.employeDocuments || []).filter((d: any) => d.employeRef === e.ref).length === 0
+                ? <EmptyRow cols={3}>Aucun document — ouvrir Documents employés pour en ajouter.</EmptyRow>
+                : (DATA.employeDocuments || []).filter((d: any) => d.employeRef === e.ref).map((d: any) => (
+                  <tr key={d.id}><td>{d.typeDocument}</td><td className="rowsub">{d.dateExpiration || "—"}</td><td>{d.fichier ? <PJ value={d.fichier} /> : "—"}</td></tr>
+                ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Panel>
 
       <Panel title="Dossiers encore entre ses mains" count={`${ouverts.length}`}>
         <TableWrap>
@@ -230,14 +284,42 @@ export function ViewFicheEmploye() {
             {bloc.rows.length === 0 ? <p className="rowsub">Aucune.</p> : bloc.rows.map((t: any) => (
               <div key={t.id || t.titre + t.createdAt} className="row" style={{ justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
                 <span>{t.titre}{t.echeance ? ` · échéance ${t.echeance}` : ""} <span className="rowsub">· {t.creePar}</span></span>
-                <button type="button" className="btn ghost sm" onClick={() => majTache(t, bloc.next)}>{bloc.action}</button>
+                <div className="row" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => majTache(t, bloc.next)}
+                  >
+                    {bloc.action}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn danger sm"
+                    onClick={() => supprimerSuivi(t)}
+                  >
+                    Supprimer
+                  </button>
+                </div>
               </div>
             ))}
           </div>
         ))}
         <div className="field-label">Terminées</div>
         {terminees.length === 0 ? <p className="rowsub">Aucune tâche livrée.</p> : terminees.map((t: any) => (
-          <div key={t.id || t.createdAt} className="rowsub">{t.titre} · {t.creePar}</div>
+          <div
+            key={t.id || t.createdAt}
+            className="row"
+            style={{ justifyContent: "space-between", gap: 8, marginBottom: 6 }}
+          >
+            <span className="rowsub">{t.titre} · {t.creePar}</span>
+            <button
+              type="button"
+              className="btn danger sm"
+              onClick={() => supprimerSuivi(t)}
+            >
+              Supprimer
+            </button>
+          </div>
         ))}
       </Panel>
 
@@ -255,7 +337,16 @@ export function ViewFicheEmploye() {
             <div key={n.id || n.createdAt} style={{ marginBottom: 8 }}>
               <div className="rowtitle">{n.creePar}</div>
               <div>{n.contenu}</div>
-              <div className="rowsub">{String(n.createdAt || "").slice(0, 16).replace("T", " ")}</div>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div className="rowsub">{String(n.createdAt || "").slice(0, 16).replace("T", " ")}</div>
+                <button
+                  type="button"
+                  className="btn danger sm"
+                  onClick={() => supprimerSuivi(n)}
+                >
+                  Supprimer
+                </button>
+              </div>
             </div>
           ))}
         </div>

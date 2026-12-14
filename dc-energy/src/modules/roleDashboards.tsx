@@ -462,6 +462,13 @@ export function ViewOperationsBoard() {
   const livrees = commandes.filter((c: any) => c.statut === "livree");
   const attenteControle = commandes.filter((c: any) => c.statut === "attente_controle_interne_vente");
   const attenteDg = commandes.filter((c: any) => c.statut === "attente_dg_final");
+  const aChargerTransit: any[] = [];
+  for (const c of commandes) {
+    if (!["en_cours", "attente_operations"].includes(c.statut)) continue;
+    for (const ct of c.citernes || []) {
+      if (ct?.quantite && ct.statut !== "chargee" && ct.statut !== "livree") aChargerTransit.push(ct);
+    }
+  }
   const livraisonPct = pct(livrees.length, commandes.length);
   const charge = pct(aTraiter.length + enCours.length, commandes.length);
   const litres = livrees.reduce((s: number, c: any) => s + parseLitres(c.quantite), 0);
@@ -556,6 +563,7 @@ export function ViewOperationsBoard() {
     quick: [
       { label: "À prendre", value: pad(aTraiter.length), onClick: () => go("attente") },
       { label: "En cours", value: pad(enCours.length), onClick: () => go("encours") },
+      { label: "Transit", value: pad(aChargerTransit.length), onClick: () => go("transit_dashboard") },
       { label: "Livrées", value: pad(livrees.length), onClick: () => go("bl") },
     ],
   };

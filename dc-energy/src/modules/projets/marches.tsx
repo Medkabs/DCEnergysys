@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { DATA, commit, useData } from "@/store/data";
-import { currentDirection, currentPerson, go } from "@/store/session";
+import { isDomainDirector, requireDomainDirector } from "@/store/positionAccess";
+import { canPerformAs, currentPerson, currentRole, go } from "@/store/session";
 import { dbInsert, dbUpdate } from "@/lib/db";
 import { closeModal, confirmerSuppression, Modal, openErrorBanner, toast } from "@/lib/ui";
 import { fmtGNF, uid } from "@/lib/format";
@@ -65,7 +66,9 @@ export function ViewCommercial_marches() {
         ) : null}
       </Panel>
 
-      <Panel title="Tous les marchés" actions={<button className="btn gold sm" onClick={() => go("pm_nouveau_marche")}><Plus size={14} /> Nouveau marché</button>}>
+      <Panel title="Tous les marchés" actions={isDomainDirector("projets_marches") ? (
+        <button className="btn gold sm" onClick={() => go("pm_nouveau_marche")}><Plus size={14} /> Nouveau marché</button>
+      ) : null}>
         <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
           <button className={`btn ${!marchesFilterType ? "gold" : "ghost"} sm`} onClick={() => setType("")}>Tous types</button>
           <button className={`btn ${marchesFilterType === "appel_offre" ? "gold" : "ghost"} sm`} onClick={() => setType("appel_offre")}>Appels d'offre</button>
@@ -237,6 +240,7 @@ function nextRefContrat2026(): string {
 }
 
 export function marcheSubmit() {
+  if (!requireDomainDirector("projets_marches", "créer un marché")) return;
   marcheCapture();
   const d = marcheDraft;
   const errors: any = {};
@@ -360,7 +364,8 @@ function MarcheDetailModal({ idOrRef }: { idOrRef: any }) {
   if (!m) return <Modal title="Marché introuvable" />;
   const marge = m.montantHT - m.depensesTotales;
   const reste = Math.max(0, m.montantHT - m.montantPaye);
-  const peutGerer = currentDirection() !== "ingenieur_projet";
+  const role = currentRole();
+  const peutGerer = canPerformAs("projets_marches") || role?.direction === "dg" || role?.key === "administrateur";
   return (
     <Modal
       title={`${m.ref} — ${m.intitule}`}
@@ -572,7 +577,8 @@ export function ViewProjetsMarches_dashboard() {
 export function ViewProjetsMarches_marches() {
   useData();
   const list = marchesPourActivite(FILIALE);
-  const peutGerer = currentDirection() !== "ingenieur_projet";
+  const role = currentRole();
+  const peutGerer = canPerformAs("projets_marches") || role?.direction === "dg" || role?.key === "administrateur";
   return (
     <Panel title="Registre des marchés" count={`${list.length} marché${pl(list.length)}`}>
       <TableWrap>
@@ -611,6 +617,13 @@ export function ViewProjetsMarches_marches() {
 }
 
 export function ViewProjetsMarches_nouveauMarche() {
+  if (!isDomainDirector("projets_marches")) {
+    return (
+      <Panel title="Nouveau marché">
+        <div className="alert-box danger">Réservé au Directeur Projets & Marchés — les collaborateurs suivent les marchés existants et les projets (étapes).</div>
+      </Panel>
+    );
+  }
   return <ViewCommercial_nouveauMarche />;
 }
 

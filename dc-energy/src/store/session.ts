@@ -9,8 +9,8 @@ import { invokeFunction, sb, setAuditActor } from "@/lib/db";
 import { makeInitials } from "@/lib/format";
 import { closeAllModals } from "@/lib/ui";
 import type { Department, PositionLevel } from "@/types/auth";
-import { buildRole, type RoleInfo } from "./roles";
-import { loadProfiles, resetData } from "./data";
+import { DIRECTION_LABELS, buildRole, executiveDirectionLabel, type RoleInfo } from "./roles";
+import { DATA, commit, loadProfiles, reloadEmployes, resetData } from "./data";
 
 export interface Profile {
   id: string;
@@ -25,6 +25,8 @@ export interface Profile {
   actif?: boolean;
 }
 
+export type ActingAs = { direction: string; label: string };
+
 interface SessionState {
   status: "loading" | "anonymous" | "authenticated";
   profile: Profile | null;
@@ -32,9 +34,11 @@ interface SessionState {
   view: string;
   /** Optional payload passed with navigation (e.g. a record id to highlight). */
   params: any;
+  /** DG/DGA only — direction currently opened to act with its rights. */
+  actingAs: ActingAs | null;
 }
 
-let state: SessionState = { status: "loading", profile: null, role: null, view: "dashboard", params: null };
+let state: SessionState = { status: "loading", profile: null, role: null, view: "dashboard", params: null, actingAs: null };
 const listeners = new Set<() => void>();
 function set(patch: Partial<SessionState>) {
   state = { ...state, ...patch };
@@ -51,23 +55,108 @@ export function getSession(): SessionState { return state; }
 export function currentRole(): RoleInfo {
   return state.role as RoleInfo;
 }
-/** Logged-in person's name (original: ROLES[currentRole].person). */
-export function currentPerson(): string {
+/** Raw profile name (for identity / SoD checks). */
+export function currentPersonIdentity(): string {
   return state.role?.person || "";
 }
+/**
+ * Actor label for stamps. When DG/DGA works inside another direction's screens,
+ * returns « Nom (DG agissant pour Contrôle Interne) ».
+ */
+export function actorStamp(): string {
+  const name = currentPersonIdentity();
+  const a = state.actingAs;
+  if (!name || !a?.direction || !a.label) return name;
+  const rk = state.role?.key;
+  const exec = rk === "dga" ? "DGA" : rk === "administrateur" ? "Admin" : "DG";
+  return `${name} (${exec} agissant pour ${a.label})`;
+}
+/** Logged-in person's name for attribution (includes acting-as stamp when relevant). */
+export function currentPerson(): string {
+  return actorStamp();
+}
+export function currentActingAs(): ActingAs | null {
+  return state.actingAs;
+}
+export function isActingAs(direction: string): boolean {
+  return state.actingAs?.direction === direction;
+}
+/** Effective business direction: acting-as for executives, else own direction. */
 export function currentDirection(): string {
-  return state.role?.direction || "";
+  return state.actingAs?.direction || state.role?.direction || "";
+}
+/** True when the user may perform actions belonging to that direction/role key. */
+export function canPerformAs(directionOrRole: string): boolean {
+  const key = state.role?.key || "";
+  const target = directionOrRole === "comptabilite" ? "comptable" : directionOrRole;
+  if (key === "administrateur") return true;
+  if (key === target || state.role?.direction === target) return true;
+  if (isExecutiveRole(key) && state.actingAs?.direction === target) return true;
+  return false;
 }
 export function currentProfile(): Profile | null {
   return state.profile;
 }
 
-/* ---------------------------------------------------------------------- */
-/* Navigation (original: activeView[currentRole] = id; render())            */
-/* ---------------------------------------------------------------------- */
+function isExecutiveRole(key?: string | null): boolean {
+  return key === "dg" || key === "dga" || key === "administrateur";
+}
+
+function resolveActingAs(view: string, role: RoleInfo | null = state.role): ActingAs | null {
+  if (!role || !isExecutiveRole(role.key)) return null;
+  let dir = "";
+  if (view.includes(":")) dir = view.split(":")[0] || "";
+  else dir = role.menu.find((g) => g.dir && g.items.some((i) => i.id === view))?.dir || "";
+  if (!dir || dir === "dg") return null;
+  const label = DIRECTION_LABELS[dir] || executiveDirectionLabel(dir) || dir;
+  return { direction: dir, label };
+}
+
+function isExecutiveOwnView(view: string, role: RoleInfo): boolean {
+  if (!view || view.includes(":")) return false;
+  if (view === "dashboard" || view === "attente" || view === "ordres_dg") return true;
+  return role.menu.some((g) => !g.dir && g.items.some((i) => i.id === view));
+}
+
+function viewInActingMenu(role: RoleInfo, actingDir: string, view: string): boolean {
+  return role.menu.some((g) => g.dir === actingDir && g.items.some((i) => {
+    const bare = i.id.includes(":") ? i.id.split(":")[1] : i.id;
+    return bare === view;
+  }));
+}
+
+/**
+ * Navigate while preserving DG/DGA « agissant pour » context.
+ * Deep links without prefix (ex. Traiter → ap_view) stay under the active direction.
+ * Shared ids like « attente » stay in the acted role when that menu has the same entry.
+ */
 export function go(view: string, params: any = null) {
-  set({ view, params });
-  if (location.hash !== "#/" + view) history.replaceState(null, "", "#/" + view);
+  const role = state.role;
+  let target = view;
+  let nextActing = resolveActingAs(view, role);
+
+  if (role && isExecutiveRole(role.key)) {
+    if (view.includes(":")) {
+      nextActing = resolveActingAs(view, role);
+    } else if (state.actingAs?.direction) {
+      const acting = state.actingAs.direction;
+      if (viewInActingMenu(role, acting, view) || !isExecutiveOwnView(view, role)) {
+        nextActing = state.actingAs;
+        target = `${acting}:${view}`;
+      } else {
+        nextActing = null;
+        target = view;
+      }
+    } else if (isExecutiveOwnView(view, role)) {
+      nextActing = null;
+      target = view;
+    } else {
+      nextActing = null;
+    }
+  }
+
+  set({ view: target, params, actingAs: nextActing });
+  if (location.hash !== "#/" + target) history.replaceState(null, "", "#/" + target);
   document.querySelector(".main-scroll")?.scrollTo({ top: 0 });
 }
 export const switchView = go;
@@ -119,7 +208,8 @@ function initialView(): string {
 
 function enter(profile: Profile, role: RoleInfo) {
   setAuditActor(role.person);
-  set({ status: "authenticated", profile, role, view: initialView(), params: null });
+  const view = initialView();
+  set({ status: "authenticated", profile, role, view, params: null, actingAs: resolveActingAs(view, role) });
 }
 
 /* ---------------------------------------------------------------------- */
@@ -154,7 +244,7 @@ export async function restoreSession(): Promise<void> {
   } catch (e) {
     console.error("Erreur au démarrage :", e);
   }
-  set({ status: "anonymous", profile: null, role: null });
+  set({ status: "anonymous", profile: null, role: null, actingAs: null });
 }
 
 export async function logout() {
@@ -220,6 +310,19 @@ function canManageAccounts(): boolean {
   return ACCOUNT_MANAGEMENT_ROLES.has(state.role?.roleBase || "");
 }
 
+export async function adminLoadAccounts(): Promise<string | null> {
+  if (!["administrateur", "rh"].includes(state.role?.roleBase || "")) {
+    return "Seuls l'administrateur et les RH peuvent charger les détails des comptes.";
+  }
+  const { data, error } = await invokeFunction("admin-manage-user", { action: "list_accounts" });
+  if (error || !data?.ok || !Array.isArray(data.accounts)) {
+    return (data && data.error) || error?.message || "La liste des comptes n'a pas pu être chargée.";
+  }
+  DATA.profilesComptes = data.accounts;
+  commit();
+  return null;
+}
+
 export async function adminCreateAccount(input: {
   person: string;
   email: string;
@@ -246,7 +349,8 @@ export async function adminCreateAccount(input: {
     scope: input.scope,
   });
   if (error || !data || !data.ok) return (data && data.error) || error?.message || "Vérifiez que la fonction admin-manage-user est déployée.";
-  await loadProfiles();
+  if (state.role?.roleBase === "administrateur") await adminLoadAccounts();
+  else await loadProfiles();
   return null;
 }
 
@@ -267,8 +371,35 @@ export async function adminCreateEmployeeAccount(input: {
   if (error || !data || !data.ok) {
     return (data && data.error) || error?.message || "Vérifiez que la fonction admin-manage-user est déployée.";
   }
-  await loadProfiles();
+  if (state.role?.roleBase === "administrateur") await adminLoadAccounts();
+  else await loadProfiles();
   return null;
+}
+
+export async function adminLinkExistingAccountToEmployee(input: {
+  profileId: string;
+  employeeId: string;
+}): Promise<{ error: string | null; refreshed: boolean; refreshError: string | null }> {
+  if (!["administrateur", "rh"].includes(state.role?.roleBase || "")) {
+    return { error: "Seuls l'administrateur et les RH peuvent rattacher un compte à un dossier employé.", refreshed: false, refreshError: null };
+  }
+  if (!input.profileId || !input.employeeId) {
+    return { error: "Sélectionnez un compte et un dossier employé.", refreshed: false, refreshError: null };
+  }
+  const { data, error } = await invokeFunction("admin-manage-user", {
+    action: "link_existing_employee",
+    profileId: input.profileId,
+    employeeId: input.employeeId,
+  });
+  if (error || !data || !data.ok) {
+    return {
+      error: (data && data.error) || error?.message || "Le rattachement du compte a échoué.",
+      refreshed: false,
+      refreshError: null,
+    };
+  }
+  const refreshError = await adminLoadAccounts();
+  return { error: null, refreshed: !refreshError, refreshError };
 }
 
 export async function adminCreateEmployeeAndAccount(input: {
@@ -319,7 +450,7 @@ export async function adminCreateEmployeeAndAccount(input: {
     );
   }
 
-  await loadProfiles();
+  await Promise.all([loadProfiles(), reloadEmployes()]);
   return null;
 }
 

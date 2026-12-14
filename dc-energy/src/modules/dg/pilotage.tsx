@@ -27,7 +27,7 @@ export function ViewPilotage() {
   const sig = computeSIG();
 
   const livrees = commandes.filter((c: any) => c.statut === "livree");
-  const encours = commandes.filter((c: any) => !["livree", "rejetee_client", "refusee_seuil", "refusee_bc"].includes(c.statut));
+  const encours = commandes.filter((c: any) => !["livree", "rejetee_client", "refusee_seuil", "refusee_bc", "refusee_dg"].includes(c.statut));
   const caLivre = livrees.reduce((s: number, c: any) => s + (c.montant || 0), 0);
   const litresLivres = livrees.reduce((s: number, c: any) => s + parseLitres(c.quantite), 0);
   const caObjectif = data.stats?.caObjectif || 0;
@@ -47,7 +47,7 @@ export function ViewPilotage() {
 
   const caParMois = seriesByMonth(livrees, (c) => c.dateCreation, (c) => c.montant || 0);
   const litresParMois = seriesByMonth(livrees, (c) => c.dateCreation, (c) => parseLitres(c.quantite));
-  const refus = commandes.filter((c: any) => ["refusee_seuil", "refusee_bc", "rejetee_client"].includes(c.statut));
+  const refus = commandes.filter((c: any) => ["refusee_seuil", "refusee_bc", "rejetee_client", "refusee_dg"].includes(c.statut));
   const anomalieBars = seriesByMonth(
     [...refus, ...creancesRetard],
     (row) => row.dateCreation || row.dateFacturation || row.echeance,

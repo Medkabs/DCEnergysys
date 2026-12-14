@@ -5,11 +5,14 @@ import { FILIALE } from "@/lib/config";
 import { Late, TypeTag, statutCommandeLabel } from "@/lib/statuts";
 import { EmptyRow, Panel, TableWrap } from "@/components/kit";
 import { blReelsTexte } from "@/modules/shared";
+import { toast } from "@/lib/ui";
+import { controleSeuilsCommande } from "@/store/clientSettings";
 import {
-  commandeTransporteursBloques, commercialValiderCommande, controleValiderCommandeClientVente, controleValiderSeuilDepasse,
-  controleViserBC, dgValiderCommandeClient, migrerCommandeVersNouveauCircuit, supprimerCommandeClient,
+  commandeTransporteursBloques, commercialValiderCommande, comptableConfirmerCommandeClient,
+  controleValiderCommandeClientVente, controleValiderSeuilDepasse,
+  controleViserBC, dgValiderCommandeClient, supprimerCommandeClient,
 } from "./actions";
-import { openCommandeClientEditModal, openRejectCommandeModal, openSeuilModal } from "./modals";
+import { openCommandeClientEditModal, openMigrerCommandeModal, openRejectCommandeModal, openSeuilModal } from "./modals";
 import { VisaLigne } from "@/modules/dg/decisionAck";
 import { DelaiCI } from "@/modules/manuel/manuelViews";
 import { openCommandeDecisionModal } from "@/modules/dg/dgViews";
@@ -29,7 +32,7 @@ export function ViewCommercial_commandesClients() {
   const data = useData();
   const list = data.commandesClients.filter((c: any) => c.statut === "attente_commercial");
   const traitees = data.commandesClients.filter((c: any) => c.statut !== "attente_commercial");
-  const refusee = (s: string) => s === "refusee_bc" || s === "refusee_seuil";
+  const refusee = (s: string) => s === "refusee_bc" || s === "refusee_seuil" || s === "refusee_dg";
   return (
     <>
       <Panel title="Anciennes commandes à valider" count={`${list.length} commande${pl(list.length)}`}>
@@ -103,24 +106,48 @@ export function ViewComptable_commandesClientsSeuil() {
   const list = data.commandesClients.filter((c: any) => c.statut === "attente_comptable_seuil");
   const historique = data.commandesClients.filter((c: any) => c.comptableSeuilValidePar).slice()
     .sort((a: any, b: any) => new Date(b.comptableSeuilValideLe || 0).getTime() - new Date(a.comptableSeuilValideLe || 0).getTime());
+  const sousSeuil = list.filter((c: any) => {
+    return !controleSeuilsCommande(c).depasse;
+  });
+  const validerTousSousSeuil = () => {
+    if (!sousSeuil.length) { toast("Aucune commande sous le seuil de créance."); return; }
+    sousSeuil.forEach((c: any) => comptableConfirmerCommandeClient(c.id));
+  };
   return (
     <>
       <Panel title="Commandes clients — vérification du seuil de créance" count={`${list.length} commande${pl(list.length)} validées par le Commercial`}>
+        {sousSeuil.length > 0 ? (
+          <div className="row wrap" style={{ gap: 8, marginBottom: 12 }}>
+            <button type="button" className="btn gold sm" onClick={validerTousSousSeuil}>
+              Valider d’un coup les {sousSeuil.length} sous seuil
+            </button>
+            <span className="rowsub">Les dépassements restent à examiner un par un (transmission CI).</span>
+          </div>
+        ) : null}
         <TableWrap>
           <table>
-            <thead><tr><th>Référence</th><th>Commande</th><th>Encours client</th><th>Montant</th><th></th></tr></thead>
+            <thead><tr><th>Référence</th><th>Commande</th><th>Encours</th><th>Reste crédit</th><th>Montant</th><th></th></tr></thead>
             <tbody>
-              {list.length === 0 ? <EmptyRow cols={5}>Aucune commande en attente de vérification.</EmptyRow> : null}
+              {list.length === 0 ? <EmptyRow cols={6}>Aucune commande en attente de vérification.</EmptyRow> : null}
               {list.map((c: any) => {
                 const cl = data.clients[c.client] || CLIENT_DEFAUT;
-                const depasse = cl.encours + c.montant > cl.seuilCredit;
+                const ctl = controleSeuilsCommande(c);
+                const depasse = ctl.depasse;
+                const reste = ctl.reste;
                 return (
-                  <tr key={c.id}>
+                  <tr key={c.id} style={depasse ? { background: "var(--red-bg)" } : undefined}>
                     <td className="ref">{c.ref}</td>
-                    <td><div className="rowtitle">{c.objet}</div><div className="rowsub">{c.client}</div>{depasse ? <div className="lateflag">Seuil de créance dépassé</div> : null}</td>
+                    <td><div className="rowtitle">{c.objet}</div><div className="rowsub">{c.client}</div>{ctl.creanceDepassee ? <div className="lateflag">Seuil de créance dépassé</div> : null}{ctl.engagementDepasse ? <div className="lateflag">Seuil d'engagement du client dépassé ({fmtGNF(ctl.seuilEngagement)})</div> : null}</td>
                     <td>{fmtGNF(cl.encours)}</td>
+                    <td className="rowsub">{fmtGNF(reste)}</td>
                     <td className="amount">{fmtGNF(c.montant)}</td>
-                    <td><button className="btn gold" onClick={() => openSeuilModal(c.id)}>Vérifier</button></td>
+                    <td>
+                      {depasse ? (
+                        <button className="btn gold sm" onClick={() => openSeuilModal(c.id)}>Transmettre CI</button>
+                      ) : (
+                        <button className="btn gold sm" onClick={() => comptableConfirmerCommandeClient(c.id)}>OK sous seuil</button>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -227,7 +254,7 @@ export function ViewControle_bcAValider() {
                   <td className="amount">{fmtGNF(c.montant)}</td>
                   <td>{c.pieceJointe ? <Chip value={c.pieceJointe} /> : <AucunDocument />}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => controleViserBC(c.id)}>Viser</button>{" "}
+                    <button className="btn gold sm" onClick={() => void controleViserBC(c.id)}>Viser</button>{" "}
                     <button className="btn danger sm" onClick={() => openRejectCommandeModal(c.id, "controle_bc")}>Rejeter</button>
                   </td>
                 </tr>
@@ -409,7 +436,7 @@ export function ViewDG_commandesVueEnsemble() {
                 <td className="amount">{fmtGNF(c.montant)}</td>
                 <td><span className="tag tag-neutral">{statutCommandeLabel(c.statut)}</span></td>
                 <td>
-                  {c.statut === "attente_controle_interne_vente" ? <button className="btn gold sm" onClick={() => migrerCommandeVersNouveauCircuit(c.id)}>Migrer vers le nouveau circuit</button>
+                  {c.statut === "attente_controle_interne_vente" ? <button className="btn gold sm" onClick={() => openMigrerCommandeModal(c.id)}>Migrer vers le nouveau circuit</button>
                     : c.statut === "attente_dg_final" ? <button className="btn gold sm" onClick={() => dgValiderCommandeClient(c.id)}>Valider</button> : null}
                 </td>
               </tr>

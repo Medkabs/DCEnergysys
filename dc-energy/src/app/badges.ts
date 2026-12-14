@@ -1,10 +1,21 @@
 /* Sidebar counters (original badgeCountFor … badge10CountFor), DC Energy only. */
-import { DATA, scoped } from "@/store/data";
+import { getAppConfig } from "@/store/appConfig";
+import { DATA, getDataVersion, scoped } from "@/store/data";
 import { countBy } from "@/lib/format";
 import { stageLabel, statutCommandeLabel, statutLabel } from "@/lib/statuts";
 import type { BadgeKey } from "@/store/roles";
+import { collectCiInbox } from "@/modules/controle/ciHub";
+import { currentProfile, currentRole } from "@/store/session";
+import { ordresPourMoi } from "@/store/ordresDG";
+import { sortiesPourControle, sortiesPourDG } from "@/store/sortiesArgent";
 
 export type AppAlert = { id: string; title: string; detail: string; view: string };
+
+/** One listAlerts build per direction per DATA version (Shell calls this many times / render). */
+let alertsCacheVersion = -1;
+const alertsByDir = new Map<string, AppAlert[]>();
+let badgeCacheVersion = -1;
+const badgeByKey = new Map<string, number>();
 
 function intlAViser(): { id: string; ref: string; detail: string; view: string }[] {
   const s: any = (DATA as any).achatsIntl || {};
@@ -19,12 +30,11 @@ function intlAViser(): { id: string; ref: string; detail: string; view: string }
 function badge(dir: string): number {
   const demandes = scoped(DATA.demandes), paiements = scoped(DATA.paiements);
   const opportunites = scoped(DATA.opportunites);
-  if (dir === "dg") return countBy(demandes, "attente_dg") + countBy(paiements, "attente_dg");
+  if (dir === "dg") return listAlerts("dg").length;
   if (dir === "achats") return countBy(demandes, "attente_achats") + demandes.filter((d: any) => d.statut === "consultation_fournisseurs").length;
   if (dir === "comptable") return countBy(paiements, "attente_comptable") + countBy(paiements, "autorisee");
   if (dir === "controle") {
-    const intl = demandes.filter((d: any) => d.typeAchat === "international" && (d.statut === "attente_validation_fournisseur" || d.statut === "attente_controle_interne")).length;
-    return countBy(paiements, "attente_controle_interne") + intl + intlAViser().length;
+    try { return collectCiInbox().filter((i) => i.type !== "Après coup").length; } catch { return countBy(paiements, "attente_controle_interne") + intlAViser().length; }
   }
   if (dir === "commercial") return opportunites.filter((o: any) => o.etape !== "gagne" && o.etape !== "perdu").length;
   if (dir === "operations") return scoped(DATA.commandesClients).filter((c: any) => c.statut === "attente_operations").length;
@@ -32,7 +42,8 @@ function badge(dir: string): number {
 }
 function badge2(dir: string): number {
   if (dir === "comptable") return scoped(DATA.creances).filter((c: any) => c.retard > 0).length;
-  if (dir === "controle") return scoped(DATA.paiements).filter((p: any) => p.ecart && (p.statut === "attente_controle_interne" || p.statut === "attente_comptable")).length;
+  // Anomalies registry (écran Anomalies) — pas les écarts AP (déjà dans la file CI).
+  if (dir === "controle") return (DATA.anomalies || []).filter((a: any) => a.statut !== "cloturee").length;
   if (dir === "dg") return scoped(DATA.commandesClients).filter((c: any) => c.statut === "attente_dg_final").length;
   return 0;
 }
@@ -61,7 +72,22 @@ const COUNTERS: Record<BadgeKey, (dir: string) => number> = {
 
 export function badgeCount(key: BadgeKey | undefined, direction: string): number {
   if (!key) return 0;
-  try { return COUNTERS[key](direction) || 0; } catch { return 0; }
+  const v = getDataVersion();
+  if (v !== badgeCacheVersion) {
+    badgeByKey.clear();
+    badgeCacheVersion = v;
+  }
+  const cacheKey = `${direction}:${key}`;
+  const hit = badgeByKey.get(cacheKey);
+  if (hit != null) return hit;
+  try {
+    const n = COUNTERS[key](direction) || 0;
+    badgeByKey.set(cacheKey, n);
+    return n;
+  } catch {
+    badgeByKey.set(cacheKey, 0);
+    return 0;
+  }
 }
 
 function alert(items: AppAlert[], id: string, title: string, detail: string, view: string) {
@@ -70,75 +96,259 @@ function alert(items: AppAlert[], id: string, title: string, detail: string, vie
 
 /** Files awaiting the current direction. The bell list and its count use this. */
 export function listAlerts(direction: string): AppAlert[] {
+  const v = getDataVersion();
+  if (v !== alertsCacheVersion) {
+    alertsByDir.clear();
+    alertsCacheVersion = v;
+  }
+  const hit = alertsByDir.get(direction);
+  if (hit) return hit;
+  const items = [...ordresDGAlerts(direction), ...sortiesAlerts(direction), ...listAlertsBase(direction)];
+  alertsByDir.set(direction, items);
+  return items;
+}
+
+function sortiesAlerts(direction: string): AppAlert[] {
+  if (direction === "controle") {
+    // Inclus dans collectCiInbox (badge / file unique) — éviter le double comptage ici.
+    return [];
+  }
+  if (direction === "dg") {
+    return sortiesPourDG().map((s) => ({
+      id: `sa-${s.ref}`,
+      title: s.ref,
+      detail: `${s.kind === "appro_caisse" ? "Approvisionnement" : "Sortie d'argent"} à valider — ${s.tiers}`,
+      view: s.kind === "appro_caisse" ? "appros_caisse" : "sorties_a_valider",
+    }));
+  }
+  return [];
+}
+
+function ordresDGAlerts(direction: string): AppAlert[] {
+  if (direction === "dg") return [];
+  // DG/DGA/Admin « agissant comme » : ne pas compter les ordres qu'ils ont donnés comme file de la direction.
+  const roleKey = currentRole()?.key;
+  if (roleKey === "dg" || roleKey === "dga" || roleKey === "administrateur") return [];
+  const me = currentProfile()?.id;
+  return ordresPourMoi(direction, me).slice(0, 5).map((o) => ({
+    id: `odg-${o.id}`, title: `Ordre ${o.parRole} — ${o.objet}${o.ref ? " " + o.ref : ""}`, detail: `${o.par} ${o.action}`, view: "ordres_dg",
+  }));
+}
+
+function listAlertsBase(direction: string): AppAlert[] {
   const items: AppAlert[] = [];
   const demandes = scoped<any>(DATA.demandes);
   const paiements = scoped<any>(DATA.paiements);
   const commandes = scoped<any>(DATA.commandesClients);
 
+  if (direction === "secretariat_general") {
+    const slaH = Math.max(1, Number(getAppConfig().sgImpressionSlaHeures) || 24);
+    for (const d of DATA.demandesImpression || []) {
+      if (d.statut === "en_attente") {
+        const t = Date.parse(String(d.dateCreation || "").slice(0, 10));
+        const late = !Number.isNaN(t) && ((Date.now() - t) / 3600000) >= slaH;
+        alert(items, `imp-${d.id}`, d.ref || "Impression", late ? `Impression en retard SLA` : `${d.typeDocument || "Document"} · ${d.demandeur || "demande en attente"}`, "sg_impressions");
+      }
+    }
+    return items;
+  }
   if (direction === "rh") {
+    const retardJ = Math.max(1, Number(getAppConfig().rhCongeRetardJours) || 3);
+    const contratJ = Math.max(1, Number(getAppConfig().rhContratAlerteJours) || 30);
     for (const c of DATA.conges || []) {
       if (c.statut === "attente_dg" || c.statut === "attente_controle_interne") {
-        alert(items, `conge-${c.id}`, c.employeNom || c.ref, `Congé · ${statutLabel(c.statut)}`, "rh_conges");
+        const t = Date.parse(String(c.dateCreation || "").slice(0, 10));
+        const late = !Number.isNaN(t) && Math.floor((Date.now() - t) / 86400000) >= retardJ;
+        alert(items, `conge-rh-${c.id}`, c.employeNom || c.ref, late ? `Congé en retard · ${statutLabel(c.statut)}` : `Congé · ${statutLabel(c.statut)}`, "rh_conges");
       }
     }
     for (const e of DATA.employes || []) {
       if (e.statutValidationDG === "attente_dg" || e.statutValidationDG === "attente_controle_interne") {
-        alert(items, `emp-${e.id}`, e.nom || e.ref, "Dossier employé à valider", "rh_dossiers");
+        alert(items, `emp-rh-${e.id}`, e.nom || e.ref, "Dossier employé à valider", "rh_dossiers");
+      }
+    }
+    for (const c of DATA.contratsTravail || []) {
+      if (!c.dateFin) continue;
+      const left = Math.floor((Date.parse(String(c.dateFin).slice(0, 10)) - Date.now()) / 86400000);
+      if (!Number.isNaN(left) && left >= 0 && left <= contratJ) {
+        alert(items, `ctr-alerte-${c.id || c.ref}`, c.employeNom || c.ref, `Contrat expire dans ${left} j`, "rh_alertes");
       }
     }
     return items;
   }
-  if (direction === "secretariat_general") {
-    for (const d of DATA.demandesImpression || []) {
-      if (d.statut === "en_attente") alert(items, `imp-${d.id}`, d.ref || "Impression", `${d.typeDocument || "Document"} · ${d.demandeur || "demande en attente"}`, "sg_impressions");
-    }
-    return items;
-  }
-  if (direction === "transitaire") {
-    for (const c of commandes) {
-      for (const [index, ct] of (c.citernes || []).entries()) {
-        if (ct?.quantite && ct.statut !== "chargee" && ct.statut !== "livree" && (c.statut === "en_cours" || c.statut === "attente_operations")) {
-          alert(items, `cit-${c.id}-${index}`, c.ref || "Commande", "Citerne à charger", "bons_a_charger");
-        }
+  if (direction === "projets_marches") {
+    const rappelJ = Math.max(1, Number(getAppConfig().rappelSoumissionJours) || 7);
+    for (const p of DATA.proceduresAO || []) {
+      if (!p.dateLimiteSoumission) continue;
+      const left = Math.floor((Date.parse(String(p.dateLimiteSoumission).slice(0, 10)) - Date.now()) / 86400000);
+      if (!Number.isNaN(left) && left >= 0 && left <= rappelJ) {
+        alert(items, `ao-${p.id || p.ref}`, p.ref || "AO", `Soumission dans ${left} j — ${p.intitule || ""}`, "pm_procedure_ao");
       }
     }
     return items;
   }
   if (direction === "dg") {
-    for (const d of demandes) if (d.statut === "attente_dg") alert(items, `da-${d.id}`, d.ref, statutLabel(d.statut), "attente");
-    for (const p of paiements) if (p.statut === "attente_dg") alert(items, `ap-${p.id}`, p.ref, `Paiement · ${statutLabel(p.statut)}`, "attente");
+    for (const d of demandes) {
+      if (d.statut === "attente_dg") alert(items, `da-${d.id}`, d.ref, "Demande d'achat à confirmer", "da_confirmer");
+      if (d.statut === "attente_validation_dg_fournisseur") {
+        alert(items, `fournisseur-${d.id}`, d.ref, "Fournisseur retenu à valider", "fournisseur_achat_a_valider");
+      }
+    }
+    for (const p of paiements) if (p.statut === "attente_dg") alert(items, `ap-${p.id}`, p.ref, "Autorisation de paiement à valider", "ap_autoriser");
+    for (const c of commandes) {
+      if (c.statut === "attente_dg_final") alert(items, `commande-${c.id}`, c.ref, "Commande client à valider", "commandes_a_valider");
+    }
+    for (const d of scoped<any>(DATA.decaissements)) {
+      if (d.statut === "attente_dg") alert(items, `decaissement-${d.id}`, d.ref, "Décaissement à valider", "decaissement_a_valider");
+    }
+    // DG alerts : uniquement ce qui attend vraiment la DG (pas encore chez le Contrôle).
+    for (const e of DATA.employes || []) {
+      if (e.statutValidationDG === "attente_dg") {
+        alert(items, `employe-${e.id}`, e.nom || e.ref, "Dossier employé à valider", "employes_a_valider");
+      }
+      if (e.modificationEnAttente?.statut === "attente_dg") {
+        alert(items, `employe-modif-${e.id}`, e.nom || e.ref, "Modification du dossier employé à valider", "employes_a_valider");
+      }
+    }
+    for (const c of DATA.contratsTravail || []) {
+      if (c.statut === "attente_dg") {
+        alert(items, `contrat-travail-${c.id}`, c.ref, "Contrat de travail à valider", "contrats_travail_a_valider");
+      }
+    }
+    for (const c of DATA.conges || []) {
+      if (c.statut === "attente_dg") {
+        alert(items, `conge-${c.id}`, c.employeNom || c.ref, "Congé à valider", "conges_a_valider");
+      }
+    }
+    for (const i of DATA.intentionsCommande || []) {
+      if (i.statut === "attente_dg") alert(items, `intention-${i.id}`, i.ref, "Intention de commande à valider", "intentions_a_valider");
+    }
+    for (const c of scoped<any>(DATA.contrats)) {
+      if (c.statut === "attente_signature_dg") alert(items, `contrat-signature-${c.id}`, c.ref, "Contrat client à signer", "contrats_signature");
+    }
+    for (const g of DATA.gapd || []) {
+      if (g.lettreStatut === "attente_signature_dg") alert(items, `gapd-${g.id || g.ref}`, g.ref, "Lettre GAPD à signer", "gapd_signature");
+    }
+    for (const d of (DATA.deletionRequests || []).filter((request: any) => request.status === "pending")) {
+      alert(items, `suppression-${d.id}`, d.target_ref || "Suppression", "Demande de suppression à approuver", "deletion_requests");
+    }
+
+    const roleKey = currentRole()?.key;
+    const profileId = currentProfile()?.id;
+    const awaitsThisExecutive = (pending: any) =>
+      pending?.statut === "attente_dg_dga"
+        ? (roleKey === "dg" ? !pending.visaDg : roleKey === "dga" ? !pending.visaDga : false)
+        : pending?.statut === "attente_direction"
+          && pending.proposeParId !== profileId
+          && ((roleKey === "dg" && pending.proposeParRole === "dga")
+            || (roleKey === "dga" && pending.proposeParRole === "dg"));
+    if (awaitsThisExecutive(DATA.appConfigPending)) {
+      alert(items, "app-config-pending", "Configuration", "Proposition à valider", "parametres");
+    }
+    if (awaitsThisExecutive(DATA.parametresFinanciersPending)) {
+      alert(items, "financial-config-pending", "Trésorerie et objectifs", "Proposition à valider", "tresorerie");
+    }
     return items;
   }
   if (direction === "achats") {
     for (const d of demandes) {
       if (d.statut === "attente_achats" || d.statut === "consultation_fournisseurs") alert(items, `da-${d.id}`, d.ref, statutLabel(d.statut), "attente");
     }
+    for (const p of paiements) {
+      if (p.statut === "attente_achats_justificatif") {
+        alert(items, `justif-ap-${p.id}`, p.ref, "Facture / justificatif à fournir", "paiements_justificatif");
+      }
+    }
+    for (const d of scoped<any>(DATA.decaissements)) {
+      if (d.statut === "attente_achats_justificatif") {
+        alert(items, `justif-dc-${d.id}`, d.ref, "Justificatif décaissement à fournir", "paiements_justificatif");
+      }
+    }
     return items;
   }
   if (direction === "comptable") {
+    const apRetardJ = Math.max(1, Number(getAppConfig().comptaApRetardJours) || 3);
     for (const p of paiements) {
-      if (p.statut === "attente_comptable" || p.statut === "autorisee") alert(items, `ap-${p.id}`, p.ref, `Paiement · ${statutLabel(p.statut)}`, "attente");
+      if (p.statut === "attente_comptable" || p.statut === "autorisee") {
+        const late = p.statut === "attente_comptable" && (Number(p.jours) || 0) >= apRetardJ;
+        alert(items, `ap-${p.id}`, p.ref, late ? `Paiement · retard (≥ ${apRetardJ} j)` : `Paiement · ${statutLabel(p.statut)}`, "attente");
+      }
+    }
+    for (const d of demandes) {
+      if (d.statut === "attente_comptable_pm") {
+        alert(items, `eb-pm-${d.id}`, d.ref, "Expression Projets & Marchés à traiter", "eb_projets_marches");
+      }
+    }
+    for (const d of scoped<any>(DATA.decaissements)) {
+      if (d.statut === "attente_comptable") {
+        alert(items, `dc-conf-${d.id}`, d.ref, "Décaissement à confirmer", "decaissement_a_confirmer");
+      } else if (d.statut === "attente_decaissement") {
+        alert(items, `dc-exec-${d.id}`, d.ref, "Décaissement à exécuter", "decaissement_a_executer");
+      }
+    }
+    for (const c of commandes) {
+      if (c.statut === "attente_comptable_seuil") {
+        alert(items, `seuil-${c.id}`, c.ref, "Seuil de créance à vérifier", "commandes_clients_seuil");
+      }
+    }
+    for (const r of (DATA.restesAPayer || [])) {
+      if (r.statut === "reste_a_payer") {
+        alert(items, `reste-${r.ref}`, r.ref, "Reste à payer — à resoumettre / suivre", "restes_a_payer");
+      }
+    }
+    for (const c of scoped(DATA.creances)) {
+      if ((Number(c.retard) || 0) > 0) {
+        alert(items, `creance-${c.id || c.ref}`, c.ref || c.client, `Créance en retard · ${c.retard} j`, "recouvrement_consult");
+      }
+    }
+    for (const a of (DATA.caisse?.appros || [])) {
+      if (a.statut === "attente_direction") {
+        alert(items, `appro-caisse-${a.ref}`, a.ref, "Approvisionnement en circuit", "appros_caisse");
+      } else if (a.statut === "accordee") {
+        alert(items, `appro-recu-${a.ref}`, a.ref, "Réception d'approvisionnement à confirmer", "appros_caisse");
+      }
     }
     return items;
   }
   if (direction === "controle") {
-    for (const p of paiements) if (p.statut === "attente_controle_interne") alert(items, `ap-${p.id}`, p.ref, `Paiement · ${statutLabel(p.statut)}`, "dashboard");
-    for (const d of demandes) {
-      if (d.typeAchat === "international" && (d.statut === "attente_validation_fournisseur" || d.statut === "attente_controle_interne")) {
-        alert(items, `intl-${d.id}`, d.ref, "Achat international à viser", "fournisseur_achat_a_valider");
+    try {
+      for (const i of collectCiInbox()) {
+        alert(items, i.id, i.ref, `${i.type} · ${i.detail}`, i.view);
+      }
+    } catch {
+      for (const p of paiements) if (p.statut === "attente_controle_interne") alert(items, `ap-${p.id}`, p.ref, `Paiement · ${statutLabel(p.statut)}`, "attente");
+      for (const x of intlAViser()) alert(items, `ci-${x.id}`, x.ref, x.detail, x.view);
+    }
+    for (const a of (DATA.anomalies || [])) {
+      if (a.statut !== "cloturee") {
+        alert(items, `anom-${a.id || a.ref}`, a.ref || "Anomalie", a.description || a.type || "Anomalie ouverte", "anomalies");
       }
     }
-    for (const x of intlAViser()) alert(items, `ci-${x.id}`, x.ref, x.detail, x.view);
     return items;
   }
   if (direction === "commercial") {
     for (const o of scoped<any>(DATA.opportunites)) {
       if (o.etape !== "gagne" && o.etape !== "perdu") alert(items, `op-${o.id}`, o.client || o.ref, stageLabel(o.etape), "attente");
     }
+    for (const c of commandes) {
+      if (c.statut === "attente_commercial") {
+        alert(items, `cc-${c.id}`, c.ref, statutCommandeLabel(c.statut), "commandes_clients");
+      }
+    }
     return items;
   }
   if (direction === "operations") {
     for (const c of commandes) if (c.statut === "attente_operations") alert(items, `cc-${c.id}`, c.ref, statutCommandeLabel(c.statut), "attente");
+    // Menu Transit (Opérations) — citernes à charger.
+    const slaH = Math.max(1, Number(getAppConfig().transitChargementSlaHeures) || 12);
+    for (const c of commandes) {
+      for (const [index, ct] of (c.citernes || []).entries()) {
+        if (ct?.quantite && ct.statut !== "chargee" && ct.statut !== "livree" && (c.statut === "en_cours" || c.statut === "attente_operations")) {
+          const late = (Number(c.jours) || 0) * 24 >= slaH;
+          alert(items, `cit-${c.id}-${index}`, c.ref || "Commande", late ? `Citerne à charger — retard SLA (${slaH} h)` : "Citerne à charger", "bons_a_charger");
+        }
+      }
+    }
   }
   return items;
 }
@@ -146,4 +356,14 @@ export function listAlerts(direction: string): AppAlert[] {
 /** Number of files awaiting the current direction (bell icon and device alerts). */
 export function alertCount(direction: string): number {
   return listAlerts(direction).length;
+}
+
+/** Compte les alertes dont la vue cible est dans la liste (onglet / entrée de menu). */
+export function countAlertsForViews(direction: string, views: string[]): number {
+  const set = new Set(views.filter(Boolean));
+  if (!set.size) return 0;
+  const alerts = listAlerts(direction);
+  let n = 0;
+  for (const a of alerts) if (set.has(a.view)) n++;
+  return n;
 }

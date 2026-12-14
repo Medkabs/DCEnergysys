@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Download, FileText, Paperclip, PlusCircle, Printer, Contact } from "lucide-react";
 import { scoped, useData } from "@/store/data";
-import { currentPerson } from "@/store/session";
-import { toast } from "@/lib/ui";
+import { currentPerson, go } from "@/store/session";
+import { openFournisseurAutreModal } from "./transporteurs";
 import { PJ, ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { fmtGNF, fmtM } from "@/lib/format";
 import { CATEGORIES, CatTag, Late, demandeStatutDetaille, demandeStatutDetailleClass, statutLabel } from "@/lib/statuts";
@@ -135,8 +135,12 @@ export function ViewAchats_dashboard() {
           <Panel title="Répartition des achats"><Distrib items={rep} /></Panel>
           <Panel title="Alertes">{alerts}</Panel>
           <Panel title="Actions rapides">
-            <div className="quicklink" onClick={() => toast("Consultation fournisseurs lancée.")}><PlusCircle size={14} /> Lancer une consultation fournisseurs</div>
-            <div className="quicklink" onClick={() => toast("Fournisseur ajouté à la base.")}><Contact size={14} /> Ajouter un fournisseur</div>
+            <div className="quicklink" onClick={() => {
+              const d = aComparer[0];
+              if (d) openConsultationModal(d.id);
+              else go("fournisseurs");
+            }}><PlusCircle size={14} /> Lancer une consultation fournisseurs</div>
+            <div className="quicklink" onClick={() => openFournisseurAutreModal()}><Contact size={14} /> Ajouter un fournisseur</div>
             <div className="quicklink" onClick={() => exporterRapportAchats()}><Download size={14} /> Exporter le rapport des achats (Excel)</div>
           </Panel>
         </div>

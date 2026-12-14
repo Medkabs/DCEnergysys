@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Paperclip } from "lucide-react";
+import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit, useData, scoped, currentFiliale } from "@/store/data";
 import { currentPerson, currentDirection, go } from "@/store/session";
 import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
@@ -48,16 +49,32 @@ export function ViewSG_dashboard() {
           <Kpi label="Impressions en attente" value={impressionsEnAttente.length} tone={impressionsEnAttente.length > 0 ? "danger" : undefined} />
           <Kpi label="Notes de service" value={notes.length} />
         </KpiGrid>
+        <div className="row wrap" style={{ gap: 8, marginTop: 12 }}>
+          <button type="button" className="btn gold sm" onClick={() => go("sg_impressions")}>Traiter impressions</button>
+          {impressionsEnAttente[0] ? (
+            <button type="button" className="btn ghost sm" onClick={() => sgImpressionTraiter(impressionsEnAttente[0].id)}>
+              Traiter la 1ere ({impressionsEnAttente[0].ref})
+            </button>
+          ) : null}
+          <button type="button" className="btn ghost sm" onClick={() => { sgCourrierSetSens("entrant"); go("sg_nouveau_courrier"); }}>Courrier entrant</button>
+          <button type="button" className="btn ghost sm" onClick={() => go("sg_nouvelle_archive")}>Nouvelle archive</button>
+          <button type="button" className="btn ghost sm" onClick={() => go("pilotage_equipe")}>Ma file</button>
+        </div>
       </Panel>
       <div className="layout2">
         <Panel title="Impressions à traiter" count={`${impressionsEnAttente.length}`}>
           <TableWrap>
             <table>
-              <thead><tr><th>Référence</th><th>Demandeur</th><th>Document</th></tr></thead>
+              <thead><tr><th>Référence</th><th>Demandeur</th><th>Document</th><th></th></tr></thead>
               <tbody>
-                {impressionsEnAttente.length === 0 ? <EmptyRow cols={3}>Aucune impression en attente.</EmptyRow> : null}
+                {impressionsEnAttente.length === 0 ? <EmptyRow cols={4}>Aucune impression en attente.</EmptyRow> : null}
                 {impressionsEnAttente.slice(0, 6).map((d: any) => (
-                  <tr key={d.id || d.ref}><td className="ref">{d.ref}</td><td>{d.demandeur}</td><td className="rowtitle">{d.document}</td></tr>
+                  <tr key={d.id || d.ref}>
+                    <td className="ref">{d.ref}</td>
+                    <td>{d.demandeur}</td>
+                    <td className="rowtitle">{d.document}</td>
+                    <td><button type="button" className="btn gold sm" onClick={() => sgImpressionTraiter(d.id)}>Traitée</button></td>
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -89,10 +106,23 @@ export function ViewSG_dashboard() {
 export function ViewSG_archives() {
   const data = useData();
   const fil = currentFiliale();
-  const list = (data.archives || []).filter((a: any) => a.filiale === fil).slice().reverse();
+  const [q, setQ] = useState("");
+  let list = (data.archives || []).filter((a: any) => a.filiale === fil).slice().reverse();
+  if (q.trim()) {
+    const needle = q.trim().toLowerCase();
+    list = list.filter((a: any) => `${a.ref} ${a.type} ${a.description}`.toLowerCase().includes(needle));
+  }
   return (
-    <Panel title={`Archives — ${fil}`} count={`${list.length} document${plural(list.length)}`}>
-      <div className="rowsub" style={{ marginBottom: 16 }}>Dossiers archivés pour {fil} uniquement. Pour une vue regroupée avec filtres avancés (année, direction, type...), voir « Classeur intelligent ».</div>
+    <Panel
+      title={`Archives — ${fil}`}
+      count={`${list.length} document${plural(list.length)}`}
+      actions={<button type="button" className="btn gold sm" onClick={() => go("sg_nouvelle_archive")}>Nouvelle archive</button>}
+    >
+      <div className="rowsub" style={{ marginBottom: 12 }}>Dossiers archivés pour {fil} uniquement. Classeur intelligent pour filtres avancés.</div>
+      <div className="row wrap" style={{ gap: 8, marginBottom: 12 }}>
+        <input className="field-input" style={{ flex: 1, minWidth: 180 }} placeholder="Chercher référence, type, description…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" className="btn ghost sm" onClick={() => go("sg_classeur")}>Classeur</button>
+      </div>
       <TableWrap>
         <table>
           <thead><tr><th>Référence</th><th>Type</th><th>Description</th><th>Pièce</th><th>Date</th><th></th></tr></thead>
@@ -105,7 +135,10 @@ export function ViewSG_archives() {
                 <td className="rowtitle">{a.description}</td>
                 <td><PJ value={a.fichier} /></td>
                 <td className="rowsub">{a.dateCreation}</td>
-                <td><button className="btn danger sm" onClick={() => supprimerSG("archives", a.id, a.ref)}>Supprimer</button></td>
+                <td>
+                  <button type="button" className="btn ghost sm" onClick={() => void diDemanderImpression(a.id)}>Imprimer</button>{" "}
+                  <button className="btn danger sm" onClick={() => supprimerSG("archives", a.id, a.ref)}>Supprimer</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -223,10 +256,12 @@ export async function sgArchiveSubmit() {
   if (!d.description.trim()) errors.description = true;
   if (Object.keys(errors).length) { sgArchiveDraft.set({ errors }); return; }
   const ref = await nextRefFrais("archives", "ARC-2026-", DATA.archives);
+  const conservation = Math.max(1, Number(getAppConfig().conservationArchivesAnnees) || 10);
   const newA: any = {
     id: uid("arc"), ref, filiale: FILIALE, type: d.type.trim(), description: d.description.trim(), fichier: d.fichier || null,
     direction: currentDirection(), annee: new Date(DATA.today.length === 10 ? DATA.today : Date.now()).getFullYear() || 2026,
     creePar: currentPerson(), dateCreation: DATA.today,
+    conservationAnnees: conservation,
   };
   DATA.archives = DATA.archives || [];
   DATA.archives.push(newA);
@@ -248,28 +283,80 @@ export async function sgArchiveSubmit() {
 /* ======================================================================== */
 /* Courrier                                                                  */
 /* ======================================================================== */
+export function sgCourrierMarquerTraite(id: string) {
+  const c = (DATA.courrier || []).find((x: any) => x.id === id);
+  if (!c) return;
+  const prev = { traite: c.traite, repondu: c.repondu, traitePar: c.traitePar, traiteLe: c.traiteLe };
+  c.traite = true;
+  c.repondu = true;
+  c.traitePar = currentPerson();
+  c.traiteLe = DATA.today;
+  toast(`${c.ref} marqué traité / répondu.`);
+  commit();
+  dbUpdate("courrier", c.ref, { traite: true, repondu: true, traite_par: c.traitePar, traite_le: c.traiteLe }).then((ok) => {
+    if (!ok) { Object.assign(c, prev); toast(`Échec — le statut de ${c.ref} n'a pas été enregistré.`); commit(); }
+  });
+}
+
 export function ViewSG_courrier() {
   const data = useData();
-  const list = scoped(data.courrier || []).slice().reverse();
+  const [q, setQ] = useState("");
+  const [filtre, setFiltre] = useState<"tous" | "entrant" | "a_traiter">("a_traiter");
+  const courrierJ = Math.max(1, Number(getAppConfig().sgCourrierReponseJours) || 5);
+  const ageJ = (v: any) => {
+    const t = Date.parse(String(v || "").slice(0, 10));
+    if (Number.isNaN(t)) return 0;
+    return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+  };
+  let list = scoped(data.courrier || []).slice().reverse();
+  if (filtre === "entrant") list = list.filter((c: any) => c.sens === "entrant");
+  if (filtre === "a_traiter") list = list.filter((c: any) => c.sens === "entrant" && !c.traite && !c.repondu);
+  if (q.trim()) {
+    const needle = q.trim().toLowerCase();
+    list = list.filter((c: any) => `${c.ref} ${c.objet} ${c.expediteur} ${c.destinataire}`.toLowerCase().includes(needle));
+  }
   return (
-    <Panel title="Courrier" count={`${list.length} courrier${plural(list.length)}`}>
+    <Panel
+      title="Courrier"
+      count={`${list.length}`}
+      actions={
+        <div className="row wrap" style={{ gap: 6 }}>
+          <button type="button" className="btn gold sm" onClick={() => { sgCourrierSetSens("entrant"); go("sg_nouveau_courrier"); }}>Entrant</button>
+          <button type="button" className="btn ghost sm" onClick={() => { sgCourrierSetSens("sortant"); go("sg_nouveau_courrier"); }}>Sortant</button>
+        </div>
+      }
+    >
+      <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+        <input className="field-input" style={{ flex: 1, minWidth: 160 }} placeholder="Chercher objet, parties…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" className={`btn sm ${filtre === "a_traiter" ? "gold" : "ghost"}`} onClick={() => setFiltre("a_traiter")}>À traiter</button>
+        <button type="button" className={`btn sm ${filtre === "entrant" ? "gold" : "ghost"}`} onClick={() => setFiltre("entrant")}>Entrants</button>
+        <button type="button" className={`btn sm ${filtre === "tous" ? "gold" : "ghost"}`} onClick={() => setFiltre("tous")}>Tous</button>
+      </div>
       <TableWrap>
         <table>
-          <thead><tr><th>Référence</th><th>Sens</th><th>Expéditeur</th><th>Destinataire</th><th>Objet</th><th>Date</th><th>Pièce jointe</th><th></th></tr></thead>
+          <thead><tr><th>Référence</th><th>Sens</th><th>Expéditeur</th><th>Destinataire</th><th>Objet</th><th>Date</th><th>Pièce</th><th></th></tr></thead>
           <tbody>
-            {list.length === 0 ? <EmptyRow cols={8}>Aucun courrier enregistré.</EmptyRow> : null}
-            {list.map((c: any) => (
-              <tr key={c.id}>
-                <td className="ref">{c.ref}</td>
-                <td><span className="tag tag-neutral">{c.sens === "entrant" ? "Entrant" : "Sortant"}</span></td>
-                <td>{c.expediteur}</td>
-                <td>{c.destinataire}</td>
-                <td className="rowtitle">{c.objet}</td>
-                <td className="rowsub">{c.dateCreation}</td>
-                <td>{c.fichier ? <PJ value={c.fichier} /> : <span className="rowsub">—</span>}</td>
-                <td><button className="btn danger sm" onClick={() => supprimerSG("courrier", c.id, c.ref)}>Supprimer</button></td>
-              </tr>
-            ))}
+            {list.length === 0 ? <EmptyRow cols={8}>Aucun courrier.</EmptyRow> : null}
+            {list.map((c: any) => {
+              const late = c.sens === "entrant" && !c.traite && !c.repondu && ageJ(c.dateCreation) >= courrierJ;
+              return (
+                <tr key={c.id} style={late ? { background: "var(--red-bg)" } : undefined}>
+                  <td className="ref">{c.ref}{late ? <div className="lateflag">Sans suite {ageJ(c.dateCreation)} j</div> : null}</td>
+                  <td><span className="tag tag-neutral">{c.sens === "entrant" ? "Entrant" : "Sortant"}</span></td>
+                  <td>{c.expediteur}</td>
+                  <td>{c.destinataire}</td>
+                  <td className="rowtitle">{c.objet}</td>
+                  <td className="rowsub">{c.dateCreation}</td>
+                  <td>{c.fichier ? <PJ value={c.fichier} /> : <span className="rowsub">—</span>}</td>
+                  <td>
+                    {c.sens === "entrant" && !c.traite && !c.repondu ? (
+                      <button type="button" className="btn gold sm" onClick={() => sgCourrierMarquerTraite(c.id)}>Traité</button>
+                    ) : null}{" "}
+                    <button className="btn danger sm" onClick={() => supprimerSG("courrier", c.id, c.ref)}>Supprimer</button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </TableWrap>
@@ -500,13 +587,18 @@ export async function sgPVSubmit() {
 /*   si le document n'existe pas encore, il est chargé ici (et archivé        */
 /*   automatiquement). La demande part au Secrétariat Général.                */
 /* ======================================================================== */
-export const diState = createStore(() => ({ q: "", quantite: "1", uploading: false }));
+export const diState = createStore(() => ({
+  q: "",
+  quantite: String(Math.max(1, Number(getAppConfig().copiesImpression) || 2)),
+  uploading: false,
+}));
 export function diSetQ(val: string) { diState.set({ q: val }); }
 export function diSetQuantite(val: string) { diState.set({ quantite: val }); }
 
 export async function creerDemandeImpression(filiale: string | null, typeDocument: string, documentLabel: string, quantite: string) {
   const ref = await nextRefFrais("demandes_impression", "IMP-2026-", DATA.demandesImpression);
-  const newI: any = { id: uid("imp"), ref, filiale: filiale || FILIALE, typeDocument: typeDocument || "Autre", demandeur: currentPerson(), document: documentLabel, quantite: quantite || "1", statut: "en_attente", creePar: currentPerson(), dateCreation: DATA.today, traitePar: null, dateTraitement: null };
+  const qteDefaut = String(Math.max(1, Number(getAppConfig().copiesImpression) || 2));
+  const newI: any = { id: uid("imp"), ref, filiale: filiale || FILIALE, typeDocument: typeDocument || "Autre", demandeur: currentPerson(), document: documentLabel, quantite: quantite || qteDefaut, statut: "en_attente", creePar: currentPerson(), dateCreation: DATA.today, traitePar: null, dateTraitement: null };
   DATA.demandesImpression = DATA.demandesImpression || [];
   DATA.demandesImpression.push(newI);
   toast(`${ref} envoyée au Secrétariat Général pour impression.`);
@@ -609,11 +701,24 @@ const emptyImpressionForm = () => ({ typeDocument: "", demandeur: "", document: 
 export function ViewSG_impressions() {
   const data = useData();
   const fil = currentFiliale();
-  const [form, setForm] = useState(emptyImpressionForm);
-  const list = scoped((data.demandesImpression || []).filter((d: any) => d.statut !== "traitee")).slice().reverse();
+  const slaH = Math.max(1, Number(getAppConfig().sgImpressionSlaHeures) || 24);
+  const qteDefaut = String(Math.max(1, Number(getAppConfig().copiesImpression) || 2));
+  const [form, setForm] = useState(() => ({ ...emptyImpressionForm(), quantite: qteDefaut }));
+  const ageJ = (v: any) => {
+    const t = Date.parse(String(v || "").slice(0, 10));
+    if (Number.isNaN(t)) return 0;
+    return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+  };
+  const list = scoped((data.demandesImpression || []).filter((d: any) => d.statut !== "traitee"))
+    .slice()
+    .sort((a: any, b: any) => ageJ(b.dateCreation) - ageJ(a.dateCreation));
   const nbTraitees = scoped((data.demandesImpression || []).filter((d: any) => d.statut === "traitee")).length;
+  const traiterToutes = () => {
+    if (!list.length) { toast("Aucune demande en attente."); return; }
+    list.forEach((i: any) => sgImpressionTraiter(i.id));
+  };
   return (
-    <Panel title={`Demandes d'impression — ${fil}`} count={`${list.length} en attente`}>
+    <Panel title={`Demandes d'impression — ${fil}`} count={`${list.length} en attente · SLA ${slaH} h`}>
       <div className="rowsub" style={{ marginBottom: 12 }}>Impression centralisée au Secrétariat Général pour tous les documents (contrats, GAPD, cautions...) — à l'exception des BL et des factures, qui restent gérés directement par leurs directions. Vue filtrée sur {fil}.</div>
       <div style={{ marginBottom: 14, padding: 14, border: "1px solid var(--gray-100)", borderRadius: 8 }}>
         <div className="r-grid" style={{ gap: 10 }}>
@@ -625,8 +730,9 @@ export function ViewSG_impressions() {
           <input type="text" placeholder="Document à imprimer" className="field-input" value={form.document} onChange={(e) => setForm({ ...form, document: e.target.value })} />
           <input type="text" placeholder="Quantité" className="field-input" value={form.quantite} onChange={(e) => setForm({ ...form, quantite: e.target.value })} />
         </div>
-        <div style={{ marginTop: 8 }}>
-          <AsyncButton className="btn gold sm" onClick={async () => { if (await sgImpressionSubmit({ filiale: fil, ...form })) setForm(emptyImpressionForm()); }}>Enregistrer la demande</AsyncButton>
+        <div className="row wrap" style={{ marginTop: 8, gap: 8 }}>
+          <AsyncButton className="btn gold sm" onClick={async () => { if (await sgImpressionSubmit({ filiale: fil, ...form })) setForm({ ...emptyImpressionForm(), quantite: qteDefaut }); }}>Enregistrer la demande</AsyncButton>
+          {list.length > 1 ? <button type="button" className="btn ghost sm" onClick={traiterToutes}>Marquer toutes traitées ({list.length})</button> : null}
         </div>
       </div>
       <TableWrap>
@@ -634,21 +740,24 @@ export function ViewSG_impressions() {
           <thead><tr><th>Référence</th><th>Filiale</th><th>Type</th><th>Demandeur</th><th>Document</th><th>Quantité</th><th>Statut</th><th></th></tr></thead>
           <tbody>
             {list.length === 0 ? <EmptyRow cols={8}>Aucune demande d'impression en attente pour {fil}.</EmptyRow> : null}
-            {list.map((i: any) => (
-              <tr key={i.id}>
+            {list.map((i: any) => {
+              const late = ageJ(i.dateCreation) * 24 >= slaH;
+              return (
+              <tr key={i.id} style={late ? { background: "var(--red-bg)" } : undefined}>
                 <td className="ref">{i.ref}</td>
                 <td><span className="tag tag-neutral">{i.filiale || "—"}</span></td>
                 <td><span className="tag tag-neutral">{i.typeDocument || "—"}</span></td>
                 <td>{i.demandeur}</td>
                 <td className="rowtitle">{i.document}</td>
                 <td>{i.quantite}</td>
-                <td><span className="tag tag-neutral">En attente</span></td>
+                <td><span className="tag tag-neutral">{late ? `Retard (${ageJ(i.dateCreation)} j)` : "En attente"}</span></td>
                 <td>
                   <button className="btn gold sm" onClick={() => sgImpressionTraiter(i.id)}>Marquer traitée</button>{" "}
                   <button className="btn danger sm" onClick={() => supprimerSG("demandesImpression", i.id, i.ref)}>Supprimer</button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </TableWrap>

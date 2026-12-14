@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, RefreshCw, X } from "lucide-react";
+import { Plus, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { getAppConfig } from "@/store/appConfig";
 import { DATA, render, useData, currentFiliale } from "@/store/data";
 import { dbInsert, dbUpdate, dbDelete } from "@/lib/db";
@@ -7,6 +7,10 @@ import { toast, openModal, closeModal, Modal, confirmerSuppression, openErrorBan
 import { fmtGNF } from "@/lib/format";
 import { Panel, EmptyRow, Field, Grid, TableWrap } from "@/components/kit";
 import { recalculerEncoursClients } from "@/modules/comptable";
+import { currentIsDirector } from "@/store/positionAccess";
+import { clientExtra, saveClientExtra, seuilsClient, type ClientParamKey } from "@/store/clientSettings";
+import { currentPerson } from "@/store/session";
+import { logValidation } from "@/modules/manuel/manuelViews";
 
 function emptyCpDraft(): any {
   return {
@@ -149,9 +153,9 @@ export function ViewClientsProfils() {
       <div style={{ marginTop: 16 }}>
         <TableWrap>
           <table>
-            <thead><tr><th>Client</th><th>Contact</th><th>Activité</th><th>Seuil de créance</th><th>Échéance</th><th>Encours</th><th></th></tr></thead>
+            <thead><tr><th>Client</th><th>Contact</th><th>Activité</th><th>Seuil de créance</th><th>Seuil d'engagement</th><th>Échéance</th><th>Encours</th><th></th></tr></thead>
             <tbody>
-              {entries.length === 0 ? <EmptyRow cols={7}>Aucun profil client pour cette activité.</EmptyRow> : null}
+              {entries.length === 0 ? <EmptyRow cols={8}>Aucun profil client pour cette activité.</EmptyRow> : null}
               {entries.map(([name, c]) => {
                 const pct = c.seuilCredit > 0 ? Math.min(100, Math.round((c.encours / c.seuilCredit) * 100)) : 0;
                 const incomplet = clientEstIncomplet(c);
@@ -170,6 +174,10 @@ export function ViewClientsProfils() {
                     </td>
                     <td>{c.filiale}</td>
                     <td className="amount">{fmtGNF(c.seuilCredit)}</td>
+                    <td className="amount">
+                      {seuilsClient(name).specifique.seuilEngagement ? fmtGNF(seuilsClient(name).seuilEngagement) : "—"}
+                      <div className="rowsub">{seuilsClient(name).specifique.seuilEngagement ? "propre à ce client" : "non défini"}</div>
+                    </td>
                     <td>{c.echeanceJours || 30} jours</td>
                     <td>
                       <div className="amount" style={{ marginBottom: 4 }}>{fmtGNF(c.encours)}</div>
@@ -178,6 +186,9 @@ export function ViewClientsProfils() {
                       </div>
                     </td>
                     <td style={{ whiteSpace: "nowrap" }}>
+                      <button className="btn gold sm" onClick={() => openClientParamsModal(name)} title="Seuils et paramètres propres à ce client">
+                        <SlidersHorizontal size={13} /> Paramètres
+                      </button>{" "}
                       <button className="btn ghost sm" onClick={() => openCpEditModal(name)}>Modifier</button>{" "}
                       <button className="btn danger sm" onClick={() => supprimerClient(name)}>Supprimer</button>
                     </td>
@@ -264,5 +275,112 @@ export function supprimerClient(nom: string) {
         render();
       }
     });
+  });
+}
+
+/* ---- Paramètres par client : seuils, échéance, remise, plafond, gros compte ---- */
+const PARAM_FIELDS: { key: ClientParamKey; label: string; unit: string; hint: string }[] = [
+  { key: "seuilEngagement", label: "Seuil d'engagement", unit: "GNF", hint: "Une commande de ce client au-dessus de ce montant est signalée « engagement dépassé » : transmission obligatoire au Contrôle Interne avant les Opérations." },
+  { key: "seuilCredit", label: "Seuil de créance", unit: "GNF", hint: "Encours maximum autorisé pour ce client (encours + commande ≤ seuil)." },
+  { key: "plafondCommande", label: "Plafond par commande (employé commercial)", unit: "GNF", hint: "Au-dessus, le Directeur Commercial est notifié." },
+  { key: "remiseMaxPct", label: "Remise maximale", unit: "%", hint: "Remise au-delà de laquelle seul le Directeur Commercial peut valider." },
+  { key: "echeanceJours", label: "Échéance de paiement", unit: "jours", hint: "Délai de paiement appliqué à ce client." },
+  { key: "prixVenteGnflitre", label: "Prix de vente", unit: "GNF/L", hint: "Prix de vente applicable à ce client pour les commandes carburant." },
+  { key: "grosCompteLitres", label: "Gros compte (litres / mois)", unit: "L", hint: "Volume mensuel à partir duquel ce client est suivi comme gros compte." },
+];
+
+function ClientParamsModal({ nom }: { nom: string }) {
+  const c = DATA.clients[nom];
+  const editable = currentIsDirector();
+  const eff = seuilsClient(nom);
+  const [f, setF] = useState<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    PARAM_FIELDS.forEach((p) => {
+      // An empty engagement threshold means no custom threshold applies.
+      out[p.key] = eff.specifique[p.key] || p.key === "seuilCredit" || p.key === "echeanceJours" ? String(eff[p.key] ?? "") : "";
+    });
+    return out;
+  });
+  if (!c) return null;
+  const defaut = (k: ClientParamKey): string => {
+    const cfg = getAppConfig();
+    const map: Partial<Record<ClientParamKey, number>> = {
+      plafondCommande: Number(cfg.commercialPlafondCommande) || 0,
+      remiseMaxPct: Number(cfg.commercialRemiseMaxPct) || 5, echeanceJours: Number(cfg.echeanceClientJours) || 30,
+      grosCompteLitres: Number(cfg.grosClientSeuilLitres) || 0,
+      prixVenteGnflitre: 0,
+    };
+    if (k === "seuilEngagement") return "non défini";
+    if (k === "seuilCredit") return "à définir";
+    return String(map[k] ?? "");
+  };
+  return (
+    <Modal
+      title={`Paramètres du compte — ${nom}`}
+      sub={editable ? "Le seuil d'engagement n'a pas de défaut global. Les valeurs par défaut des autres paramètres sont indiquées sous chaque champ." : "Lecture seule — réservé au directeur / à la Direction Générale."}
+      width={600}
+      footer={<>
+        <button className="btn ghost" onClick={closeModal}>{editable ? "Annuler" : "Fermer"}</button>
+        {editable ? <button className="btn gold" onClick={() => saveClientParams(nom, f)}>Enregistrer les paramètres</button> : null}
+      </>}
+    >
+      <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
+        {PARAM_FIELDS.map((p) => (
+          <Field key={p.key} label={`${p.label} (${p.unit})`}>
+            <input
+              type="text" className="field-input" inputMode="numeric" disabled={!editable}
+              placeholder={p.key === "seuilEngagement" ? "Aucun seuil personnalisé" : `Défaut global : ${defaut(p.key)}`}
+              value={f[p.key]} onChange={(e) => setF({ ...f, [p.key]: e.target.value })}
+            />
+            <div className="rowsub" style={{ marginTop: 4 }}>{p.hint}</div>
+          </Field>
+        ))}
+      </div>
+      {clientExtra(nom).modifiePar ? (
+        <div className="rowsub" style={{ marginTop: 12 }}>Dernière modification : {clientExtra(nom).modifiePar} — {clientExtra(nom).modifieLe}</div>
+      ) : null}
+    </Modal>
+  );
+}
+
+export function openClientParamsModal(nom: string) {
+  if (!DATA.clients[nom]) return;
+  openModal(<ClientParamsModal nom={nom} />);
+}
+
+function saveClientParams(nom: string, f: Record<string, string>) {
+  const c = DATA.clients[nom];
+  if (!c) return;
+  const n = (k: string): number | null => {
+    const raw = String(f[k] ?? "").replace(/[^\d.,]/g, "").replace(",", ".");
+    if (raw === "") return null;
+    const v = Number(raw);
+    return Number.isFinite(v) ? v : null;
+  };
+  const credit = n("seuilCredit");
+  const echeance = n("echeanceJours");
+  const prev = { seuilCredit: c.seuilCredit, echeanceJours: c.echeanceJours };
+  if (credit != null) c.seuilCredit = Math.round(credit);
+  if (echeance != null) c.echeanceJours = Math.round(echeance) || 30;
+  const extra = {
+    seuilEngagement: n("seuilEngagement"), plafondCommande: n("plafondCommande"),
+    remiseMaxPct: n("remiseMaxPct"), grosCompteLitres: n("grosCompteLitres"),
+    prixVenteGnflitre: n("prixVenteGnflitre"),
+    modifiePar: currentPerson(), modifieLe: `${DATA.today} ${DATA.heure}`,
+  };
+  const resume = PARAM_FIELDS.map((p) => {
+    const v = p.key === "seuilCredit" ? c.seuilCredit : p.key === "echeanceJours" ? c.echeanceJours : (extra as any)[p.key];
+    return `${p.label}: ${v == null ? (p.key === "seuilEngagement" ? "non défini" : "défaut global") : v}`;
+  }).join(" · ");
+  closeModal();
+  render();
+  Promise.all([
+    saveClientExtra(nom, extra),
+    dbUpdate("clients", nom, { seuil_credit: c.seuilCredit, echeance_jours: c.echeanceJours }, "nom"),
+  ]).then(([okExtra, okBase]) => {
+    if (!okBase) { Object.assign(c, prev); render(); toast(`Échec — les paramètres de « ${nom} » n'ont pas été enregistrés.`); return; }
+    if (!okExtra) toast("⚠ Seuils d'engagement / remise non enregistrés en base — réessaie.");
+    else toast(`Paramètres du compte « ${nom} » enregistrés.`);
+    logValidation({ dossier: nom, action: "Paramètres client modifiés", motif: resume });
   });
 }

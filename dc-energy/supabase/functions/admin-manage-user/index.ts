@@ -198,6 +198,7 @@ Deno.serve(async (req) => {
     return json({ ok: false, error: "Compte inactif ou introuvable." }, 403);
   }
   const isAdmin = callerProfile.role === "administrateur";
+  const canLinkEmployeeAccounts = isAdmin || callerProfile.role === "rh";
 
   let parsedBody: unknown;
   try {
@@ -210,6 +211,18 @@ Deno.serve(async (req) => {
   }
   const body = parsedBody as Record<string, unknown>;
   const action = String(body.action || "");
+
+  if (action === "list_accounts") {
+    if (!canLinkEmployeeAccounts) {
+      return json({ ok: false, error: "Seuls l'administrateur et les RH peuvent consulter les comptes pour les rattacher aux dossiers employés." }, 403);
+    }
+    const { data: accounts, error: accountsError } = await admin
+      .from("profiles")
+      .select("id, employee_id, email, full_name, role, department, position_level, manager_id, scope, actif, created_at")
+      .order("created_at", { ascending: true });
+    if (accountsError) return json({ ok: false, error: accountsError.message }, 500);
+    return json({ ok: true, accounts: accounts || [] });
+  }
 
   // Any active account may change its own password; only the administrator skips the current password.
   if (action === "change_own_password") {
@@ -549,6 +562,10 @@ Deno.serve(async (req) => {
           approval_exempt_at: new Date().toISOString(),
           approval_exempt_reason: reason,
 
+          // Record the administrator's profile as the application-record owner.
+          created_by_profile_id: userData.user.id,
+          last_action_by_profile_id: userData.user.id,
+
           cree_par: userData.user.email || userData.user.id,
           date_creation: new Date().toISOString(),
         })
@@ -769,6 +786,73 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: `${message}${cleanupMessage}` }, duplicateEmployee ? 409 : 400);
     }
     return json({ ok: true, employeeId: employeeRecord.id, profileId: created.user.id });
+  }
+
+  if (action === "link_existing_employee") {
+    if (!canLinkEmployeeAccounts) {
+      return json({ ok: false, error: "Seuls l'administrateur et les RH peuvent rattacher un compte à un dossier employé." }, 403);
+    }
+
+    const profileId = String(body.profileId || "");
+    const employeeId = String(body.employeeId || "");
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidPattern.test(profileId) || !uuidPattern.test(employeeId)) {
+      return json({ ok: false, error: "Identifiant de compte ou de dossier employé invalide." }, 400);
+    }
+
+    const { data: targetProfile, error: targetProfileError } = await admin
+      .from("profiles")
+      .select("id, employee_id, email, full_name")
+      .eq("id", profileId)
+      .maybeSingle();
+    if (targetProfileError) return json({ ok: false, error: targetProfileError.message }, 500);
+    if (!targetProfile) return json({ ok: false, error: "Compte introuvable." }, 404);
+    if (targetProfile.employee_id) {
+      return json({ ok: false, error: "Ce compte est déjà rattaché à un dossier employé." }, 409);
+    }
+
+    const { data: employeeRecord, error: employeeError } = await admin
+      .from("employes")
+      .select("id, filiale, statut_validation_dg, approval_exempt")
+      .eq("id", employeeId)
+      .maybeSingle();
+    if (employeeError) return json({ ok: false, error: employeeError.message }, 500);
+    if (!employeeRecord) return json({ ok: false, error: "Dossier employé introuvable." }, 404);
+    if (normalizeScope(employeeRecord.filiale) !== "dcenergy") {
+      return json({ ok: false, error: "Ce dossier n'appartient pas à DC Energy." }, 403);
+    }
+    if (!employeeRecord.approval_exempt && employeeRecord.statut_validation_dg !== "valide") {
+      return json({ ok: false, error: "Le dossier employé doit être validé avant le rattachement." }, 400);
+    }
+
+    const { data: linkedProfile, error: linkedProfileError } = await admin
+      .from("profiles")
+      .select("id")
+      .eq("employee_id", employeeId)
+      .maybeSingle();
+    if (linkedProfileError) return json({ ok: false, error: linkedProfileError.message }, 500);
+    if (linkedProfile) {
+      return json({ ok: false, error: "Ce dossier employé est déjà rattaché à un autre compte." }, 409);
+    }
+
+    const { data: updatedProfile, error: updateError } = await admin
+      .from("profiles")
+      .update({ employee_id: employeeId })
+      .eq("id", profileId)
+      .is("employee_id", null)
+      .select("id")
+      .maybeSingle();
+    if (updateError) {
+      if (updateError.code === "23505") {
+        return json({ ok: false, error: "Ce dossier employé est déjà rattaché à un autre compte." }, 409);
+      }
+      return json({ ok: false, error: updateError.message }, 500);
+    }
+    if (!updatedProfile) {
+      return json({ ok: false, error: "Le compte a été modifié entre-temps. Actualisez la page puis réessayez." }, 409);
+    }
+
+    return json({ ok: true, profileId, employeeId });
   }
 
   if (action === "create") {

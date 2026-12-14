@@ -1,23 +1,23 @@
 import { useState } from "react";
-import { dossierEnRetard } from "@/store/appConfig";
+import { dossierEnRetard, getAppConfig } from "@/store/appConfig";
 import { DATA, commit, useData, scoped, currentFiliale } from "@/store/data";
 import { currentPerson, go, switchView } from "@/store/session";
 import { dbInsert, dbUpdate, dbDelete, nextRefFrais } from "@/lib/db";
 import { toast, openModal, closeModal, Modal, openErrorBanner } from "@/lib/ui";
-import { PJ } from "@/lib/documents";
-import { fmtGNF, fmtM, uid } from "@/lib/format";
+import { exportToExcel, PJ } from "@/lib/documents";
+import { fmtGNF, uid } from "@/lib/format";
 import { CatTag, Late, demandeStatutDetaille, demandeStatutDetailleClass } from "@/lib/statuts";
 import { Kpi, KpiGrid, TableWrap, EmptyRow, Distrib } from "@/components/kit";
 import { simpleTablePanel } from "@/modules/shared";
 import { archiverSuppression } from "@/modules/manuel/manuelViews";
 import { openControleModal } from "@/modules/comptable";
+import { lierAnomalieAuRisque } from "@/modules/controle/ciHub";
+import { getCiControl, verrouillerConformite } from "@/modules/controle/ciControl";
 import { supprimerSG } from "@/modules/sgrh";
-import { ShieldCheck } from "lucide-react";
-import { ChoixPartenaire, JourCalendrier } from "@/components/roleOverview";
-import { useDonneesAu } from "@/store/periode";
+import { FileText, Flag, Search } from "lucide-react";
 import {
   AlertItem, repartitionCategorie, ANOMALIE_TYPES, anomalieStatutBadge, anomalieEnRetard, RISQUE_TYPES, risqueCriticite,
-  risqueNiveauBadge, SEUIL_INCIDENTS_ALERTE, transporteurIncidents, transporteurDepasseSeuil,
+  risqueNiveauBadge, getSeuilIncidentsAlerte, transporteurIncidents, transporteurDepasseSeuil,
 } from "./helpers";
 
 const CI_TYPES = [
@@ -28,11 +28,26 @@ const CI_TYPES = [
 ] as const;
 
 /** A file refused then corrected and revalidated counts once, as conforming. */
-export function statsConformite() {
+function histMoisKey(h: any): string {
+  const raw = String(h.iso || h.quand || "");
+  const iso = Date.parse(raw);
+  if (!Number.isNaN(iso)) {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+  const m = raw.match(/(\d{4})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}`;
+  const fr = raw.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (fr) return `${fr[3]}-${fr[2]}`;
+  return "";
+}
+
+export function statsConformite(moisFiltre?: string) {
   const data: any = DATA;
   const seen = new Set<string>();
   const rows = CI_TYPES.map((t) => ({ ...t, conformes: 0, nonConformes: 0, montant: 0, attente: 0 }));
   for (const h of data.historiqueValidations || []) {
+    if (moisFiltre && histMoisKey(h) !== moisFiltre) continue;
     const row = rows.find((r) => (r.ok as readonly string[]).includes(h.action) || (r.ko as readonly string[]).includes(h.action));
     if (!row) continue;
     const id = `${row.key}:${h.dossier}`;
@@ -55,109 +70,73 @@ export function statsConformite() {
 }
 
 /* ---------------------------------------------------------------------- */
-/* Tableau de bord Contrôle Interne                                         */
+/* Dossiers à vérifier (file Contrôle Interne)                              */
 /* ---------------------------------------------------------------------- */
 export function ViewControle_dashboard() {
-  const data = useDonneesAu();
+  const data = useData();
   const paiementsScoped = scoped(data.paiements);
   const aVerifier = paiementsScoped.filter((p: any) => p.statut === "attente_controle_interne");
-  const { total } = statsConformite();
-  const conformesCount = total.conformes;
-  const nonConformesCount = total.nonConformes;
-  const montantVerifie = total.montant;
-  const rep = repartitionCategorie(paiementsScoped.filter((p: any) => p.statut !== "attente_controle_interne"));
   const anomalies = paiementsScoped.filter((p: any) => p.ecart);
   const enRetard = aVerifier.filter((p: any) => dossierEnRetard(p.jours)).length;
+  const rep = repartitionCategorie(paiementsScoped.filter((p: any) => p.statut !== "attente_controle_interne"));
 
   return (
-    <div className="crm-overview crm-role-dashboard">
-      <div className="crm-insight-stack" aria-hidden="true">
-        <div className="crm-insight-ghost g3" />
-        <div className="crm-insight-ghost g2" />
-      </div>
-      <div className="crm-insight">
-        <div className="crm-insight-ic"><ShieldCheck size={22} /></div>
-        <div>
-          <div className="crm-insight-kicker">Bonjour, {currentPerson().split(" ")[0]} · Contrôle interne</div>
-          <div className="crm-insight-text">
-            {aVerifier.length} dossier{aVerifier.length > 1 ? "s" : ""} attendent votre vérification de conformité
-          </div>
-          <div className="crm-role-meta">{data.today}, {data.heure}</div>
-        </div>
-      </div>
-      <div className="crm-overview-head">
-        <div className="crm-overview-title">
-          <JourCalendrier />
-          <div>
-            <div className="crm-overview-kicker">Contrôle interne</div>
-            <h1>Tableau de bord</h1>
-          </div>
-        </div>
-        <div className="crm-filters">
-          <ChoixPartenaire perimetre="Dossiers de conformité" />
-        </div>
-      </div>
+    <>
       <KpiGrid>
         <Kpi label="Dossiers à vérifier" value={String(aVerifier.length).padStart(2, "0")} tone={aVerifier.length > 0 ? "danger" : undefined} />
-        <Kpi label="Dossiers conformes" value={conformesCount} sub="Depuis le début · transmis au DG" />
-        <Kpi label="Non conformes" value={nonConformesCount} sub="Retournés avec un motif" />
-        <Kpi label="Montant vérifié" value={fmtM(montantVerifie)} sub="GNF · volume d'activité, pas un montant payé" />
+        <Kpi label="Écarts détectés" value={anomalies.length} tone={anomalies.length > 0 ? "gold" : undefined} />
+        <Kpi label="Retards (> 48h)" value={enRetard} tone={enRetard > 0 ? "danger" : undefined} />
       </KpiGrid>
-      <div className="crm-layout crm-role-layout">
-        <div className="crm-role-main">
-          <div className="panel crm-card crm-role-table-card">
-            <div className="panel-head"><h3>Dossiers à vérifier</h3><span className="count">{aVerifier.length} dossiers — validés par le Comptable, en attente de contrôle</span></div>
-            <TableWrap>
-              <table>
-                <thead><tr><th>Référence</th><th>Dossier</th><th>Catégorie</th><th>Montant</th><th></th></tr></thead>
-                <tbody>
-                  {aVerifier.length === 0 ? <EmptyRow cols={5}>Aucun dossier en attente de vérification.</EmptyRow> : null}
-                  {aVerifier.map((p: any) => (
-                    <tr key={p.id}>
-                      <td className="ref">{p.ref}</td>
-                      <td>
-                        <div className="rowtitle">{p.fournisseur}</div>
-                        <div className="rowsub">{p.dossierRef} — {p.filiale}</div>
-                        {p.ecart ? <div className="lateflag">Écart montant détecté</div> : <Late jours={p.jours} seuil={2} />}
-                      </td>
-                      <td><CatTag cat={p.categorie} /></td>
-                      <td className="amount">{fmtGNF(p.montant)}</td>
-                      <td>
-                        <button className="btn gold" onClick={() => openControleModal(p.id)}>Vérifier</button>{" "}
-                        <button className="btn danger sm" onClick={() => supprimerDossierControle(p.id, p.ref, p.dossierRef)}>Supprimer</button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
+      <div className="layout2">
+        <div className="panel">
+          <div className="panel-head"><h3>Dossiers à vérifier</h3><span className="count">{aVerifier.length} dossiers — validés par le Comptable, en attente de contrôle</span></div>
+          <TableWrap>
+            <table>
+              <thead><tr><th>Référence</th><th>Dossier</th><th>Catégorie</th><th>Montant</th><th></th></tr></thead>
+              <tbody>
+                {aVerifier.length === 0 ? <EmptyRow cols={5}>Aucun dossier en attente de vérification.</EmptyRow> : null}
+                {aVerifier.map((p: any) => (
+                  <tr key={p.id}>
+                    <td className="ref">{p.ref}</td>
+                    <td>
+                      <div className="rowtitle">{p.fournisseur}</div>
+                      <div className="rowsub">{p.dossierRef} — {p.filiale}</div>
+                      {p.ecart ? <div className="lateflag">Écart montant détecté</div> : <Late jours={p.jours} seuil={Math.max(1, Number(getAppConfig().alerteDossierJours) || 2)} />}
+                    </td>
+                    <td><CatTag cat={p.categorie} /></td>
+                    <td className="amount">{fmtGNF(p.montant)}</td>
+                    <td>
+                      <button className="btn gold" onClick={() => openControleModal(p.id)}>Vérifier</button>{" "}
+                      <button className="btn danger sm" onClick={() => supprimerDossierControle(p.id, p.ref, p.dossierRef)}>Supprimer</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        </div>
+        <div>
+          <div className="panel">
+            <div className="panel-head"><h3>Dossiers vérifiés par catégorie</h3></div>
+            <Distrib items={rep} />
+          </div>
+          <div className="panel">
+            <div className="panel-head"><h3>Anomalies détectées</h3></div>
+            {anomalies.map((p: any) => (
+              <AlertItem key={p.id} ic="warn" tt="Écart montant facture / bon de commande" ds={`${p.ref} — facture ${fmtGNF(p.montant)} vs BC ${fmtGNF(p.montantBC)}`} />
+            ))}
+            {enRetard > 0 ? <AlertItem ic="info" tt={`${enRetard} dossier${enRetard > 1 ? "s" : ""} en attente depuis plus de 48h`} ds="Seuil de délai dépassé" /> : null}
+            {anomalies.length === 0 && enRetard === 0 ? <AlertItem ic="ok" tt="Aucune anomalie active" /> : null}
+          </div>
+          <div className="panel">
+            <div className="panel-head"><h3>Actions rapides</h3></div>
+            <div className="quicklink" onClick={() => go("ap_view")}><Search size={14} /> Lancer un contrôle ponctuel — autorisations de paiement</div>
+            <div className="quicklink" onClick={() => go("conformite")}><FileText size={14} /> Générer le rapport de conformité mensuel</div>
+            <div className="quicklink" onClick={() => go("nouvelle_anomalie")}><Flag size={14} /> Signaler une anomalie</div>
           </div>
         </div>
-        <aside className="crm-assistant crm-role-aside">
-          <div className="crm-assistant-head"><ShieldCheck size={16} /><span>Repères</span></div>
-          <div className="crm-assistant-thread">
-            <div className="panel crm-card">
-              <div className="panel-head"><h3>Dossiers vérifiés par catégorie</h3></div>
-              <Distrib items={rep} />
-            </div>
-            <div className="panel crm-card">
-              <div className="panel-head"><h3>Anomalies détectées</h3></div>
-              {anomalies.map((p: any) => (
-                <AlertItem key={p.id} ic="warn" tt="Écart montant facture / bon de commande" ds={`${p.ref} — facture ${fmtGNF(p.montant)} vs BC ${fmtGNF(p.montantBC)}`} />
-              ))}
-              {enRetard > 0 ? <AlertItem ic="info" tt={`${enRetard} dossier${enRetard > 1 ? "s" : ""} en attente depuis plus de 48h`} ds="Seuil de délai dépassé" /> : null}
-              {anomalies.length === 0 && enRetard === 0 ? <AlertItem ic="ok" tt="Aucune anomalie active" /> : null}
-            </div>
-            <div className="panel crm-card">
-              <div className="panel-head"><h3>Actions rapides</h3></div>
-              <div className="quicklink" onClick={() => go("ap_view")}>🔍 Lancer un contrôle ponctuel — autorisations de paiement</div>
-              <div className="quicklink" onClick={() => go("conformite")}>📄 Générer le rapport de conformité mensuel</div>
-              <div className="quicklink" onClick={() => go("nouvelle_anomalie")}>🚩 Signaler une anomalie</div>
-            </div>
-          </div>
-        </aside>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -447,9 +426,9 @@ export function ViewControle_cartographieRisques() {
       </div>
       <TableWrap>
         <table>
-          <thead><tr><th>Référence</th><th>Filiale</th><th>Processus</th><th>Type</th><th>Criticité</th><th>Description</th><th></th></tr></thead>
+          <thead><tr><th>Référence</th><th>Filiale</th><th>Processus</th><th>Type</th><th>Criticité</th><th>Description</th><th>Anomalies liées</th><th></th></tr></thead>
           <tbody>
-            {list.length === 0 ? <EmptyRow cols={7}>Aucun risque identifié pour le moment.</EmptyRow> : null}
+            {list.length === 0 ? <EmptyRow cols={8}>Aucun risque identifié pour le moment.</EmptyRow> : null}
             {list.map((r: any) => (
               <tr key={r.id}>
                 <td className="ref">{r.ref}</td>
@@ -458,7 +437,14 @@ export function ViewControle_cartographieRisques() {
                 <td><span className="tag tag-neutral">{r.type}</span></td>
                 <td>{risqueNiveauBadge(r)}</td>
                 <td className="rowsub">{r.description}</td>
-                <td><button className="btn danger sm" onClick={() => supprimerSG("risques", r.id, r.ref)}>Supprimer</button></td>
+                <td className="rowsub">{(r.anomaliesLiees || []).length ? (r.anomaliesLiees as string[]).join(", ") : "—"}</td>
+                <td style={{ whiteSpace: "nowrap" }}>
+                  <button className="btn ghost sm" onClick={() => {
+                    const refA = prompt("Référence d'anomalie à lier (ex : ANOM-2026-0001)");
+                    if (refA?.trim()) void lierAnomalieAuRisque(r.id, refA.trim());
+                  }}>Lier anomalie</button>{" "}
+                  <button className="btn danger sm" onClick={() => supprimerSG("risques", r.id, r.ref)}>Supprimer</button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -504,7 +490,7 @@ export function ViewControle_evaluationFournisseurs() {
     <div className="panel">
       <div className="panel-head"><h3>Évaluation fournisseurs/transporteurs</h3><span className="count">{list.length} fournisseur{list.length > 1 ? "s" : ""}</span></div>
       <div className="rowsub" style={{ marginBottom: 12 }}>
-        Seuil d'alerte : {SEUIL_INCIDENTS_ALERTE} incidents. Un fournisseur au-delà apparaît en rouge ici et avec une alerte visible avant sélection sur une commande.
+        Seuil d'alerte : {getSeuilIncidentsAlerte()} incidents. Un fournisseur au-delà apparaît en rouge ici et avec une alerte visible avant sélection sur une commande.
       </div>
       <TableWrap>
         <table>
@@ -600,15 +586,18 @@ export function openTransporteurIncidentsModal(idOrRef: string) {
 /* ---------------------------------------------------------------------- */
 /* Rapport de conformité mensuel                                            */
 /* ---------------------------------------------------------------------- */
-export function renderConformitePanel() {
-  const { rows, total } = statsConformite();
+export function renderConformitePanel(moisFiltre?: string) {
+  const { rows, total } = statsConformite(moisFiltre || undefined);
   const taux = (ok: number, ko: number) => (ok + ko > 0 ? `${Math.round((ok / (ok + ko)) * 100)}%` : "—");
   const paiementsValides = scoped<any>(DATA.paiements || [])
     .filter((p) => ["attente_dg", "autorisee", "payee"].includes(p.statut))
     .reduce((s, p) => s + (Number(p.montant) || 0), 0);
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Rapport de conformité</h3><span className="count">Depuis le premier dossier · DC Energy</span></div>
+      <div className="panel-head">
+        <h3>Rapport de conformité</h3>
+        <span className="count">{moisFiltre ? `Période ${moisFiltre}` : "Depuis le premier dossier"} · DC Energy</span>
+      </div>
       <div className="stat-row"><span>Dossiers conformes transmis</span><span className="v pos">{total.conformes}</span></div>
       <div className="stat-row"><span>Dossiers non conformes retournés</span><span className="v neg">{total.nonConformes}</span></div>
       <div className="stat-row"><span>En attente du Contrôle Interne</span><span className="v">{total.attente}</span></div>
@@ -633,7 +622,77 @@ export function renderConformitePanel() {
 }
 export function ViewConformite() {
   useData();
-  return renderConformitePanel();
+  const moisDispo = Array.from(new Set((DATA.historiqueValidations || []).map(histMoisKey).filter(Boolean))) as string[];
+  moisDispo.sort().reverse();
+  const snapshots = getCiControl().conformiteSnapshots || [];
+  const [mois, setMois] = useState("");
+  const snap = mois ? snapshots.find((s) => s.mois === mois) : null;
+  const live = statsConformite(mois || undefined);
+  const rows = snap ? snap.rows : live.rows;
+  const total = snap ? snap.total : live.total;
+  const taux = (ok: number, ko: number) => (ok + ko > 0 ? `${Math.round((ok / (ok + ko)) * 100)}%` : "—");
+  const exporter = () => {
+    exportToExcel(
+      `conformite_ci_${mois || "cumul"}${snap ? "_verrouille" : ""}`,
+      ["Type", "Conformes", "Non conformes", "En attente", "Montant examiné", "Taux"],
+      [
+        ...rows.map((r: any) => [r.label, r.conformes, r.nonConformes, r.attente, r.montant, taux(r.conformes, r.nonConformes)]),
+        ["TOTAL", total.conformes, total.nonConformes, total.attente, total.montant, taux(total.conformes, total.nonConformes)],
+      ],
+    );
+    toast("Rapport de conformité exporté.");
+  };
+  return (
+    <>
+      <div className="panel" style={{ marginBottom: 12 }}>
+        <div className="panel-head"><h3>Période, verrouillage et export</h3></div>
+        <div className="row wrap" style={{ gap: 10, alignItems: "center" }}>
+          <select className="field-input" style={{ maxWidth: 200 }} value={mois} onChange={(e) => setMois(e.target.value)}>
+            <option value="">Toutes les périodes (live)</option>
+            {moisDispo.map((m) => <option key={m} value={m}>{m}{snapshots.some((s) => s.mois === m) ? " · verrouillé" : ""}</option>)}
+          </select>
+          <button type="button" className="btn gold" onClick={exporter}>Export Excel</button>
+          {mois && !snap ? (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                const { rows: r, total: t } = statsConformite(mois);
+                void verrouillerConformite({ mois, rows: r, total: t, commentaire: `Snapshot ${mois}` });
+              }}
+            >
+              Verrouiller le mois
+            </button>
+          ) : null}
+          {snap ? <span className="rowsub">Verrouillé par {snap.creePar} le {snap.creeLe}</span> : null}
+        </div>
+      </div>
+      <div className="panel">
+        <div className="panel-head">
+          <h3>Rapport de conformité</h3>
+          <span className="count">{snap ? `Snapshot ${mois}` : mois ? `Période ${mois} (live)` : "Cumul live"} · DC Energy</span>
+        </div>
+        <div className="stat-row"><span>Dossiers conformes transmis</span><span className="v pos">{total.conformes}</span></div>
+        <div className="stat-row"><span>Dossiers non conformes retournés</span><span className="v neg">{total.nonConformes}</span></div>
+        <div className="stat-row"><span>En attente du Contrôle Interne</span><span className="v">{total.attente}</span></div>
+        <div className="stat-row"><span>Montant total examiné</span><span className="v">{fmtGNF(total.montant)}</span></div>
+        <div className="stat-row"><span>Taux de conformité</span><span className="v pos">{taux(total.conformes, total.nonConformes)}</span></div>
+        <TableWrap>
+          <table>
+            <thead><tr><th>Type</th><th>Conformes</th><th>Non conformes</th><th>En attente</th><th>Montant examiné</th><th>Taux</th></tr></thead>
+            <tbody>
+              {rows.map((r: any) => (
+                <tr key={r.key}>
+                  <td className="rowtitle">{r.label}</td><td>{r.conformes}</td><td>{r.nonConformes}</td><td>{r.attente}</td>
+                  <td className="amount">{fmtGNF(r.montant)}</td><td>{taux(r.conformes, r.nonConformes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </div>
+    </>
+  );
 }
 
 /* ---------------------------------------------------------------------- */

@@ -4,6 +4,8 @@ import { sb } from "@/lib/db";
 import {
   adminCreateEmployeeAccount as sessionCreateEmployeeAccount,
   adminCreateEmployeeAndAccount as sessionCreateEmployeeAndAccount,
+  adminLoadAccounts as sessionLoadAccounts,
+  adminLinkExistingAccountToEmployee as sessionLinkExistingAccountToEmployee,
   adminResetPassword as sessionResetPassword,
   adminUpdateEmail as sessionUpdateEmail,
   adminUpdateProfile as sessionUpdateProfile,
@@ -12,7 +14,7 @@ import {
 } from "@/store/session";
 import { buildRole, DIRECTION_LABELS, ROLES_DISPONIBLES } from "@/store/roles";
 import type { Department, PositionLevel } from "@/types/auth";
-import { toast, openModal, closeModal, Modal, promptDialog } from "@/lib/ui";
+import { toast, openModal, closeModal, Modal, promptDialog, confirmDialog } from "@/lib/ui";
 import { TableWrap, EmptyRow, AsyncButton, Kpi, KpiGrid, Panel } from "@/components/kit";
 import { ViewPilotage } from "./pilotage";
 import { ViewAdminBoard } from "@/modules/roleDashboards";
@@ -26,7 +28,6 @@ const DEPARTMENTS: { value: Department; label: string }[] = [
   { value: "projets_marches", label: "Projets & marchés" },
   { value: "secretariat_general", label: "Secrétariat général" },
   { value: "rh", label: "Ressources humaines" },
-  { value: "transitaire", label: "Transit" },
 ];
 const POSITIONS: { value: PositionLevel; label: string }[] = [
   { value: "administrator", label: "Administrateur" },
@@ -64,7 +65,7 @@ const ROLE_DEPARTMENT: Record<string, Department> = {
   achats: "achats", comptable: "comptabilite", comptabilite: "comptabilite",
   controle: "controle", commercial: "commercial", operations: "operations",
   projets_marches: "projets_marches", secretariat_general: "secretariat_general",
-  rh: "rh", transitaire: "transitaire",
+  rh: "rh", transitaire: "operations",
 };
 function defaultsForRole(role: string) {
   if (role === "administrateur") return { department: null, positionLevel: "administrator" as PositionLevel };
@@ -93,6 +94,24 @@ export function ViewAdmin_dashboard() {
 export function ViewAdministration_comptes() {
   const data = useData();
   const { profile, role } = useSession();
+  const canLinkEmployeeAccounts = ["administrateur", "rh"].includes(role?.roleBase || "");
+  const [accountDetailsState, setAccountDetailsState] = useState<"loading" | "ready" | "error" | "not_applicable">(
+    canLinkEmployeeAccounts ? "loading" : "not_applicable",
+  );
+  useEffect(() => {
+    if (!canLinkEmployeeAccounts) {
+      setAccountDetailsState("not_applicable");
+      return;
+    }
+    let active = true;
+    setAccountDetailsState("loading");
+    void sessionLoadAccounts().then((error) => {
+      if (!active) return;
+      setAccountDetailsState(error ? "error" : "ready");
+      if (error) toast(`Les détails des comptes n'ont pas pu être chargés — ${error}`);
+    });
+    return () => { active = false; };
+  }, [canLinkEmployeeAccounts]);
   const comptes: any[] = data.profilesComptes || [];
   const canManageAccounts = [
     "administrateur",
@@ -134,36 +153,53 @@ export function ViewAdministration_comptes() {
       </div>
       <TableWrap>
         <table>
-          <thead><tr><th>Nom</th><th>Rôle</th><th>Direction</th><th>Poste</th><th>Responsable</th><th>Périmètre</th><th>Statut</th><th></th></tr></thead>
+          <thead><tr><th>Nom</th><th>Dossier employé</th><th>Rôle</th><th>Direction</th><th>Poste</th><th>Responsable</th><th>Périmètre</th><th>Statut</th><th></th></tr></thead>
           <tbody>
-            {comptes.length === 0 ? <EmptyRow cols={8}>Aucun compte pour l'instant.</EmptyRow> : null}
-            {comptes.map((c) => (
-              <tr key={c.id}>
-                <td className="rowtitle">{c.full_name || c.person || c.email || "—"}</td>
-                <td>{DIRECTION_LABELS[c.role] || c.role}</td>
-                <td>{departmentLabel(c.department)}</td>
-                <td>{positionLabel(c.position_level)}</td>
-                <td>{comptes.find((manager) => manager.id === c.manager_id)?.full_name || "—"}</td>
-                <td>{c.scope}</td>
-                <td>
-                  {c.actif === false
-                    ? <span className="tag" style={{ color: "var(--red-dark)" }}>Désactivé</span>
-                    : <span className="tag" style={{ color: "var(--green-dark)" }}>Actif</span>}
-                </td>
-                <td style={{ display: "flex", gap: 6 }}>
-                  <button className="btn ghost sm" disabled={c.id === profile?.id} onClick={() => openAssignRoleModal(c, comptes)}>Rôle & hiérarchie</button>
-                  {role?.roleBase === "administrateur" && c.id !== profile?.id ? (
-                    <button className="btn ghost sm" onClick={() => openResetPasswordModal(c)}>Définir le mot de passe</button>
-                  ) : null}
-                  {role?.roleBase === "administrateur" ? (
-                    <button className="btn ghost sm" onClick={() => openChangeEmailModal(c)}>Modifier l'adresse e-mail</button>
-                  ) : null}
-                  <AsyncButton className={`btn ${c.actif === false ? "gold" : "danger"} sm`} disabled={c.id === profile?.id} onClick={() => adminToggleActif(c.id, c.actif === false)}>
-                    {c.actif === false ? "Réactiver" : "Désactiver"}
-                  </AsyncButton>
-                </td>
-              </tr>
-            ))}
+            {comptes.length === 0 ? <EmptyRow cols={9}>Aucun compte pour l'instant.</EmptyRow> : null}
+            {comptes.map((c) => {
+              const linkedEmployee = (data.employes || []).find((employee: any) => employee.id === c.employee_id);
+              return (
+                <tr key={c.id}>
+                  <td className="rowtitle">{c.full_name || c.person || c.email || "—"}</td>
+                  <td>{accountDetailsState === "not_applicable"
+                    ? "—"
+                    : accountDetailsState === "loading"
+                      ? "Chargement…"
+                      : accountDetailsState === "error"
+                        ? "Non vérifié"
+                        : linkedEmployee
+                          ? `${linkedEmployee.nom} · ${linkedEmployee.ref || "sans référence"}`
+                          : c.employee_id
+                            ? "Dossier lié non chargé"
+                            : "Non lié"}</td>
+                  <td>{DIRECTION_LABELS[c.role] || c.role}</td>
+                  <td>{departmentLabel(c.department)}</td>
+                  <td>{positionLabel(c.position_level)}</td>
+                  <td>{comptes.find((manager) => manager.id === c.manager_id)?.full_name || "—"}</td>
+                  <td>{c.scope}</td>
+                  <td>
+                    {c.actif === false
+                      ? <span className="tag" style={{ color: "var(--red-dark)" }}>Désactivé</span>
+                      : <span className="tag" style={{ color: "var(--green-dark)" }}>Actif</span>}
+                  </td>
+                  <td style={{ display: "flex", gap: 6 }}>
+                    {canLinkEmployeeAccounts && accountDetailsState === "ready" && !c.employee_id ? (
+                      <button className="btn ghost sm" onClick={() => openLinkExistingAccountModal(c, comptes)}>Rattacher un dossier</button>
+                    ) : null}
+                    <button className="btn ghost sm" disabled={c.id === profile?.id} onClick={() => openAssignRoleModal(c, comptes)}>Rôle & hiérarchie</button>
+                    {role?.roleBase === "administrateur" && c.id !== profile?.id ? (
+                      <button className="btn ghost sm" onClick={() => openResetPasswordModal(c)}>Définir le mot de passe</button>
+                    ) : null}
+                    {role?.roleBase === "administrateur" ? (
+                      <button className="btn ghost sm" onClick={() => openChangeEmailModal(c)}>Modifier l'adresse e-mail</button>
+                    ) : null}
+                    <AsyncButton className={`btn ${c.actif === false ? "gold" : "danger"} sm`} disabled={c.id === profile?.id} onClick={() => adminToggleActif(c.id, c.actif === false)}>
+                      {c.actif === false ? "Réactiver" : "Désactiver"}
+                    </AsyncButton>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </TableWrap>
@@ -279,12 +315,38 @@ function isDcEnergyEmployee(employee: any) {
   return String(employee?.filiale || "").toLowerCase().replace(/[^a-z0-9]/g, "") === "dcenergy";
 }
 
+function employeeReadyForAccount(employee: any) {
+  if (!employee) return false;
+  if (employee.approvalExempt) return true;
+  return employee.statutValidationDG === "valide";
+}
+
+/** Compte déjà créé pour cet employé (lien id, nom ou email) — évite les doublons DG/RH. */
+export function compteExistantPourEmploye(employee: any, comptes: any[] = DATA.profilesComptes || []): any | null {
+  if (!employee) return null;
+  const id = employee.id != null ? String(employee.id) : "";
+  if (id) {
+    const byId = (comptes || []).find((c) => c?.employee_id != null && String(c.employee_id) === id);
+    if (byId) return byId;
+  }
+  const nom = String(employee.nom || "").trim().toLowerCase();
+  if (nom) {
+    const byName = (comptes || []).find((c) => String(c?.full_name || "").trim().toLowerCase() === nom);
+    if (byName) return byName;
+  }
+  const email = String(employee.email || "").trim().toLowerCase();
+  if (email) {
+    const byEmail = (comptes || []).find((c) => String(c?.email || "").trim().toLowerCase() === email);
+    if (byEmail) return byEmail;
+  }
+  return null;
+}
+
 function eligibleAccountEmployees(employes: any[], comptes: any[]) {
-  const linked = new Set(comptes.map((account) => account.employee_id).filter(Boolean));
   return (employes || []).filter((employee) =>
-    employee.statutValidationDG === "valide"
+    employeeReadyForAccount(employee)
     && isDcEnergyEmployee(employee)
-    && !linked.has(employee.id)
+    && !compteExistantPourEmploye(employee, comptes)
   );
 }
 
@@ -321,7 +383,7 @@ function CreateAccountModal({ comptes }: { comptes: any[] }) {
   return (
     <Modal
       title="Créer un compte"
-      sub="Choisissez un employé déjà validé par le DG"
+      sub="Choisissez un employé validé par le DG/DGA, ou créé par l'administrateur"
       width={560}
       footer={
         <>
@@ -390,6 +452,90 @@ function CreateEmployeeAccountModal({ employee }: { employee: any }) {
       <input type="email" className="field-input" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
       <label className="field-label">Mot de passe temporaire</label>
       <input type="password" className="field-input" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+    </Modal>
+  );
+}
+
+function openLinkExistingAccountModal(compte: any, comptes: any[]) {
+  openModal(<LinkExistingAccountModal compte={compte} comptes={comptes} />);
+}
+
+function LinkExistingAccountModal({ compte, comptes }: { compte: any; comptes: any[] }) {
+  const data = useData();
+  const [query, setQuery] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
+  const linkedEmployeeIds = new Set((comptes || []).map((account) => account.employee_id).filter(Boolean).map(String));
+  const eligible = (data.employes || []).filter((employee: any) =>
+    employeeReadyForAccount(employee)
+    && isDcEnergyEmployee(employee)
+    && !linkedEmployeeIds.has(String(employee.id)),
+  );
+  const needle = query.trim().toLowerCase();
+  const shown = eligible.filter((employee: any) =>
+    !needle || `${employee.nom || ""} ${employee.ref || ""} ${employee.poste || ""}`
+      .toLowerCase()
+      .includes(needle),
+  );
+  const selected = eligible.find((employee: any) => String(employee.id) === employeeId) || null;
+
+  const linkAccount = async () => {
+    if (!selected) {
+      toast("Sélectionnez le dossier employé correspondant au compte.");
+      return;
+    }
+    const result = await sessionLinkExistingAccountToEmployee({
+      profileId: compte.id,
+      employeeId: selected.id,
+    });
+    if (result.error) {
+      toast(`Rattachement refusé — ${result.error}`);
+      return;
+    }
+    closeModal();
+    commit();
+    toast(result.refreshed
+      ? `${compte.full_name || compte.email} est maintenant rattaché à ${selected.nom}.`
+      : `Rattachement enregistré pour ${selected.nom}, mais la liste des comptes n'a pas pu être rechargée. ${result.refreshError || "Actualisez la page."}`);
+  };
+
+  return (
+    <Modal
+      title={`Rattacher un dossier — ${compte.full_name || compte.email}`}
+      sub="Aucun compte ne sera créé. Le rôle et les accès actuels du compte ne seront pas modifiés."
+      width={600}
+      footer={<>
+        <button className="btn ghost" onClick={closeModal}>Annuler</button>
+        <AsyncButton className="btn gold" busyLabel="Rattachement..." disabled={!selected} onClick={linkAccount}>Confirmer le rattachement</AsyncButton>
+      </>}
+    >
+      <div className="alert-box" style={{ marginBottom: 12 }}>
+        <div><b>Compte existant</b> : {compte.full_name || "Nom non renseigné"}</div>
+        <div className="rowsub">{compte.email || "E-mail non renseigné"}</div>
+      </div>
+      <label className="field-label">Rechercher le dossier employé</label>
+      <input
+        type="search"
+        className="field-input"
+        placeholder="Nom, référence ou poste"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <div style={{ maxHeight: 260, overflow: "auto", margin: "8px 0 12px" }}>
+        {shown.length === 0 ? (
+          <div className="rowsub">Aucun dossier DC Energy validé et non rattaché n'est disponible.</div>
+        ) : shown.map((employee: any) => (
+          <button
+            key={employee.id}
+            type="button"
+            className={`btn sm ${selected?.id === employee.id ? "gold" : "ghost"}`}
+            style={{ display: "block", width: "100%", textAlign: "left", marginBottom: 6 }}
+            onClick={() => setEmployeeId(String(employee.id))}
+          >
+            {employee.nom} · {employee.ref || "sans référence"} · {employee.poste || "poste non renseigné"}
+          </button>
+        ))}
+      </div>
+      {selected ? <EmployeeAccountSummary employee={selected} /> : null}
     </Modal>
   );
 }
@@ -811,12 +957,13 @@ function openAdminCreateEmployeeModal(comptes: any[] = DATA.profilesComptes || [
 }
 
 export function openCreateEmployeeAccountModal(employee: any, comptes: any[] = DATA.profilesComptes || []) {
-  if (employee.statutValidationDG !== "valide" || !isDcEnergyEmployee(employee)) {
-    toast("Un compte ne peut être créé que pour un employé DC Energy validé par le DG.");
+  if (!employeeReadyForAccount(employee) || !isDcEnergyEmployee(employee)) {
+    toast("Un compte ne peut être créé que pour un employé DC Energy validé par le DG/DGA, ou créé par l'administrateur.");
     return;
   }
-  if (comptes.some((account) => account.employee_id === employee.id)) {
-    toast("Un compte est déjà lié à cet employé.");
+  const existing = compteExistantPourEmploye(employee, comptes);
+  if (existing) {
+    toast(`Un compte existe déjà pour cet employé (${existing.email || existing.full_name || "compte trouvé"}).`);
     return;
   }
   openModal(<CreateEmployeeAccountModal employee={employee} />);
@@ -967,4 +1114,120 @@ export async function adminToggleActif(profileId: string, setActif: boolean) {
   if (c) c.actif = setActif;
   toast(setActif ? "Compte réactivé." : "Compte désactivé.");
   commit();
+}
+
+/* ---------------------------------------------------------------------- */
+/* Réinitialisation des données opérationnelles (post-tests)               */
+/* ---------------------------------------------------------------------- */
+const RESET_CONFIRM_WORD = "REINITIALISER";
+
+export function ViewAdmin_resetDonnees() {
+  const { role } = useSession();
+  const [lastResult, setLastResult] = useState<any>(null);
+
+  if (role?.roleBase !== "administrateur") {
+    return (
+      <div className="panel">
+        <div className="alert-box danger">
+          Seul l'administrateur peut réinitialiser les données opérationnelles.
+        </div>
+      </div>
+    );
+  }
+
+  const runReset = async () => {
+    const ok = await confirmDialog({
+      title: "Réinitialiser toutes les données métier ?",
+      message: (
+        <div style={{ display: "grid", gap: 8 }}>
+          <p>
+            Cette action efface les dossiers créés pendant les tests (achats, paiements, commandes,
+            caisse, stock mouvementé, SG, anomalies, journaux, etc.).
+          </p>
+          <p>
+            <strong>Conservés :</strong> comptes utilisateurs, dossiers employés, paramètres de
+            configuration (<code>dce_app_config</code>).
+          </p>
+          <p style={{ color: "var(--danger, #b91c1c)" }}>Irréversible. Préparez une sauvegarde si besoin.</p>
+        </div>
+      ),
+      confirmLabel: "Continuer",
+      cancelLabel: "Annuler",
+      danger: true,
+    });
+    if (!ok) return;
+
+    const typed = await promptDialog({
+      title: "Confirmation finale",
+      label: `Tapez ${RESET_CONFIRM_WORD} pour confirmer la purge.`,
+      placeholder: RESET_CONFIRM_WORD,
+      confirmLabel: "Purger les données",
+      required: true,
+      danger: true,
+    });
+    if (typed == null) return;
+    if (String(typed).trim().toUpperCase() !== RESET_CONFIRM_WORD) {
+      toast("Confirmation incorrecte — aucune donnée n'a été modifiée.");
+      return;
+    }
+
+    setLastResult(null);
+    const { data, error } = await sb.rpc("admin_reset_donnees_operationnelles");
+    if (error) {
+      toast(`Échec de la réinitialisation — ${error.message}`);
+      return;
+    }
+    const reloaded = await loadAll();
+    setLastResult(data);
+    toast(reloaded
+      ? "Données opérationnelles réinitialisées. Les comptes sont intacts."
+      : "Purge effectuée, mais le rechargement local a échoué — actualisez la page.");
+    commit();
+  };
+
+  const details = lastResult?.details && typeof lastResult.details === "object"
+    ? Object.entries(lastResult.details as Record<string, unknown>)
+    : [];
+
+  return (
+    <Panel
+      title="Réinitialiser les données"
+      sub="Après la phase de test — purge métier sans toucher aux comptes."
+    >
+      <div className="alert-box" style={{ marginBottom: 14 }}>
+        <strong>Conservé :</strong> comptes (<code>profiles</code>), dossiers employés, configuration
+        applicative. Les employés ou comptes inutiles se gèrent dans « Comptes » / RH.
+      </div>
+      <div className="alert-box danger" style={{ marginBottom: 14 }}>
+        <strong>Effacé :</strong> demandes d'achat, paiements, décaissements, commandes, clients,
+        fournisseurs, caisse &amp; restes, stock mouvementé, projets/AO, SG, congés &amp; pointages,
+        anomalies, journaux, marketing, achats internationaux, ordres DG, etc.
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+        <AsyncButton className="btn danger" busyLabel="Purge en cours…" onClick={runReset}>
+          Réinitialiser les données métier
+        </AsyncButton>
+      </div>
+      {details.length > 0 ? (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Table / clé</th>
+                <th>Résultat</th>
+              </tr>
+            </thead>
+            <tbody>
+              {details.map(([k, v]) => (
+                <tr key={k}>
+                  <td>{k}</td>
+                  <td>{String(v)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </Panel>
+  );
 }
