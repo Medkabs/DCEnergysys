@@ -40,16 +40,38 @@ export async function uploadAttachment(file: File | null | undefined, folder: st
       const ref = await nextRefFrais("archives", "ARC-2026-", DATA.archives);
       const newA: any = {
         id: uid("arc"), ref, filiale: FILIALE, type: folder || "Autre", description: file.name,
-        fichier: result, direction: s.role?.direction || null, annee: new Date().getFullYear(), auto: true,
+        fichier: result,
+        direction: s.role?.direction === "comptable" ? "comptabilite" : s.role?.direction || null,
+        annee: new Date().getFullYear(), auto: true,
         creePar: s.role?.person || null, dateCreation: DATA.today,
       };
       DATA.archives = DATA.archives || [];
       DATA.archives.push(newA);
-      dbInsert("archives", {
-        ref, filiale: newA.filiale, type: newA.type, description: newA.description, fichier: newA.fichier, direction: newA.direction,
-        annee: newA.annee, auto: true, cree_par: newA.creePar, date_creation: new Date().toISOString(),
-      }).then((ins) => { if (ins) newA.id = ins.id; });
-    } catch { /* auto-archiving must never block the upload itself */ }
+      const ins = await dbInsert("archives", {
+        ref,
+        filiale: newA.filiale,
+        type: newA.type,
+        description: newA.description,
+        fichier: newA.fichier,
+        direction: newA.direction,
+        annee: newA.annee,
+        auto: true,
+        cree_par: newA.creePar,
+        date_creation: new Date().toISOString(),
+      });
+
+      if (!ins) {
+        console.error("[auto-archive] Échec de création de l'archive automatique", {
+          ref,
+          type: newA.type,
+          direction: newA.direction,
+        });
+      } else {
+        newA.id = ins.id;
+      }
+    } catch (error) {
+      console.error("[auto-archive] Échec de préparation ou création de l'archive automatique", { folder, error });
+    }
   }
   return result;
 }
