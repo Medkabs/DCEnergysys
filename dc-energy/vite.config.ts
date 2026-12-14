@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
-  base: '/DCEnergysys/',
+  base: '/Doumbs/',
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
