@@ -1,5 +1,5 @@
 # Manuel d’utilisation détaillé — DC Energy
-
+mk
 Document de référence pour chaque rôle de l’application CRM DC Energy (interface en français, données Supabase).
 
 ---
