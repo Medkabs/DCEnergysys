@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { sb } from "@/lib/db";
+import { publicAssetUrl } from "@/lib/config";
 
 /** Public half of the push key. The private half stays on the server. */
 export const VAPID_PUBLIC_KEY = "BLoXd9sVLjpJ0Z6nnaivGpFXYUv67V9kk6MzMrtcrqpK5SyPE1JXHmuHQsaoaEq2PQMmVvyNPnV1x68PuuJjiEI";
@@ -7,6 +8,8 @@ export const VAPID_PUBLIC_KEY = "BLoXd9sVLjpJ0Z6nnaivGpFXYUv67V9kk6MzMrtcrqpK5Sy
 type AlertPayload = { title: string; body: string; url?: string; tag?: string };
 
 let audio: AudioContext | null = null;
+const DEFAULT_NOTIFICATION_URL = `${import.meta.env.BASE_URL}#/dashboard`;
+const LOGO_URL = publicAssetUrl("dc-energy-logo.png");
 
 function iosDevice() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -23,7 +26,7 @@ export function notificationsSupported() {
 export async function registerAlertWorker() {
   if (!("serviceWorker" in navigator)) return null;
   try {
-    return await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    return await navigator.serviceWorker.register(publicAssetUrl("sw.js"), { scope: import.meta.env.BASE_URL });
   } catch {
     return null;
   }
@@ -64,12 +67,12 @@ export function ring() {
 
 export async function showDeviceAlert(payload: AlertPayload) {
   const reg = await registerAlertWorker();
-  const data = { ...payload, url: payload.url || "/#/dashboard", tag: payload.tag || "dce-activity" };
+  const data = { ...payload, url: payload.url || DEFAULT_NOTIFICATION_URL, tag: payload.tag || "dce-activity" };
   if (reg) {
     await reg.showNotification(data.title, {
       body: data.body,
-      icon: "/dc-energy-logo.png",
-      badge: "/dc-energy-logo.png",
+      icon: LOGO_URL,
+      badge: LOGO_URL,
       tag: data.tag,
       silent: false,
       data: { url: data.url },
@@ -78,7 +81,7 @@ export async function showDeviceAlert(payload: AlertPayload) {
     return;
   }
   if ("Notification" in window && Notification.permission === "granted") {
-    new Notification(data.title, { body: data.body, icon: "/dc-energy-logo.png", tag: data.tag });
+    new Notification(data.title, { body: data.body, icon: LOGO_URL, tag: data.tag });
   }
 }
 
@@ -211,8 +214,8 @@ export function useDeviceAlerts(opts: {
     if (bannerPreference() !== "on" || Notification.permission !== "granted") return;
     ring();
     const payload = newMessages && !newAlerts
-      ? { title: "Nouveau message", body: "Vous avez un message dans DC Energy.", url: "/#/dashboard", tag: "dce-message" }
-      : { title: "DC Energy", body: opts.alerts > 1 ? `${opts.alerts} activités attendent votre action.` : "Une activité attend votre action.", url: "/#/attente", tag: "dce-activity" };
+      ? { title: "Nouveau message", body: "Vous avez un message dans DC Energy.", url: DEFAULT_NOTIFICATION_URL, tag: "dce-message" }
+      : { title: "DC Energy", body: opts.alerts > 1 ? `${opts.alerts} activités attendent votre action.` : "Une activité attend votre action.", url: `${import.meta.env.BASE_URL}#/attente`, tag: "dce-activity" };
     void showDeviceAlert(payload);
   }, [opts.alerts, opts.unread, opts.profileId]);
 }
