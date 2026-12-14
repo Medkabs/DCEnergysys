@@ -9,15 +9,18 @@ self.addEventListener("activate", (event) => {
 
 function show(data) {
   const title = data.title || "DC Energy";
+  const icon = new URL("dc-energy-logo.png", self.registration.scope).href;
+  const notificationUrl = data.url || "#/dashboard";
+  const appUrl = new URL(notificationUrl.replace(/^\/+/, ""), self.registration.scope).href;
   const options = {
     body: data.body || "Nouvelle activité",
-    icon: "/dc-energy-logo.png",
-    badge: "/dc-energy-logo.png",
+    icon,
+    badge: icon,
     tag: data.tag || "dce-activity",
     renotify: true,
     silent: false,
     vibrate: [180, 80, 180, 80, 240],
-    data: { url: data.url || "/#/dashboard" },
+    data: { url: appUrl },
   };
   return self.registration.showNotification(title, options);
 }
@@ -41,7 +44,7 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL(event.notification.data?.url || "/#/dashboard", self.location.origin).href;
+  const url = new URL(event.notification.data?.url || "#/dashboard", self.registration.scope).href;
   event.waitUntil((async () => {
     const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const client of open) {
