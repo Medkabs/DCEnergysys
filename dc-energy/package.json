@@ -2,7 +2,7 @@
   "name": "dc-energy-gestion",
   "private": true,
   "version": "1.0.0",
-  "homepage": "https://Medkabs.github.io/Doumbs",
+  "homepage": "https://github.io",
   "type": "module",
   "scripts": {
     "dev": "vite",
