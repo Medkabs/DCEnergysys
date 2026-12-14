@@ -261,7 +261,7 @@ function controleMenu(): MenuGroup[] {
       { id: "modifs_apres_coup", label: "Modifications après coup" },
       { id: "investigations_ci", label: "Investigations" },
     ] },
-    { group: "Supervision Comptabilité", items: [{ id: "controle_cheques_virements", label: "Chèques & virements — consultation" }, { id: "controle_gapd", label: "GAPD — consultation" }] },
+    { group: "Supervision Comptabilité", items: [{ id: "controle_cheques_virements", label: "Chèques & virements — consultation" }, { id: "controle_gapd", label: "GAPD à valider" }] },
     { group: "Anti-fraude — Carburant", items: [
       { id: "antifraude_action", label: "Pilotage anti-fraude" },
       { id: "stock_temps_reel", label: "Stock en temps réel" },

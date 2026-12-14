@@ -238,7 +238,12 @@ export function ViewOperations_gestionStock() {
   const cfg = getAppConfig();
   const alerteGasoil = (stock.Gasoil || 0) < cfg.stockAlerteGasoil;
   const alerteEssence = (stock.Essence || 0) < cfg.stockAlerteEssence;
-  const gapdOuverts = (data.gapd || []).filter((g: any) => ((g.quantiteLitres || 0) - (g.quantiteMiseADispositionCumulee || 0)) > 0);
+  const gapdOuverts = (data.gapd || []).filter(
+    (g: any) =>
+      g.lettreStatut === "signee" &&
+      g.controleStatut === "valide" &&
+      (g.quantiteLitres - (g.quantiteMiseADispositionCumulee || 0)) > 0,
+  );
   const mouvements = (data.mouvementsStock || []).slice().reverse();
   return (
     <>
