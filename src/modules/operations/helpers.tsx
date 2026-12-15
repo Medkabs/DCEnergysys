@@ -35,7 +35,12 @@ export function commandesCarburantEligibles(produit?: string | null) {
 export function stockEnAttentePar(): Record<string, number> {
   const totaux: Record<string, number> = { Gasoil: 0, Essence: 0 };
   (DATA.gapd || []).forEach((g: any) => {
-    if (!g.typeProduit || totaux[g.typeProduit] == null) return;
+    if (
+      g.lettreStatut !== "signee" ||
+      g.controleStatut !== "valide" ||
+      !g.typeProduit ||
+      totaux[g.typeProduit] == null
+    ) return;
     const restant = (g.quantiteLitres || 0) - (g.quantiteMiseADispositionCumulee || 0);
     if (restant > 0) totaux[g.typeProduit] += restant;
   });

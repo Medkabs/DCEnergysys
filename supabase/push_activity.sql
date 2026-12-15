@@ -49,7 +49,7 @@ begin
     if new.statut = 'attente_operations' then roles := array['operations'];
     elsif new.statut = 'attente_commercial' then roles := array['commercial'];
     elsif new.statut = 'attente_dg_final' then roles := array['dg', 'dga', 'administrateur'];
-    elsif new.statut in ('attente_controle_interne_vente', 'attente_controle_seuil', 'attente_controle_bc') then roles := array['controle'];
+    elsif new.statut in ('attente_controle_interne_vente', 'attente_controle_seuil') then roles := array['controle'];
     elsif new.statut = 'attente_comptable_seuil' then roles := array['comptable'];
     end if;
     body := 'Commande ' || ref;

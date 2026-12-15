@@ -102,7 +102,7 @@ export function statutCommandeLabel(s: string): string {
     attente_commercial: "En attente Commercial", attente_comptable_seuil: "En attente Comptable (seuil)",
     attente_controle_seuil: "En attente Contrôle Interne (dépassement de seuil)", attente_stock: "En attente confirmation stock",
     attente_operations: "En attente de prise en charge par les Opérations",
-    attente_controle_interne_vente: "En attente Contrôle Interne", attente_controle_bc: "En attente Contrôle Interne (visa bon de commande)",
+    attente_controle_interne_vente: "En attente Contrôle Interne",
     attente_dg_final: "En attente DG/DGA (validation finale)", en_cours: "En cours de traitement", livree: "Livrée / réalisée",
     rejetee_client: "Rejetée — retour client", refusee_seuil: "Refusée — seuil dépassé", refusee_bc: "Refusée — bon de commande non conforme",
     refusee_dg: "Refusée — Direction Générale",

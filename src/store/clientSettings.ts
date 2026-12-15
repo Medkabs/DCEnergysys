@@ -68,16 +68,29 @@ export function seuilsClient(nom: string): ClientSeuils {
 export function controleSeuilsCommande(c: { client: string; montant: number }) {
   const cl: any = (DATA.clients || {})[c.client];
   const s = seuilsClient(c.client);
+
   const encours = Number(cl?.encours) || 0;
   const montant = Number(c.montant) || 0;
-  const credit = s.seuilCredit > 0 || cl ? s.seuilCredit : 100_000_000;
-  const creanceDepassee = encours + montant > credit;
+
+  const credit = Number(s.seuilCredit) || 0;
+
+  const creanceDepassee =
+    s.specifique.seuilCredit &&
+    credit > 0 &&
+    encours + montant > credit;
+
   const engagementDepasse =
     s.specifique.seuilEngagement &&
     s.seuilEngagement > 0 &&
     montant > s.seuilEngagement;
+
   return {
-    ...s, seuilCredit: credit, encours, montant, creanceDepassee, engagementDepasse,
+    ...s,
+    seuilCredit: credit,
+    encours,
+    montant,
+    creanceDepassee,
+    engagementDepasse,
     depasse: creanceDepassee || engagementDepasse,
     reste: Math.max(0, credit - encours),
   };

@@ -42,12 +42,6 @@ export const VISAS_PAR_TABLE: Record<TableAvecVisas, VisaDefinition[]> = {
       signataireColumn: "comptable_seuil_valide_par",
     },
     {
-      key: "bc",
-      label: "Visa Bon de Commande",
-      columns: ["bc_vise_par", "bc_vise_le"],
-      signataireColumn: "bc_vise_par",
-    },
-    {
       key: "dg_dga",
       label: "Validation DG / DGA",
       columns: ["valide_par_dg_dga", "valide_par_dg_dga_le"],

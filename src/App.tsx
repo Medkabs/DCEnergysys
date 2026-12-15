@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Intro } from "@/app/Intro";
 import { OUVERT_PAR_LIEN_RECUPERATION } from "@/lib/supabase";
+import { publicAssetUrl } from "@/lib/config";
 import { Login } from "@/app/Login";
 import { ThemeChoice } from "@/app/ThemeChoice";
 import { Shell } from "@/app/Shell";
@@ -113,7 +114,7 @@ export default function App() {
     return (
       <div className="auth-stage auth-splash">
         <div className="auth-glow" aria-hidden="true" />
-        <img src="/dc-energy-logo-clear.png" alt="DC Energy" />
+        <img src={publicAssetUrl("dc-energy-logo-clear.png")} alt="DC Energy" />
         <span className="auth-splash-bar" aria-label="Chargement" />
       </div>
     );

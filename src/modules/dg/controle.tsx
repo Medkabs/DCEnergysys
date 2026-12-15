@@ -60,7 +60,7 @@ export function statsConformite(moisFiltre?: string) {
   const cc = scoped<any>(data.commandesClients || []);
   rows[0].attente = scoped<any>(data.paiements || []).filter((p) => p.statut === "attente_controle_interne").length;
   rows[1].attente = scoped<any>(data.decaissements || []).filter((d) => d.statut === "attente_controle").length;
-  rows[2].attente = cc.filter((c) => c.statut === "attente_controle_seuil" || c.statut === "attente_controle_bc").length;
+  rows[2].attente = cc.filter((c) => c.statut === "attente_controle_seuil").length;
   rows[3].attente = scoped<any>(data.contrats || []).filter((c) => c.statut === "attente_controle").length;
   const total = rows.reduce((s, r) => ({
     conformes: s.conformes + r.conformes, nonConformes: s.nonConformes + r.nonConformes,

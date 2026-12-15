@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { publicAssetUrl } from "@/lib/config";
 
 const DUREE = 8600;
 
@@ -65,7 +66,7 @@ export function Intro({ onFin }: { onFin: () => void }) {
 
       <div className="intro-center">
         <div className="intro-logo">
-          <img src="/dc-energy-logo-clear.png" alt="DC Energy" />
+          <img src={publicAssetUrl("dc-energy-logo-clear.png")} alt="DC Energy" />
           <span className="intro-sheen" aria-hidden="true" />
         </div>
 

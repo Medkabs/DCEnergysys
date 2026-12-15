@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Plus, Printer } from "lucide-react";
 import { DATA, commit, useData } from "@/store/data";
 import { currentPerson } from "@/store/session";
-import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
+import { dbInsert, dbUpdate, nextRefFrais, sb } from "@/lib/db";
 import { toast, openModal, closeModal, Modal, confirmerSuppression, openErrorBanner } from "@/lib/ui";
 import { PJ, printHtml } from "@/lib/documents";
 import { fmtGNF, fmtLitres, montantEnLettres, escapeHtml } from "@/lib/format";
@@ -14,36 +14,143 @@ import { financeSupprimerDeCollection } from "./helpers";
 const keyOf = (g: any) => g.id || g.ref;
 
 /* ---------------------------------------------------------------------- */
-/* Contrôle Interne — consultation                                          */
+/* Contrôle Interne — validation GAPD                                       */
 /* ---------------------------------------------------------------------- */
 export function ViewControle_gapd() {
   const data = useData();
-  const list = data.gapd || [];
+  const dossiers = data.gapd || [];
+
+  const list = dossiers.filter(
+    (g: any) =>
+      g.lettreStatut === "signee" &&
+      g.controleStatut === "attente"
+  );
+
+  const traitees = dossiers
+    .filter((g: any) =>
+      ["valide", "rejete"].includes(g.controleStatut)
+    )
+    .sort(
+      (a: any, b: any) =>
+        new Date(b.controleValideLe || 0).getTime() -
+        new Date(a.controleValideLe || 0).getTime(),
+    );
+
   return (
-    <Panel title="Dossiers GAPD" count={list.length} sub="Consultation seule — garanties autonomes de paiement différé gérées par la Comptabilité.">
-      <TableWrap>
-        <table>
-          <thead><tr><th>Référence</th><th>Produit</th><th>Facture SONAP</th><th>Quantité garantie</th><th>Restant garanti</th><th>Montant</th><th>Statut lettre</th></tr></thead>
-          <tbody>
-            {list.length === 0 ? <EmptyRow cols={7}>Aucun dossier GAPD enregistré.</EmptyRow> : null}
-            {list.map((g: any) => {
-              const restant = (g.quantiteLitres || 0) - (g.quantiteMiseADispositionCumulee || 0);
-              return (
+    <>
+      <Panel
+        title="GAPD à valider"
+        count={`${list.length} en attente`}
+        sub="Dossiers signés par le Directeur Général, en attente de décision du Contrôle Interne."
+      >
+        <TableWrap>
+          <table>
+            <thead>
+              <tr>
+                <th>Référence</th>
+                <th>Produit</th>
+                <th>Facture SONAP</th>
+                <th>Quantité garantie</th>
+                <th>Restant garanti</th>
+                <th>Montant</th>
+                <th>Signé par le DG</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.length === 0 ? (
+                <EmptyRow cols={8}>
+                  Aucun dossier GAPD en attente de validation.
+                </EmptyRow>
+              ) : null}
+              {list.map((g: any) => {
+                const restant =
+                  (g.quantiteLitres || 0) -
+                  (g.quantiteMiseADispositionCumulee || 0);
+
+                return (
+                  <tr key={keyOf(g)}>
+                    <td className="ref">{g.ref}</td>
+                    <td>{g.typeProduit || "—"}</td>
+                    <td className="rowsub">
+                      {g.factureSonapRef || "—"}
+                    </td>
+                    <td className="amount">
+                      {fmtLitres(g.quantiteLitres || 0)}
+                    </td>
+                    <td className="amount">
+                      {restant > 0 ? fmtLitres(restant) : "Soldé"}
+                    </td>
+                    <td className="amount">
+                      {fmtGNF(g.montant)}
+                    </td>
+                    <td>{g.dgSignePar || "—"}</td>
+                    <td>
+                      <button
+                        className="btn gold sm"
+                        onClick={() => void controleValiderGapd(g.id)}
+                      >
+                        Valider
+                      </button>{" "}
+                      <button
+                        className="btn danger sm"
+                        onClick={() => void controleRejeterGapd(g.id)}
+                      >
+                        Rejeter
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Panel>
+      <Panel
+        title="Historique des validations GAPD"
+        count={`${traitees.length} dossier(s) traité(s)`}
+      >
+        <TableWrap>
+          <table>
+            <thead>
+              <tr>
+                <th>Référence</th>
+                <th>Produit</th>
+                <th>Décision</th>
+                <th>Date</th>
+                <th>Traité par</th>
+              </tr>
+            </thead>
+            <tbody>
+              {traitees.length === 0 ? (
+                <EmptyRow cols={5}>
+                  Aucun dossier GAPD traité.
+                </EmptyRow>
+              ) : null}
+              {traitees.map((g: any) => (
                 <tr key={keyOf(g)}>
                   <td className="ref">{g.ref}</td>
                   <td>{g.typeProduit || "—"}</td>
-                  <td className="rowsub">{g.factureSonapRef || "—"}</td>
-                  <td className="amount">{fmtLitres(g.quantiteLitres || 0)}</td>
-                  <td className="amount">{restant > 0 ? fmtLitres(restant) : "Soldé"}</td>
-                  <td className="amount">{fmtGNF(g.montant)}</td>
-                  <td>{gapdLettreBadge(g)}</td>
+                  <td>
+                    {g.controleStatut === "valide" ? (
+                      <Tag {...TONES.green}>Validée</Tag>
+                    ) : (
+                      <Tag {...TONES.red}>Rejetée</Tag>
+                    )}
+                  </td>
+                  <td className="rowsub">
+                    {g.controleValideLe
+                      ? new Date(g.controleValideLe).toLocaleString("fr-FR")
+                      : "—"}
+                  </td>
+                  <td>{g.controleValidePar || "—"}</td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </TableWrap>
-    </Panel>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Panel>
+    </>
   );
 }
 
@@ -154,7 +261,16 @@ export function gapdAnnulerValidation(idOrRef: string) {
 export async function gapdReinitialiser(idOrRef: string) {
   const g = findGapd(idOrRef);
   if (!g) return;
-  const ok = await dbUpdate("gapd_dossiers", g.ref, { lettre_statut: "non_redigee", date_envoi_dg: null, dg_signe_par: null, dg_signe_le: null, dg_code: null });
+  const ok = await dbUpdate("gapd_dossiers", g.ref, {
+    lettre_statut: "non_redigee",
+    date_envoi_dg: null,
+    dg_signe_par: null,
+    dg_signe_le: null,
+    dg_code: null,
+    controle_statut: "attente",
+    controle_valide_par: null,
+    controle_valide_le: null,
+  });
   if (!ok) {
     openErrorBanner(`Échec de la réinitialisation pour ${g.ref}. Rien n'a été modifié — ouvrez la console du navigateur (F12) pour voir le message d'erreur exact.`);
     return;
@@ -164,6 +280,9 @@ export async function gapdReinitialiser(idOrRef: string) {
   g.dgSignePar = null;
   g.dgSigneLe = null;
   g.dgCode = null;
+  g.controleStatut = "attente";
+  g.controleValidePar = null;
+  g.controleValideLe = null;
   toast(`Dossier ${g.ref} réinitialisé — statut « Lettre non rédigée ». Tu peux refaire l'envoi au DG.`);
   commit();
 }
@@ -327,7 +446,15 @@ export async function gapdSigner(idOrRef: string, code: string) {
   const g = findGapd(idOrRef);
   if (!g) return;
   const dgSignePar = currentPerson(), dgSigneLe = DATA.today;
-  const ok = await dbUpdate("gapd_dossiers", g.ref, { lettre_statut: "signee", dg_signe_par: dgSignePar, dg_signe_le: dgSigneLe, dg_code: code });
+  const ok = await dbUpdate("gapd_dossiers", g.ref, {
+    lettre_statut: "signee",
+    dg_signe_par: dgSignePar,
+    dg_signe_le: dgSigneLe,
+    dg_code: code,
+    controle_statut: "attente",
+    controle_valide_par: null,
+    controle_valide_le: null,
+  });
   if (!ok) {
     openErrorBanner(`Échec de l'enregistrement de la signature pour ${g.ref}. Rien n'a été validé — ouvrez la console du navigateur (F12) pour voir le message d'erreur exact.`);
     return;
@@ -336,9 +463,69 @@ export async function gapdSigner(idOrRef: string, code: string) {
   g.dgSignePar = dgSignePar;
   g.dgSigneLe = dgSigneLe;
   g.dgCode = code;
+  g.controleStatut = "attente";
+  g.controleValidePar = null;
+  g.controleValideLe = null;
   closeModal();
   toast(`Demande GAPD ${g.ref} signée électroniquement, confirmée en base et archivée.`);
   commit();
+}
+
+async function traiterGapdControle(
+  idOrRef: string,
+  decision: "valide" | "rejete",
+) {
+  const g = findGapd(idOrRef);
+  if (!g) return;
+
+  if (
+    g.lettreStatut !== "signee" ||
+    g.controleStatut !== "attente"
+  ) {
+    toast("Ce dossier n'est plus en attente de validation.");
+    return;
+  }
+
+  const { data, error } = await sb.rpc("traiter_gapd_controle", {
+    p_ref: g.ref,
+    p_decision: decision,
+  });
+
+  if (
+    error ||
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    data.success !== true
+  ) {
+    console.error("Erreur validation GAPD :", error);
+    toast(
+      `Impossible de ${decision === "valide" ? "valider" : "rejeter"} ${g.ref}.`,
+    );
+    return;
+  }
+
+  g.controleStatut = decision;
+  g.controleValidePar =
+    typeof data.valide_par === "string" ? data.valide_par : currentPerson();
+  g.controleValideLe =
+    typeof data.valide_le === "string" ? data.valide_le : new Date().toISOString();
+
+  toast(
+    decision === "valide"
+      ? `GAPD ${g.ref} validée par le Contrôle Interne.`
+      : `GAPD ${g.ref} rejetée par le Contrôle Interne.`,
+  );
+
+  commit();
+}
+
+export async function controleValiderGapd(idOrRef: string) {
+  await traiterGapdControle(idOrRef, "valide");
+}
+
+export async function controleRejeterGapd(idOrRef: string) {
+  await traiterGapdControle(idOrRef, "rejete");
 }
 
 /* ---- Document imprimable — en-tête réel DC Energy, 2 exemplaires (dépôt physique banque) ---- */

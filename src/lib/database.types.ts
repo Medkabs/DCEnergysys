@@ -1919,6 +1919,9 @@ export type Database = {
           banque_beneficiaire: string | null
           banque_emettrice: string | null
           created_at: string
+          controle_statut: string
+          controle_valide_le: string | null
+          controle_valide_par: string | null
           date_envoi_dg: string | null
           dg_code: string | null
           dg_signe_le: string | null
@@ -1944,6 +1947,9 @@ export type Database = {
           banque_beneficiaire?: string | null
           banque_emettrice?: string | null
           created_at?: string
+          controle_statut?: string
+          controle_valide_le?: string | null
+          controle_valide_par?: string | null
           date_envoi_dg?: string | null
           dg_code?: string | null
           dg_signe_le?: string | null
@@ -1968,6 +1974,9 @@ export type Database = {
           banque_beneficiaire?: string | null
           banque_emettrice?: string | null
           created_at?: string
+          controle_statut?: string
+          controle_valide_le?: string | null
+          controle_valide_par?: string | null
           date_envoi_dg?: string | null
           dg_code?: string | null
           dg_signe_le?: string | null
@@ -2891,6 +2900,10 @@ export type Database = {
     Functions: {
       current_app_role: { Args: Record<PropertyKey, never>; Returns: string }
       has_app_role: { Args: { allowed_roles: string[] }; Returns: boolean }
+      traiter_gapd_controle: {
+        Args: { p_decision: string; p_ref: string }
+        Returns: Json
+      }
       resoudre_modification_employe: {
         Args: {
           p_comment?: string | null

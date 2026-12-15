@@ -38,9 +38,9 @@ export type CiInboxItem = {
 
 const VIEW_DEEP: Record<string, string> = {
   AP: "ap_view",
+  GAPD: "controle_gapd",
   Décaissement: "decaissement_a_verifier",
   "Seuil créance": "seuils_a_valider",
-  "BC carburant": "bc_a_viser",
   "Commande vente": "commandes_vente_a_valider",
   "Fournisseur achat": "fournisseur_achat_a_valider",
   Contrat: "contrats_a_valider",
@@ -117,13 +117,6 @@ export function collectCiInbox(): CiInboxItem[] {
         jours: ageJours(depuis), retard: delaiCIDepasse(depuis, "24h"), openRef: c.ref,
       });
     }
-    if (c.statut === "attente_controle_bc") {
-      push({
-        id: `bc-${c.id}`, ref: c.ref, type: "BC carburant", titre: c.client || c.ref,
-        detail: "Bon de commande à viser", view: "bc_a_viser", montant: c.montant,
-        jours: ageJours(c.dateCreation), retard: delaiCIDepasse(c.dateCreation, "24h"), openRef: c.ref,
-      });
-    }
     if (c.statut === "attente_controle_interne_vente") {
       push({
         id: `cv-${c.id}`, ref: c.ref, type: "Commande vente", titre: c.client || c.ref,
@@ -131,6 +124,21 @@ export function collectCiInbox(): CiInboxItem[] {
         jours: ageJours(c.dateCreation), retard: delaiCIDepasse(c.dateCreation, "24h"), openRef: c.ref,
       });
     }
+  }
+  for (const g of DATA.gapd || []) {
+    if (g.lettreStatut !== "signee" || g.controleStatut !== "attente") continue;
+    const ref = String(g.ref || g.id || "GAPD");
+    push({
+      id: `gapd-${String(g.id || g.ref)}`,
+      ref,
+      type: "GAPD",
+      titre: `Dossier GAPD ${ref}`,
+      detail: `Garantie signée par ${g.dgSignePar || "le DG"} — validation du Contrôle Interne requise`,
+      view: "controle_gapd",
+      montant: g.montant,
+      jours: ageJours(g.dgSigneLe || g.dateEnvoiDG),
+      openRef: ref,
+    });
   }
   for (const d of scoped<any>(DATA.demandes || [])) {
     if (d.statut === "attente_validation_fournisseur") {
@@ -531,7 +539,7 @@ function Dossier360Modal({ refKey }: { refKey: string }) {
             <button type="button" className="btn gold" onClick={() => { closeModal(); openControleModal(b.paiement.id); }}>Vérifier l'AP</button>
           ) : null}
           {b.demande ? <button type="button" className="btn ghost" onClick={() => { closeModal(); go("da_view"); }}>DA</button> : null}
-          {b.commande ? <button type="button" className="btn ghost" onClick={() => { closeModal(); go(b.commande.statut === "attente_controle_bc" ? "bc_a_viser" : "seuils_a_valider"); }}>Commande</button> : null}
+          {b.commande ? <button type="button" className="btn ghost" onClick={() => { closeModal(); go("bc_a_viser"); }}>Commande</button> : null}
         </>
       }
     >

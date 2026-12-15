@@ -28,6 +28,26 @@ function emptyDraft(): any {
     pieceJointe: "", uploading: false, errors: {} as Record<string, any>, success: null as string | null,
   };
 }
+
+function convertirNombre(valeur: unknown): number | null {
+  if (valeur === null || valeur === undefined || valeur === "") {
+    return null;
+  }
+
+  const nettoye = String(valeur)
+    .trim()
+    .replace(/[\s\u00A0\u202F]/g, "")
+    .replace(",", ".");
+
+  if (!/^\d+(\.\d+)?$/.test(nettoye)) {
+    return null;
+  }
+
+  const nombre = Number(nettoye);
+
+  return Number.isFinite(nombre) ? nombre : null;
+}
+
 export let ccDraft: any = emptyDraft();
 
 let ccVersion = 0;
@@ -99,7 +119,7 @@ export function ccSubmit() {
   if (!ccDraft.objet.trim()) errors.objet = true;
   if (!ccDraft.description.trim()) errors.description = true;
   if (!ccDraft.quantite.trim()) errors.quantite = true;
-  if (!ccDraft.montant.replace(/\D/g, "")) errors.montant = true;
+  if (!ccDraft.montant.trim()) errors.montant = true;
   if (!ccDraft.dateSouhaitee) errors.dateSouhaitee = true;
   if (ccDraft.type === "produit" && !ccDraft.destination.trim()) errors.destination = true;
   if (ccDraft.type === "produit" && filiale === FILIALE && !ccDraft.produitCarburant) errors.produitCarburant = true;
@@ -116,8 +136,19 @@ export function ccSubmit() {
 
   const ref = refSaisie;
   const d = ccDraft;
+  const quantiteValidee = convertirNombre(d.quantite);
+  const montantValide = convertirNombre(d.montant);
+  if (quantiteValidee === null || quantiteValidee <= 0) {
+    toast("Quantité invalide. Saisissez uniquement un nombre, sans unité.");
+    return;
+  }
+  if (montantValide === null || montantValide <= 0) {
+    toast("Montant invalide. Saisissez uniquement un nombre, sans devise.");
+    return;
+  }
+
   const produit = d.type === "produit";
-  const montant = parseInt(d.montant.replace(/\D/g, ""), 10);
+  const montant = montantValide;
   const cfg = getAppConfig();
   const paramsClient = seuilsClient(clientName);
   const plafond = paramsClient.plafondCommande;
@@ -129,7 +160,7 @@ export function ccSubmit() {
   }
   let remisePct = 0;
   if (produit && d.produitCarburant && d.regime) {
-    const list = valoriserCommande({ quantite: d.quantite, produit: d.produitCarburant, regime: d.regime });
+    const list = valoriserCommande({ quantite: quantiteValidee, produit: d.produitCarburant, regime: d.regime });
     if (list.montant > 0 && montant < list.montant) {
       remisePct = Math.round(((list.montant - montant) / list.montant) * 1000) / 10;
       const maxRemise = paramsClient.remiseMaxPct;
@@ -141,7 +172,7 @@ export function ccSubmit() {
   }
   const newCC: any = {
     id: uid("vc"), ref, numeroBlBc: (d.numeroBlBc || "").trim() || null, client: clientName, filiale, type: d.type, objet: d.objet.trim(),
-    description: d.description.trim(), quantite: d.quantite.trim(),
+    description: d.description.trim(), quantite: quantiteValidee,
     regime: produit ? d.regime.trim() || null : null,
     produitCarburant: produit && filiale === FILIALE ? d.produitCarburant : null,
     destination: produit ? d.destination.trim() : "—",
@@ -165,8 +196,8 @@ export function ccSubmit() {
   commit();
   dbInsert("commandes_clients", {
     ref, numero_bl_bc: newCC.numeroBlBc, client: newCC.client, filiale: newCC.filiale, type: newCC.type, objet: newCC.objet, description: newCC.description,
-    quantite: newCC.quantite, regime: newCC.regime, produit_carburant: newCC.produitCarburant, destination: newCC.destination, lieu_livraison: newCC.lieuLivraison, transporteur: newCC.transporteur,
-    transporteur_nom: (newCC.transporteursNoms || []).join(" | "), chauffeur: newCC.chauffeur, camion: newCC.camion, montant: newCC.montant, statut: "attente_comptable_seuil", jours: 0,
+    quantite: quantiteValidee, regime: newCC.regime, produit_carburant: newCC.produitCarburant, destination: newCC.destination, lieu_livraison: newCC.lieuLivraison, transporteur: newCC.transporteur,
+    transporteur_nom: (newCC.transporteursNoms || []).join(" | "), chauffeur: newCC.chauffeur, camion: newCC.camion, montant: montantValide, statut: "attente_comptable_seuil", jours: 0,
     equipe: null, citernes: [], motif: null, piece_jointe: newCC.pieceJointe, date_creation: newCC.dateCreation,
   }).then((inserted) => {
     if (inserted) { newCC.id = inserted.id; commit(); }

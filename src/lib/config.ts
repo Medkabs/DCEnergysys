@@ -20,7 +20,11 @@ export const ENTREPRISE = {
 };
 
 /** Real DC Energy letterhead (A4 background) used on GAPD letters. */
-export const DC_ENERGY_LETTERHEAD_URL = "/dc-energy-letterhead.jpg";
+export function publicAssetUrl(path: string): string {
+  return `${import.meta.env.BASE_URL}${path.replace(/^\/+/, "")}`;
+}
+
+export const DC_ENERGY_LETTERHEAD_URL = publicAssetUrl("dc-energy-letterhead.jpg");
 export function letterheadAbsoluteUrl(): string {
   return new URL(DC_ENERGY_LETTERHEAD_URL, window.location.origin).href;
 }

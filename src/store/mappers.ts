@@ -163,6 +163,7 @@ export function fromDbGapd(r: any) {
     titulaireCompte: r.titulaire_compte, numeroCompte: r.numero_compte,
     institutionBeneficiaire: r.institution_beneficiaire, statut: r.statut,
     lettreStatut: r.lettre_statut || "non_redigee", dateEnvoiDG: r.date_envoi_dg, dgSignePar: r.dg_signe_par, dgSigneLe: r.dg_signe_le, dgCode: r.dg_code,
+    controleStatut: r.controle_statut || "attente", controleValidePar: r.controle_valide_par, controleValideLe: r.controle_valide_le,
   };
 }
 export function fromDbFactureTransport(r: any) {

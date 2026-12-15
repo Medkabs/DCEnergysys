@@ -6,7 +6,7 @@ import { filterMenuForPosition } from "@/store/positionAccess";
  * DC Energy roles & navigation — the DC Energy variant of every direction menu of the original tool.
  * Badge keys map to the counters in app/badges.ts.
  */
-export type BadgeKey = "badge" | "badge2" | "badge3" | "badge4" | "badge5" | "badge6" | "badge7" | "badge8" | "badge10";
+export type BadgeKey = "badge" | "badge2" | "badge3" | "badge4" | "badge5" | "badge6" | "badge7" | "badge10";
 export interface MenuItem {
   id: string; label: string; badge?: BadgeKey;
   /** DG/DGA only — direction whose screen this item opens (id is then "<dir>:<view>"). */
@@ -255,13 +255,13 @@ function controleMenu(): MenuGroup[] {
       { id: "contrats_travail_a_valider", label: "Contrats de travail à valider" }, { id: "fournisseurs_a_valider", label: "Fournisseurs à valider" },
       { id: "conges_a_valider", label: "Congés à viser" },
       { id: "seuils_a_valider", label: "Dépassements de seuil de créance", badge: "badge5" },
-      { id: "bc_a_viser", label: "Bons de commande à viser (carburant)", badge: "badge8" },
+      { id: "bc_a_viser", label: "Bons de commande — consultation (carburant)" },
       { id: "commandes_vente_a_valider", label: "Commandes clients (ancien circuit) à contrôler" },
       { id: "rapprochements_a_valider", label: "Rapprochements bancaires à valider" },
       { id: "modifs_apres_coup", label: "Modifications après coup" },
       { id: "investigations_ci", label: "Investigations" },
     ] },
-    { group: "Supervision Comptabilité", items: [{ id: "controle_cheques_virements", label: "Chèques & virements — consultation" }, { id: "controle_gapd", label: "GAPD — consultation" }] },
+    { group: "Supervision Comptabilité", items: [{ id: "controle_cheques_virements", label: "Chèques & virements — consultation" }, { id: "controle_gapd", label: "GAPD à valider" }] },
     { group: "Anti-fraude — Carburant", items: [
       { id: "antifraude_action", label: "Pilotage anti-fraude" },
       { id: "stock_temps_reel", label: "Stock en temps réel" },

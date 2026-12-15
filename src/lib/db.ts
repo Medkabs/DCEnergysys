@@ -16,6 +16,20 @@ import { formatVisaLockError } from "./visaErrors";
 export type Row = Record<string, any>;
 export interface DbResult<T = any> { data: T | null; error: { message: string; code?: string } | null }
 
+const NUMERIC_FIELDS: Record<string, string[]> = {
+  commandes_clients: ["quantite", "montant"],
+};
+
+function invalidNumericField(table: string, row: Row): string | null {
+  for (const field of NUMERIC_FIELDS[table] ?? []) {
+    const value = row[field];
+    if (value !== null && value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) {
+      return field;
+    }
+  }
+  return null;
+}
+
 export interface SelectOptions {
   eq?: Record<string, any>;
   ilike?: [string, string];
@@ -62,6 +76,11 @@ export async function dbSelect(table: string, opts?: SelectOptions): Promise<DbR
 }
 
 export async function dbUpdate(table: string, ref: any, patch: Row, refCol?: string): Promise<boolean> {
+  const invalidField = invalidNumericField(table, patch);
+  if (invalidField) {
+    toast(`Mise à jour bloquée : ${invalidField} doit être un nombre.`);
+    return false;
+  }
   const col = refCol || "ref";
   const { data, error } = await sb.from(table).update(versBase(patch)).eq(col, ref).select();
   if (error) {
@@ -78,6 +97,11 @@ export async function dbUpdate(table: string, ref: any, patch: Row, refCol?: str
 }
 
 export async function dbInsert(table: string, row: Row): Promise<Row | null> {
+  const invalidField = invalidNumericField(table, row);
+  if (invalidField) {
+    toast(`Enregistrement bloqué : ${invalidField} doit être un nombre.`);
+    return null;
+  }
   const { data, error } = await sb.from(table).insert(versBase(row)).select().single();
   if (error) {
     console.error(error);

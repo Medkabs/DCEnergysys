@@ -62,7 +62,6 @@ const COUNTERS: Record<BadgeKey, (dir: string) => number> = {
   badge5: (dir) => (dir === "controle" ? scoped(DATA.commandesClients).filter((c: any) => c.statut === "attente_controle_seuil").length : 0),
   badge6: (dir) => (dir === "controle" ? scoped(DATA.demandes).filter((d: any) => d.statut === "attente_validation_fournisseur").length : 0),
   badge7: (dir) => (dir === "dg" ? scoped(DATA.demandes).filter((d: any) => d.statut === "attente_validation_dg_fournisseur").length : 0),
-  badge8: (dir) => (dir === "controle" ? scoped(DATA.commandesClients).filter((c: any) => c.statut === "attente_controle_bc").length : 0),
   badge10: (dir) =>
     dir === "achats"
       ? scoped(DATA.paiements).filter((p: any) => p.statut === "attente_achats_justificatif").length +

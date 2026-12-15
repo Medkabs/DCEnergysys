@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Check, Moon, Sun } from "lucide-react";
+import { publicAssetUrl } from "@/lib/config";
 import { applyTheme, getTheme, previewTheme, type ThemeMode } from "./theme";
 
 const CHOIX: { mode: ThemeMode; label: string; detail: string; ic: typeof Sun }[] = [
@@ -98,7 +99,7 @@ export function ThemeChoice({ onChoisi }: { onChoisi: () => void }) {
       <div className="auth-grain" aria-hidden="true" />
 
       <div className="tc-inner">
-        <img className="tc-logo" src="/dc-energy-logo-clear.png" alt="DC Energy" />
+        <img className="tc-logo" src={publicAssetUrl("dc-energy-logo-clear.png")} alt="DC Energy" />
         <h1>Choisissez votre ambiance</h1>
         <p className="tc-sub">Survolez une option pour la prévisualiser. Vous pourrez la changer à tout moment dans l'application.</p>
 

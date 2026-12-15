@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Eye, EyeOff, History, KeyRound, Lock, Mail, Moon, ShieldCheck, Sun, UsersRound } from "lucide-react";
 import { login } from "@/store/session";
+import { publicAssetUrl } from "@/lib/config";
 import { MotDePasseOublie } from "./MotDePasse";
 import { toggleTheme, useTheme } from "./theme";
 
@@ -45,7 +46,7 @@ export function Login({ onRevoirIntro }: { onRevoirIntro?: () => void }) {
       <main className="auth-card">
         <span className="auth-rim l" aria-hidden="true" />
         <span className="auth-rim r" aria-hidden="true" />
-        <img className="auth-logo" src="/dc-energy-logo-clear.png" alt="DC Energy" />
+        <img className="auth-logo" src={publicAssetUrl("dc-energy-logo-clear.png")} alt="DC Energy" />
         <h1 className={oubli ? "long" : undefined}>{oubli ? "Mot de passe oublié" : "Connexion"}</h1>
         <p className="auth-sub">
           {oubli
