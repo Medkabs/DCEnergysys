@@ -14,7 +14,7 @@ import {
   blAjouterCiterne, blImprimer, blQuantiteRepartie, blQuantiteTotale, blReporterReliquat, blSetChamp, blSetQuantite,
   blSupprimerCiterne, blToggleLivre, commercialRejeterCommande, comptableConfirmerCommandeClient,
   comptableRefuserCommandeClient, comptableTransmettreDepassementSeuil,
-  controleRejeterBC, controleRejeterCommandeClientVente, controleRejeterSeuilDepasse,
+  controleRejeterCommandeClientVente, controleRejeterSeuilDepasse,
   dgRejeterCommandeClient, migrerCommandeVersNouveauCircuit, operationsPriseEnCharge,
 } from "./actions";
 
@@ -30,11 +30,11 @@ function nomTransporteur(t: any): string {
 /* ---- Rejet / refus d'une commande ---- */
 const REJECT_TITLES: Record<string, string> = {
   commercial: "Rejeter la commande", dg: "Refuser la commande", controle: "Refuser la commande",
-  controle_seuil: "Refuser le dépassement de seuil", controle_bc: "Refuser le bon de commande",
+  controle_seuil: "Refuser le dépassement de seuil",
 };
 const REJECT_MOTIF_TXT: Record<string, string> = {
   commercial: "(transmis au client)", dg: "(retour aux Opérations)", controle: "(retour aux Opérations)",
-  controle_seuil: "(retour à la Direction Commerciale)", controle_bc: "(bon de commande non conforme — retour à la Direction Commerciale)",
+  controle_seuil: "(retour à la Direction Commerciale)",
 };
 function RejectCommandeModal({ commandeId, kind }: { commandeId: string; kind: string }) {
   const c = findCommande(commandeId);
@@ -46,7 +46,6 @@ function RejectCommandeModal({ commandeId, kind }: { commandeId: string; kind: s
     else if (kind === "dg") dgRejeterCommandeClient(commandeId, m);
     else if (kind === "controle") controleRejeterCommandeClientVente(commandeId, m);
     else if (kind === "controle_seuil") controleRejeterSeuilDepasse(commandeId, m);
-    else if (kind === "controle_bc") controleRejeterBC(commandeId, m);
     else comptableRefuserCommandeClient(commandeId, m);
   };
   if (!c) return null;
@@ -61,7 +60,7 @@ function RejectCommandeModal({ commandeId, kind }: { commandeId: string; kind: s
     </Modal>
   );
 }
-/** kind: "commercial", "seuil", "controle", "controle_seuil", "controle_bc" ou "dg". */
+/** kind: "commercial", "seuil", "controle", "controle_seuil" ou "dg". */
 export function openRejectCommandeModal(commandeId: string, kind: string) {
   openModal(<RejectCommandeModal commandeId={commandeId} kind={kind} />);
 }
@@ -377,9 +376,9 @@ function CommandeClientEditModal({ idOrRef }: { idOrRef: string }) {
     }
     if (nouveauBc) { c.pieceJointe = nouveauBc; patch.piece_jointe = c.pieceJointe; }
     if (estBcRefusee) {
-      c.statut = "attente_controle_bc"; c.motif = null; c.jours = 0;
+      c.statut = "attente_comptable_seuil"; c.motif = null; c.jours = 0;
       patch.statut = c.statut; patch.motif = c.motif; patch.jours = c.jours;
-      toast(`${c.ref} corrigée — renvoyée au Contrôle Interne pour nouveau visa.`);
+      toast(`${c.ref} corrigée — renvoyée à la Comptabilité pour une nouvelle vérification.`);
     } else {
       toast(`${c.ref} mis à jour.`);
     }
@@ -391,7 +390,7 @@ function CommandeClientEditModal({ idOrRef }: { idOrRef: string }) {
     <Modal
       width={600}
       title={`Modifier — ${c.ref}`}
-      footer={<><button className="btn ghost" onClick={closeModal}>Annuler</button><button className="btn gold" onClick={submit}>{estBcRefusee ? "Corriger & renvoyer au Contrôle Interne" : "Enregistrer"}</button></>}
+      footer={<><button className="btn ghost" onClick={closeModal}>Annuler</button><button className="btn gold" onClick={submit}>{estBcRefusee ? "Corriger & renvoyer à la Comptabilité" : "Enregistrer"}</button></>}
     >
       {estBcRefusee ? (
         <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 8, background: "var(--red-bg)", color: "var(--red-dark)", fontSize: 13 }}>

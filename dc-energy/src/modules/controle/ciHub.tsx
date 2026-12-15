@@ -41,7 +41,6 @@ const VIEW_DEEP: Record<string, string> = {
   GAPD: "controle_gapd",
   Décaissement: "decaissement_a_verifier",
   "Seuil créance": "seuils_a_valider",
-  "BC carburant": "bc_a_viser",
   "Commande vente": "commandes_vente_a_valider",
   "Fournisseur achat": "fournisseur_achat_a_valider",
   Contrat: "contrats_a_valider",
@@ -116,13 +115,6 @@ export function collectCiInbox(): CiInboxItem[] {
         id: `seu-${c.id}`, ref: c.ref, type: "Seuil créance", titre: c.client || c.ref,
         detail: "Dépassement de seuil de créance", view: "seuils_a_valider", montant: c.montant,
         jours: ageJours(depuis), retard: delaiCIDepasse(depuis, "24h"), openRef: c.ref,
-      });
-    }
-    if (c.statut === "attente_controle_bc") {
-      push({
-        id: `bc-${c.id}`, ref: c.ref, type: "BC carburant", titre: c.client || c.ref,
-        detail: "Bon de commande à viser", view: "bc_a_viser", montant: c.montant,
-        jours: ageJours(c.dateCreation), retard: delaiCIDepasse(c.dateCreation, "24h"), openRef: c.ref,
       });
     }
     if (c.statut === "attente_controle_interne_vente") {
@@ -547,7 +539,7 @@ function Dossier360Modal({ refKey }: { refKey: string }) {
             <button type="button" className="btn gold" onClick={() => { closeModal(); openControleModal(b.paiement.id); }}>Vérifier l'AP</button>
           ) : null}
           {b.demande ? <button type="button" className="btn ghost" onClick={() => { closeModal(); go("da_view"); }}>DA</button> : null}
-          {b.commande ? <button type="button" className="btn ghost" onClick={() => { closeModal(); go(b.commande.statut === "attente_controle_bc" ? "bc_a_viser" : "seuils_a_valider"); }}>Commande</button> : null}
+          {b.commande ? <button type="button" className="btn ghost" onClick={() => { closeModal(); go("bc_a_viser"); }}>Commande</button> : null}
         </>
       }
     >

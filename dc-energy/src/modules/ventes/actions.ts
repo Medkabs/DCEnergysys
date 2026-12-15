@@ -15,6 +15,7 @@ import { controleNePeutPasDecider, logValidation } from "@/modules/manuel/manuel
 import { recordWorkflowApproval, workflowServerActive } from "@/lib/workflowApproval";
 import { openBLModal, openDestinationLivraisonModal } from "./modals";
 import { prevenirDG } from "@/lib/notifierDG";
+import { controleSeuilsCommande } from "@/store/clientSettings";
 
 function findCommande(id: string): any {
   return DATA.commandesClients.find((x: any) => x.id === id);
@@ -120,6 +121,14 @@ export function isCarburantDCEnergy(c: any): boolean {
 /* ---- Commandes clients : seuil de créance Comptabilité ---- */
 export function comptableConfirmerCommandeClient(id: string) {
   const c = findCommande(id);
+  const controle = controleSeuilsCommande(c);
+
+  if (controle.depasse) {
+    toast(`${c.ref} — dépassement détecté. Transmission obligatoire au Contrôle Interne.`);
+    comptableTransmettreDepassementSeuil(id);
+    return;
+  }
+
   const prev = { statut: c.statut, jours: c.jours, comptableSeuilValidePar: c.comptableSeuilValidePar, comptableSeuilValideLe: c.comptableSeuilValideLe };
   c.statut = "attente_dg_final"; c.jours = 0;
   c.comptableSeuilValidePar = currentPerson(); c.comptableSeuilValideLe = todayISOGuinee();
@@ -146,53 +155,14 @@ export function comptableTransmettreDepassementSeuil(id: string) {
 export function controleValiderSeuilDepasse(id: string) {
   const c = findCommande(id);
   if (isCarburantDCEnergy(c) && !c.pieceJointe) { toast(`${c.ref} — aucun bon de commande joint. Rejetez le dépassement.`); return; }
-  const prev = { statut: c.statut, jours: c.jours, controleSeuilValidePar: c.controleSeuilValidePar, controleSeuilValideLe: c.controleSeuilValideLe, bcVisePar: c.bcVisePar, bcViseLe: c.bcViseLe };
+  const prev = { statut: c.statut, jours: c.jours, controleSeuilValidePar: c.controleSeuilValidePar, controleSeuilValideLe: c.controleSeuilValideLe };
   c.statut = "attente_operations"; c.jours = 0;
   c.controleSeuilValidePar = currentPerson(); c.controleSeuilValideLe = todayISOGuinee();
-  // The dossier is already being examined: the attached purchase order is visa'd in the same action.
-  if (isCarburantDCEnergy(c) && !c.bcVisePar) { c.bcVisePar = currentPerson(); c.bcViseLe = todayISOGuinee(); }
   logValidation({ dossier: c.ref, action: "Dépassement de seuil validé", montant: c.montant });
   toast(`${c.ref} — dépassement de seuil validé par le Contrôle Interne, transmise aux Opérations.`);
   commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, controle_seuil_valide_par: c.controleSeuilValidePar, controle_seuil_valide_le: c.controleSeuilValideLe, bc_vise_par: c.bcVisePar, bc_vise_le: c.bcViseLe }).then((ok) => {
+  dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, controle_seuil_valide_par: c.controleSeuilValidePar, controle_seuil_valide_le: c.controleSeuilValideLe }).then((ok) => {
     if (!ok) { Object.assign(c, prev); toast(`Échec — la validation de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
-}
-/* ---- Commandes clients carburant : visa du bon de commande par le Contrôle Interne ---- */
-export async function controleViserBC(id: string) {
-  const c = findCommande(id);
-  if (!c.pieceJointe) { toast(`${c.ref} n'a aucun document joint. Rejetez le bon de commande.`); return; }
-  if (controleNePeutPasDecider(c.ref, c.creePar)) return;
-  const prev = { statut: c.statut, jours: c.jours, bcVisePar: c.bcVisePar, bcViseLe: c.bcViseLe };
-  const patch = {
-    statut: "attente_operations",
-    jours: 0,
-    bc_vise_par: currentPerson(),
-    bc_vise_le: todayISOGuinee(),
-  };
-  const ok = await dbUpdate("commandes_clients", c.ref, patch);
-  if (!ok) {
-    toast(`Échec — le visa de ${c.ref} n'a pas été enregistré, réessaie.`);
-    return;
-  }
-  c.statut = "attente_operations"; c.jours = 0;
-  c.bcVisePar = patch.bc_vise_par; c.bcViseLe = patch.bc_vise_le;
-  logValidation({ dossier: c.ref, action: "Bon de commande visé", montant: c.montant });
-  toast(`${c.ref} — bon de commande vérifié et visé, transmise aux Opérations.`);
-  commit();
-  void prev;
-}
-export function controleRejeterBC(id: string, motif?: string) {
-  const c = findCommande(id);
-  if (!String(motif || "").trim()) { toast("Le refus du bon de commande exige un motif."); return; }
-  const prev = { statut: c.statut, motif: c.motif, jours: c.jours };
-  c.statut = "refusee_bc"; c.motif = String(motif).trim(); c.jours = 0;
-  logValidation({ dossier: c.ref, action: "Bon de commande refusé", montant: c.montant, motif: c.motif });
-  toast(`${c.ref} refusée — bon de commande non conforme, retour à la Direction Commerciale.`);
-  closeModal();
-  commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, motif: c.motif, jours: c.jours }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — le refus de ${c.ref} n'a pas été enregistré, réessaie.`); commit(); }
   });
 }
 export function controleRejeterSeuilDepasse(id: string, motif?: string) {

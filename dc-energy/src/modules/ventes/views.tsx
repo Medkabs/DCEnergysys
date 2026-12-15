@@ -10,7 +10,7 @@ import { controleSeuilsCommande } from "@/store/clientSettings";
 import {
   commandeTransporteursBloques, commercialValiderCommande, comptableConfirmerCommandeClient,
   controleValiderCommandeClientVente, controleValiderSeuilDepasse,
-  controleViserBC, dgValiderCommandeClient, supprimerCommandeClient,
+  dgValiderCommandeClient, supprimerCommandeClient,
 } from "./actions";
 import { openCommandeClientEditModal, openMigrerCommandeModal, openRejectCommandeModal, openSeuilModal } from "./modals";
 import { VisaLigne } from "@/modules/dg/decisionAck";
@@ -231,49 +231,88 @@ export function ViewControle_seuilsAValider() {
   );
 }
 
-/* ---- Contrôle Interne : visa des bons de commande carburant (anti-fraude) ---- */
+/* ---- Contrôle Interne : consultation des bons de commande ---- */
 export function ViewControle_bcAValider() {
   const data = useData();
-  const list = scoped<any>(data.commandesClients).filter((c: any) => c.statut === "attente_controle_bc");
-  const traitees = scoped<any>(data.commandesClients).filter((c: any) => c.bcVisePar)
-    .sort((a: any, b: any) => new Date(b.bcViseLe || 0).getTime() - new Date(a.bcViseLe || 0).getTime()).slice(0, 30);
+  const commandes = scoped<any>(data.commandesClients)
+    .sort(
+      (a: any, b: any) =>
+        new Date(b.dateCreation || 0).getTime() -
+        new Date(a.dateCreation || 0).getTime()
+    );
+
   return (
     <>
-      <Panel title="Bons de commande à viser — carburant (DC Energy)" count={`${list.length} en attente`}>
-        <div className="rowsub" style={{ marginBottom: 10 }}>Avant toute prise en charge par les Opérations (et donc toute émission de BL), le Contrôle Interne doit ouvrir le bon de commande joint, vérifier son authenticité et sa cohérence avec la commande saisie, puis le viser. Tant qu'il n'est pas visé, la commande reste bloquée ici et aucun BL ne peut être créé.</div>
+      <Panel
+        title="Consultation des commandes — DC Energy"
+        count={`${commandes.length} commande${pl(commandes.length)}`}
+      >
+        <div className="rowsub" style={{ marginBottom: 10 }}>
+          Consultation uniquement : le Contrôle Interne peut examiner les
+          commandes de sa filiale, leurs pièces jointes et les informations associées.
+          Aucun visa, rejet ou blocage n'est effectué depuis cette section.
+        </div>
+
         <TableWrap>
           <table>
-            <thead><tr><th>Référence</th><th>Commande</th><th>Client</th><th>Montant</th><th>Bon de commande joint</th><th></th></tr></thead>
+            <thead>
+              <tr>
+                <th>Référence</th>
+                <th>Commande</th>
+                <th>Client</th>
+                <th>Montant</th>
+                <th>Date</th>
+                <th>Bon de commande joint</th>
+                <th>Statut</th>
+                <th>Visa historique</th>
+              </tr>
+            </thead>
+
             <tbody>
-              {list.length === 0 ? <EmptyRow cols={6}>Aucun bon de commande en attente de visa.</EmptyRow> : null}
-              {list.map((c: any) => (
+              {commandes.length === 0 ? (
+                <EmptyRow cols={8}>
+                  Aucun bon de commande disponible.
+                </EmptyRow>
+              ) : null}
+
+              {commandes.map((c: any) => (
                 <tr key={c.id}>
                   <td className="ref">{c.ref}</td>
-                  <td><div className="rowtitle">{c.objet}</div><div className="rowsub">{c.quantite || ""}{c.destination ? ` · ${c.destination}` : ""}{c.numeroBlBc ? ` · N° BC client ${c.numeroBlBc}` : ""}</div></td>
-                  <td className="rowtitle">{c.client}<DelaiCI depuis={c.dateCreation} delai="24h" /></td>
-                  <td className="amount">{fmtGNF(c.montant)}</td>
-                  <td>{c.pieceJointe ? <Chip value={c.pieceJointe} /> : <AucunDocument />}</td>
+
                   <td>
-                    <button className="btn gold sm" onClick={() => void controleViserBC(c.id)}>Viser</button>{" "}
-                    <button className="btn danger sm" onClick={() => openRejectCommandeModal(c.id, "controle_bc")}>Rejeter</button>
+                    <div className="rowtitle">{c.objet}</div>
+                    <div className="rowsub">
+                      {c.quantite || ""}
+                      {c.destination ? ` · ${c.destination}` : ""}
+                      {c.numeroBlBc
+                        ? ` · N° BC client ${c.numeroBlBc}`
+                        : ""}
+                    </div>
                   </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
-      </Panel>
-      <Panel title="Historique" count={`${traitees.length} bon${pl(traitees.length)} de commande visé${pl(traitees.length)}`}>
-        <TableWrap>
-          <table>
-            <thead><tr><th>Référence</th><th>Date</th><th>Client</th><th>Bon de commande joint</th><th>Visé par</th></tr></thead>
-            <tbody>
-              {traitees.length === 0 ? <EmptyRow cols={5}>Aucun historique.</EmptyRow> : null}
-              {traitees.map((c: any) => (
-                <tr key={c.id}>
-                  <td className="ref">{c.ref}</td><td className="rowsub">{c.bcViseLe || "—"}</td><td>{c.client}</td>
-                  <td>{c.pieceJointe ? <Chip value={c.pieceJointe} /> : <AucunDocument />}</td>
-                  <td className="rowsub">{c.bcVisePar || "—"}</td>
+
+                  <td className="rowtitle">{c.client}</td>
+
+                  <td className="amount">{fmtGNF(c.montant)}</td>
+
+                  <td className="rowsub">
+                    {c.dateCreation || "—"}
+                  </td>
+
+                  <td>
+                    {c.pieceJointe ? (
+                      <Chip value={c.pieceJointe} />
+                    ) : (
+                      <AucunDocument />
+                    )}
+                  </td>
+
+                  <td className="rowsub">{c.statut || "—"}</td>
+
+                  <td className="rowsub">
+                    {c.bcVisePar
+                      ? `${c.bcVisePar} · ${c.bcViseLe || "—"}`
+                      : "Aucun visa enregistré"}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -45,7 +45,7 @@ const DG_DECISIONS_VIEWS = [
 /** File unique Contrôle — toutes les vues de la boîte CI. */
 const CI_FILE_VIEWS = [
   "attente", "ap_view", "da_view", "decaissement_a_verifier", "sorties_a_verifier",
-  "seuils_a_valider", "bc_a_viser", "commandes_vente_a_valider", "fournisseur_achat_a_valider", "contrats_a_valider",
+  "seuils_a_valider", "commandes_vente_a_valider", "fournisseur_achat_a_valider", "contrats_a_valider",
   "fournisseurs_a_valider", "employes_a_valider", "contrats_travail_a_valider",
   "rapprochements_a_valider", "conges_a_valider", "intl_fournisseurs", "intl_prix",
   "modifs_apres_coup", "appros_caisse", "audit_fraude_carburant",
