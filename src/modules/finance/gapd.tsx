@@ -577,48 +577,133 @@ export function gapdFileChange(stored: string) {
 }
 
 const GAPD_EMPTY = {
-  ref: "", typeProduit: "Gasoil", factureSonapRef: "", quantite: "", montant: "", banqueEmettrice: "", banqueBeneficiaire: "",
-  taux: "", duree: "", titulaireCompte: "", numeroCompte: "",
+  ref: "", typeProduit: "Gasoil", factureSonapRef: "", quantite: "", montant: "",
+  banqueEmettrice: "", banqueBeneficiaire: "", taux: "", duree: "",
+  titulaireCompte: "", numeroCompte: "",
 };
 
 function GapdModal() {
   const [f, setF] = useState<any>({ ...GAPD_EMPTY });
   const [pj, setPj] = useState("");
-  const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  const set = (k: string) => (e: any) =>
+    setF((prev: any) => ({ ...prev, [k]: e.target.value }));
+
+  const setInteger = (k: string) => (e: any) => {
+    const value = e.target.value.replace(/\D/g, "");
+    setF((prev: any) => ({ ...prev, [k]: value }));
+  };
+
+  const setDecimal = (k: string) => (e: any) => {
+    let value = e.target.value.replace(",", ".");
+    value = value.replace(/[^\d.]/g, "");
+
+    const parts = value.split(".");
+    if (parts.length > 2) {
+      value = parts[0] + "." + parts.slice(1).join("");
+    }
+
+    setF((prev: any) => ({ ...prev, [k]: value }));
+  };
+
   const txt = (k: string, label: string, placeholder: string, hint?: string) => (
     <Field label={label} hint={hint}>
       <input type="text" className="field-input" value={f[k]} onChange={set(k)} placeholder={placeholder} />
     </Field>
   );
+
+  const txtInteger = (
+    k: string,
+    label: string,
+    placeholder: string,
+    hint?: string,
+    suffix?: string
+  ) => (
+    <Field label={label} hint={hint}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <input
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          className="field-input"
+          value={f[k]}
+          onChange={setInteger(k)}
+          placeholder={placeholder}
+        />
+        {suffix && <span>{suffix}</span>}
+      </div>
+    </Field>
+  );
+
+  const txtDecimal = (k: string, label: string, placeholder: string) => (
+    <Field label={label}>
+      <input
+        type="text"
+        inputMode="decimal"
+        className="field-input"
+        value={f[k]}
+        onChange={setDecimal(k)}
+        placeholder={placeholder}
+      />
+    </Field>
+  );
+
   return (
     <Modal
       title="Nouveau dossier GAPD"
       sub="Garantie autonome de paiement différé — institution bénéficiaire : SONAP"
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <AsyncButton className="btn gold" busyLabel="Enregistrement..." onClick={() => gapdSubmit(f)}>Enregistrer</AsyncButton>
+        <AsyncButton
+          className="btn gold"
+          busyLabel="Enregistrement..."
+          onClick={() => gapdSubmit(f)}
+        >
+          Enregistrer
+        </AsyncButton>
       </>}
     >
       {txt("ref", "Numéro de référence du dossier", "Ex : GAPD-DCE-0142")}
+
       <Field label="Type de produit">
         <select className="field-input" value={f.typeProduit} onChange={set("typeProduit")}>
           <option value="Gasoil">Gasoil</option>
           <option value="Essence">Essence</option>
         </select>
       </Field>
+
       {txt("factureSonapRef", "Facture SONAP couverte (référence)", "Référence de la facture SONAP")}
-      {txt("quantite", "Quantité garantie (litres)", "Ex : 150000", "Cette quantité rejoindra le stock « en attente de mise à disposition » — SONAP livre souvent en plusieurs fois, parfois en retard.")}
+
+      {txtInteger(
+        "quantite",
+        "Quantité garantie (litres)",
+        "Ex : 150000",
+        "Cette quantité rejoindra le stock « en attente de mise à disposition » — SONAP livre souvent en plusieurs fois, parfois en retard.",
+        "L"
+      )}
+
       <Field label="Copie de la facture SONAP">
-        <FileDrop folder="gapd" value={pj} label="Cliquer pour joindre la facture SONAP (PDF, Word, Excel, CSV, photo…)"
-          onChange={(stored) => { setPj(stored); gapdFileChange(stored); }}
-          onClear={() => { setPj(""); gapdFileChange(""); }} />
+        <FileDrop
+          folder="gapd"
+          value={pj}
+          label="Cliquer pour joindre la facture SONAP (PDF, Word, Excel, CSV, photo…)"
+          onChange={(stored) => {
+            setPj(stored);
+            gapdFileChange(stored);
+          }}
+          onClear={() => {
+            setPj("");
+            gapdFileChange("");
+          }}
+        />
       </Field>
-      {txt("montant", "Montant (GNF) — doit correspondre à la facture SONAP", "Ex : 250000000")}
+
+      {txtInteger("montant", "Montant (GNF) — doit correspondre à la facture SONAP", "Ex : 250000000")}
+
       <Grid cols={2}>
         {txt("banqueEmettrice", "Banque émettrice", "Ex : Afriland First Bank")}
         {txt("banqueBeneficiaire", "Banque bénéficiaire", "Ex : NSIA Compte SONAP")}
-        {txt("taux", "Taux (%)", "Ex : 2.5")}
-        {txt("duree", "Durée de la garantie", "Ex : 3 mois")}
+        {txtDecimal("taux", "Taux (%)", "Ex : 2.5")}
+        {txtInteger("duree", "Durée de la garantie", "Ex : 3", undefined, "mois")}
         {txt("titulaireCompte", "Titulaire du compte adossé", "Ex : Dr Moustapha DOUMBOUYA")}
         {txt("numeroCompte", "Numéro du compte adossé", "Ex : 0101114206")}
       </Grid>
@@ -633,46 +718,121 @@ export function openGapdModal() {
 
 export async function gapdSubmit(form: any) {
   const v = (k: string) => String(form[k] ?? "").trim();
+
   const refSaisie = v("ref");
   const typeProduit = form.typeProduit || "Gasoil";
   const factureSonapRef = v("factureSonapRef");
-  const quantiteLitres = parseInt(v("quantite").replace(/\D/g, ""), 10) || 0;
-  const montant = v("montant").replace(/\D/g, "");
+  const quantiteLitres = Number(v("quantite"));
+  const montant = Number(v("montant"));
+  const tauxPct = Number(v("taux").replace(",", "."));
+  const dureeMois = Number(v("duree"));
+
   const banqueEmettrice = v("banqueEmettrice");
   const banqueBeneficiaire = v("banqueBeneficiaire");
-  const tauxPct = v("taux").replace(",", ".").replace(/[^\d.]/g, "");
-  const duree = v("duree");
   const titulaireCompte = v("titulaireCompte");
   const numeroCompte = v("numeroCompte");
-  if (!factureSonapRef || !quantiteLitres || !montant || !banqueEmettrice || !banqueBeneficiaire || !tauxPct || !duree || !titulaireCompte || !numeroCompte) {
+
+  if (
+    !factureSonapRef ||
+    !v("quantite") ||
+    !v("montant") ||
+    !v("taux") ||
+    !v("duree") ||
+    !banqueEmettrice ||
+    !banqueBeneficiaire ||
+    !titulaireCompte ||
+    !numeroCompte
+  ) {
     toast("Merci de compléter tous les champs.");
     return;
   }
+
+  if (!Number.isSafeInteger(quantiteLitres) || quantiteLitres <= 0) {
+    toast("La quantité doit être un nombre entier de litres supérieur à zéro.");
+    return;
+  }
+
+  if (!Number.isSafeInteger(montant) || montant <= 0) {
+    toast("Le montant doit être un nombre entier positif.");
+    return;
+  }
+
+  if (!Number.isFinite(tauxPct) || tauxPct < 0) {
+    toast("Le taux doit être un nombre valide.");
+    return;
+  }
+
+  if (!Number.isSafeInteger(dureeMois) || dureeMois <= 0) {
+    toast("La durée doit être un nombre entier de mois, par exemple 3.");
+    return;
+  }
+
   const ref = refSaisie || await nextRefFrais("gapd_dossiers", "GAPD-2026-", DATA.gapd);
+
   if ((DATA.gapd || []).some((x: any) => x.ref === ref)) {
     toast(`La référence ${ref} existe déjà — choisis une référence différente ou laisse le champ vide pour une génération automatique.`);
     return;
   }
+
   const pieceJointe = gapdPJ || "";
   const newG: any = {
-    ref, montant: parseInt(montant, 10), factureSonapRef, quantiteLitres, quantiteMiseADispositionCumulee: 0, pieceJointe, typeProduit, banqueEmettrice, banqueBeneficiaire,
-    tauxPct: parseFloat(tauxPct), duree, titulaireCompte, numeroCompte, institutionBeneficiaire: "SONAP", statut: "active",
-    lettreStatut: "non_redigee", dateEnvoiDG: null, dgSignePar: null, dgSigneLe: null, dgCode: null,
+    ref,
+    montant,
+    factureSonapRef,
+    quantiteLitres,
+    quantiteMiseADispositionCumulee: 0,
+    pieceJointe,
+    typeProduit,
+    banqueEmettrice,
+    banqueBeneficiaire,
+    tauxPct,
+    duree: dureeMois,
+    titulaireCompte,
+    numeroCompte,
+    institutionBeneficiaire: "SONAP",
+    statut: "active",
+    lettreStatut: "non_redigee",
+    dateEnvoiDG: null,
+    dgSignePar: null,
+    dgSigneLe: null,
+    dgCode: null,
   };
+
   const inserted = await dbInsert("gapd_dossiers", {
-    ref, montant: newG.montant, facture_sonap_ref: factureSonapRef, quantite_litres: quantiteLitres, quantite_mise_a_disposition_cumulee: 0,
-    piece_jointe: pieceJointe, type_produit: typeProduit,
-    banque_emettrice: banqueEmettrice, banque_beneficiaire: banqueBeneficiaire, taux_pct: newG.tauxPct, duree, titulaire_compte: titulaireCompte,
-    numero_compte: numeroCompte, institution_beneficiaire: "SONAP", statut: "active", lettre_statut: "non_redigee",
+    ref,
+    montant,
+    facture_sonap_ref: factureSonapRef,
+    quantite_litres: quantiteLitres,
+    quantite_mise_a_disposition_cumulee: 0,
+    piece_jointe: pieceJointe,
+    type_produit: typeProduit,
+    banque_emettrice: banqueEmettrice,
+    banque_beneficiaire: banqueBeneficiaire,
+    taux_pct: tauxPct,
+    duree: dureeMois,
+    titulaire_compte: titulaireCompte,
+    numero_compte: numeroCompte,
+    institution_beneficiaire: "SONAP",
+    statut: "active",
+    lettre_statut: "non_redigee",
   });
+
   if (!inserted) {
-    openErrorBanner(`Échec de l'enregistrement du dossier ${ref} — rien n'a été sauvegardé en base. Vérifie que la référence n'existe pas déjà en base, ou ouvre la console du navigateur (F12) pour le message d'erreur exact.`);
+    openErrorBanner(
+      `Échec de l'enregistrement du dossier ${ref} — rien n'a été sauvegardé en base. Vérifie que la référence n'existe pas déjà en base, ou ouvre la console du navigateur (F12) pour le message d'erreur exact.`
+    );
     return;
   }
+
   newG.id = inserted.id;
   DATA.gapd = DATA.gapd || [];
   DATA.gapd.push(newG);
+
   closeModal();
-  toast(`${ref} enregistré — ${fmtLitres(quantiteLitres)} de ${typeProduit} en attente de mise à disposition par SONAP.`);
+
+  toast(
+    `${ref} enregistré — ${fmtLitres(quantiteLitres)} de ${typeProduit} en attente de mise à disposition par SONAP.`
+  );
+
   commit();
 }
