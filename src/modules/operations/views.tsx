@@ -241,8 +241,8 @@ export function ViewOperations_gestionStock() {
   const gapdOuverts = (data.gapd || []).filter(
     (g: any) =>
       g.lettreStatut === "signee" &&
-      g.controleStatut === "valide" &&
-      (g.quantiteLitres - (g.quantiteMiseADispositionCumulee || 0)) > 0,
+      (Number(g.quantiteLitres || 0) -
+        Number(g.quantiteMiseADispositionCumulee || 0)) > 0,
   );
   const mouvements = (data.mouvementsStock || []).slice().reverse();
   return (
