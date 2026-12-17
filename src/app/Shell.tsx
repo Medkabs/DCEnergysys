@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { closeModal, Modal, openModal, toast } from "@/lib/ui";
 import { statutCommandeLabel, statutLabel } from "@/lib/statuts";
-import { useData } from "@/store/data";
+import { DATA, commit, useData } from "@/store/data";
 import { DIRECTION_LABELS, EXECUTIVE_DIRECTIONS, POSITION_LABELS, executiveDirectionLabel, type MenuItem } from "@/store/roles";
 import { loadUserPrefs } from "@/store/appConfig";
 import { useAuth } from "@/contexts/AuthContext";
@@ -17,7 +17,8 @@ import { eteindreEtDeconnecter } from "./tvOff";
 import { OUVERT_PAR_LIEN_RECUPERATION } from "@/lib/supabase";
 import { ChangePasswordModal, NouveauMotDePasseApresLienModal } from "./MotDePasse";
 import type { AppRole } from "@/types/auth";
-import { alertCount, badgeCount, countAlertsForViews, listAlerts } from "./badges";
+import { alertCount, badgeCount, countAlertsForViews, listAlerts, listNotificationHistory, type AppAlert } from "./badges";
+import { marquerNotificationLue, traiterNotificationPersistante } from "@/store/notifications";
 import { useDeviceAlerts } from "@/lib/deviceNotifications";
 import { resolveSearchTarget, runGlobalSearch } from "./globalSearch";
 import { AppelsHost, AppelsPickerHost, openAppelsPicker } from "./Appels";
@@ -387,6 +388,7 @@ const APP_ROLE_LABEL: Record<AppRole, string> = {
 function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: boolean }) {
   useData();
   const [open, setOpen] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
@@ -395,7 +397,41 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
   }, []);
   // Closed: count only. Open: reuse cached listAlerts for the panel.
   const count = alertCount(direction);
-  const items = open ? listAlerts(direction) : null;
+  const items = open ? (showHistory ? listNotificationHistory() : listAlerts(direction)) : null;
+
+  const ouvrirAlerte = (item: AppAlert) => {
+    setOpen(false);
+    go(item.view);
+    if (!item.notification) return;
+    void marquerNotificationLue(item.notification).then((readAt) => {
+      const current = (DATA.notifications || []).find((notification: any) => notification.id === item.notification?.id);
+      if (current && readAt) {
+        current.read_at = readAt;
+        commit();
+      }
+    }).catch((error) => {
+      console.error("[notification read]", error);
+      toast(error instanceof Error ? error.message : "La notification n'a pas pu être marquée comme lue.");
+    });
+  };
+
+  const traiterAlerte = async (item: AppAlert) => {
+    if (!item.notification) return;
+    try {
+      const processedAt = await traiterNotificationPersistante(item.notification);
+      const current = (DATA.notifications || []).find((notification: any) => notification.id === item.notification?.id);
+      if (current) {
+        current.status = "traitee";
+        current.processed_at = processedAt;
+      }
+      commit();
+      toast("Notification marquée comme traitée.");
+    } catch (error) {
+      console.error("[notification process]", error);
+      toast(error instanceof Error ? error.message : "Le traitement de la notification a échoué.");
+    }
+  };
+
   return (
     <div className="alerts-anchor" ref={ref}>
       <button
@@ -413,18 +449,30 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
         <div className="dropdown alerts" role="menu">
           <div className="dd-head">
             <div className="rowtitle">Alertes</div>
-            <div className="rowsub">{items.length ? `${items.length} activité${items.length > 1 ? "s" : ""} en attente` : "Aucune activité en attente"}</div>
+            <div className="rowsub">{showHistory ? `${items.length} notification${items.length === 1 ? "" : "s"} traitée${items.length === 1 ? "" : "s"}` : items.length ? `${items.length} activité${items.length > 1 ? "s" : ""} en attente` : "Aucune activité en attente"}</div>
           </div>
-          {items.length === 0 && <div className="alert-empty">Rien n'attend votre action pour le moment.</div>}
+          <div className="alert-tabs">
+            <button type="button" className={!showHistory ? "active" : ""} onClick={() => setShowHistory(false)}>En attente</button>
+            <button type="button" className={showHistory ? "active" : ""} onClick={() => setShowHistory(true)}>Historique</button>
+          </div>
+          {items.length === 0 && <div className="alert-empty">{showHistory ? "Aucune notification traitée." : "Rien n'attend votre action pour le moment."}</div>}
           {items.map((item) => (
-            <button key={item.id} type="button" className="alert-row" role="menuitem" onClick={() => { setOpen(false); go(item.view); }}>
-              <span>
-                <div className="rowtitle">{item.title}</div>
-                <div className="rowsub">{item.detail}</div>
-              </span>
-            </button>
+            <div key={item.id} className="alert-entry">
+              <button type="button" className="alert-row" role="menuitem" onClick={() => ouvrirAlerte(item)}>
+                <span>
+                  <div className="rowtitle">{item.title}</div>
+                  <div className="rowsub">{item.detail}</div>
+                </span>
+              </button>
+              {!showHistory && item.notification?.status === "active" &&
+                (item.notification.type === "workflow" || item.notification.type === "ordre_dg") && (
+                <button type="button" className="btn ghost sm alert-process" onClick={() => void traiterAlerte(item)}>
+                  Marquer comme traitée
+                </button>
+              )}
+            </div>
           ))}
-          {hasAttente && items.length > 0 && (
+          {!showHistory && hasAttente && items.length > 0 && (
             <button type="button" onClick={() => { setOpen(false); go("attente"); }}>Voir toute la file</button>
           )}
           <button type="button" className="alert-device" onClick={() => { setOpen(false); go("parametres"); }}>

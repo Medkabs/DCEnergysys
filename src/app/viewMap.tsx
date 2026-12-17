@@ -226,6 +226,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     decaissement: shared.ViewDecaissement,
     profils_clients: commercial.ViewClientsProfils,
     recouvrement: comptable.ViewComptable_recouvrement,
+    factures_clients: comptable.ViewCommercial_facturesClients,
     cheques_clients: () => <comptable.ViewComptable_chequesClients modeCommercial />,
     nouvelle_commande_client: ventes.ViewCommercial_nouvelleCommande,
     export: shared.ViewExport_generic,

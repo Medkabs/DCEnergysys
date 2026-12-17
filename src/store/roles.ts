@@ -293,6 +293,7 @@ function commercialMenu(): MenuGroup[] {
     ] },
     { group: "Clients", items: [
       { id: "bc_charges", label: "BC chargés par le transitaire" },
+      { id: "factures_clients", label: "Factures clients", badge: "badge2" },
       { id: "profils_clients", label: "Profils clients" },
       { id: "recouvrement", label: "Encaissements / Recouvrement" },
       { id: "cheques_clients", label: "Chèques clients reçus" },

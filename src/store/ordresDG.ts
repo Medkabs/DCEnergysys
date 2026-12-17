@@ -7,11 +7,12 @@
  * `setWriteObserver` (lib/db.ts) ; aucun écran n'a besoin d'être modifié.
  */
 import { setWriteObserver, dbInsert, type WriteEvent } from "@/lib/db";
-import { FILIALE } from "@/lib/config";
+import { FILIALE, SCOPE_KEY } from "@/lib/config";
 import { statutLabel } from "@/lib/statuts";
 import { DATA, commit, saveSetting } from "@/store/data";
 import { currentProfile, currentRole } from "@/store/session";
 import { envoyerAuxRoles } from "@/app/Messagerie";
+import { creerNotificationsOrdreDG, ordreDGNotificationKey } from "@/store/notifications";
 
 export type OrdreDG = {
   id: string;
@@ -25,6 +26,7 @@ export type OrdreDG = {
   detail?: string;
   dir: string;           // direction concernée (clé de rôle.direction)
   vuPar: { id: string; nom: string; ts: string }[];
+  prisEnComptePar?: { id: string; nom: string; ts: string }[];
 };
 
 /** Table → direction concernée + libellé métier. */
@@ -88,7 +90,6 @@ const DIR_LABEL: Record<string, string> = {
 };
 export function directionLabelOrdre(dir: string) { return DIR_LABEL[dir] || dir; }
 
-const MAX_ORDRES = 150;
 const recent = new Map<string, number>();
 
 export function listOrdresDG(): OrdreDG[] {
@@ -134,9 +135,14 @@ function onWrite(e: WriteEvent) {
     par, parRole: kind, table: e.table, ref, objet: info.objet, action, detail, dir: info.dir, vuPar: [],
   };
   const d = DATA as any;
-  d.ordresDG = [ordre, ...(d.ordresDG || [])].slice(0, MAX_ORDRES);
+  d.ordresDG = [ordre, ...(d.ordresDG || [])];
   commit();
-  void saveSetting("ordres_dg", d.ordresDG);
+  void (async () => {
+    if (!(await saveSetting("ordres_dg", d.ordresDG))) return;
+    await creerNotificationsOrdreDG(ordre.id, ROLES_BY_DIRECTION[ordre.dir] || [], vueDeOrdre(ordre));
+  })().catch((err) => {
+    console.error("[ordreDG] notifications", err);
+  });
   void dbInsert("journal_validations", {
     dossier: ref || info.objet, action: `Ordre ${kind} — ${info.objet} ${action}`, motif: detail || null,
     direction: "dg", filiale: FILIALE,
@@ -155,18 +161,26 @@ async function prevenirDirection(o: OrdreDG, selfId?: string) {
   }
 }
 
-/** Ordres visibles par le rôle courant (non-DG) et pas encore marqués « vu » par lui. */
+/** Ordres avec une notification persistante encore active pour le profil courant. */
 export function ordresPourMoi(direction: string, profileId?: string | null): OrdreDG[] {
-  return listOrdresDG().filter((o) => o.dir === direction && !(profileId && ordreVuPar(o, profileId)));
+  if (!profileId) return [];
+  const activeOrders = new Set(
+    ((DATA.notifications || []) as any[])
+      .filter((n) => n.profile_id === profileId && n.scope === SCOPE_KEY && n.status !== "traitee")
+      .map((n) => String(n.dedupe_key || ""))
+      .filter((key) => key.startsWith("ordre-dg:"))
+      .map((key) => key.slice("ordre-dg:".length)),
+  );
+  return listOrdresDG().filter((o) => o.dir === direction && activeOrders.has(o.id));
 }
 
-/** « Pris en compte » : mémorisé aussi localement pour rester fiable même si l'écriture partagée est refusée. */
+/** Accusé local de consultation, conservé si l'écriture partagée est temporairement refusée. */
 const VUS_KEY = (id: string) => `dce_ordres_vus_${id}`;
 function vusLocaux(profileId: string): string[] {
   try { return JSON.parse(localStorage.getItem(VUS_KEY(profileId)) || "[]"); } catch { return []; }
 }
 export function ordreVuPar(o: OrdreDG, profileId: string): boolean {
-  return o.vuPar.some((v) => v.id === profileId) || vusLocaux(profileId).includes(o.id);
+  return (o.vuPar || []).some((v) => v.id === profileId) || vusLocaux(profileId).includes(o.id);
 }
 
 export function ordreDGPourRef(ref: string): OrdreDG | undefined {
@@ -175,7 +189,8 @@ export function ordreDGPourRef(ref: string): OrdreDG | undefined {
 
 export function marquerOrdreVu(id: string) {
   const profile = currentProfile();
-  if (!profile?.id) return;
+  const role = currentRole();
+  if (!profile?.id || !role) return;
   const d = DATA as any;
   const o = (d.ordresDG || []).find((x: OrdreDG) => x.id === id);
   if (!o) return;
@@ -183,8 +198,23 @@ export function marquerOrdreVu(id: string) {
     const vus = vusLocaux(profile.id);
     if (!vus.includes(id)) localStorage.setItem(VUS_KEY(profile.id), JSON.stringify([...vus, id].slice(-500)));
   } catch { /* stockage indisponible */ }
+  o.vuPar = o.vuPar || [];
   if (o.vuPar.some((v: any) => v.id === profile.id)) { commit(); return; }
   o.vuPar.push({ id: profile.id, nom: currentRole().person, ts: new Date().toISOString() });
+  commit();
+  void saveSetting("ordres_dg", d.ordresDG);
+}
+
+export function marquerOrdrePrisEnCompte(id: string) {
+  const profile = currentProfile();
+  const role = currentRole();
+  if (!profile?.id || !role) return;
+  const d = DATA as any;
+  const o = (d.ordresDG || []).find((x: OrdreDG) => x.id === id);
+  if (!o || (role.key !== "administrateur" && role.direction !== o.dir)) return;
+  o.prisEnComptePar = o.prisEnComptePar || [];
+  if (o.prisEnComptePar.some((v) => v.id === profile.id)) return;
+  o.prisEnComptePar.push({ id: profile.id, nom: role.person, ts: new Date().toISOString() });
   commit();
   void saveSetting("ordres_dg", d.ordresDG);
 }

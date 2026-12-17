@@ -13,7 +13,12 @@ import { rattraperFacturationLivraisons } from "@/modules/ventes";
 import { contratActifPour } from "@/modules/commercial";
 import { repartitionCategorie, SimpleTablePanel } from "./helpers";
 import { comptableActionBtn, paiementStatutBadge, supprimerAutorisationPaiement } from "./paiements";
-import { creanceRelancer, imprimerFactureClient, openEncaisserModal } from "./creances";
+import {
+  creanceRelancer,
+  imprimerFactureClient,
+  openConfirmerEncaissementModal,
+  openSignalerPaiementModal,
+} from "./creances";
 import { renderTresoreriePanelInner } from "./tresorerie";
 
 function AlertItem({ ic, icCls, tt, ds }: { ic: string; icCls: string; tt: string; ds: string }) {
@@ -137,7 +142,9 @@ export function ViewComptable_dashboard() {
                         <td className="amount">{fmtGNF(solde)}</td>
                         <td>
                           <button className="btn ghost sm" onClick={() => creanceRelancer(c.ref)}>Relancer</button>{" "}
-                          <button className="btn gold sm" onClick={() => openEncaisserModal(c.ref || c.id)}>Encaisser</button>
+                          {c.paiementSignaleAt
+                            ? <button className="btn gold sm" onClick={() => openConfirmerEncaissementModal(c.ref)}>Encaisser</button>
+                            : <span className="rowsub">En attente du signalement Commercial</span>}
                         </td>
                       </tr>
                     );
@@ -220,20 +227,20 @@ function ModalitesContrat({ client }: { client: string }) {
     : <span className="rowsub" style={{ color: "var(--gold2-dark)" }}>⚠ Aucun contrat signé</span>;
 }
 
-/** Invoices generated when a BL is declared delivered, waiting to be printed (then moved to Recouvrement). */
+/** Invoices requiring printing or confirmation of a payment reported by Commercial. */
 export function ViewComptable_facturesClients() {
   useData();
-  const creances = scoped(DATA.creances).filter((c: any) => c.statut === "a_facturer");
+  const creances = scoped(DATA.creances).filter((c: any) => !c.factureImprimeeAt || c.paiementSignaleAt);
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Factures clients</h3><span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""} à imprimer</span></div>
-      <div className="rowsub" style={{ marginBottom: 10 }}>Générées automatiquement dès qu'un BL est déclaré livré chez le client. Imprimez la facture pour la transférer en Recouvrement.</div>
+      <div className="panel-head"><h3>Factures clients</h3><span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""} à suivre</span></div>
+      <div className="rowsub" style={{ marginBottom: 10 }}>Les factures sont partagées avec le Commercial. Imprimez-les et confirmez ici les paiements signalés avec leur justificatif.</div>
       <button className="btn ghost sm" style={{ marginBottom: 12 }} onClick={() => rattraperFacturationLivraisons()}><RefreshCw size={14} /> Générer les factures manquantes (livraisons déjà effectuées)</button>
       <TableWrap>
         <table>
-          <thead><tr><th>Référence</th><th>Client</th><th>Modalités (contrat)</th><th>Échéance</th><th>Montant</th><th></th></tr></thead>
+          <thead><tr><th>Référence</th><th>Client</th><th>Modalités (contrat)</th><th>Échéance</th><th>Montant</th><th>État / justificatif</th><th></th></tr></thead>
           <tbody>
-            {creances.length === 0 ? <EmptyRow cols={6}>Aucune facture en attente d'impression.</EmptyRow> : null}
+            {creances.length === 0 ? <EmptyRow cols={7}>Aucune facture à imprimer ou aucun paiement à confirmer.</EmptyRow> : null}
             {creances.map((c: any) => (
               <tr key={c.id || c.ref}>
                 <td className="ref">{c.ref}</td>
@@ -241,9 +248,102 @@ export function ViewComptable_facturesClients() {
                 <td><ModalitesContrat client={c.client} /></td>
                 <td>{c.echeance}</td>
                 <td className="amount">{fmtGNF(c.montant)}</td>
-                <td><button className="btn gold sm" onClick={() => imprimerFactureClient(c.ref)}>Imprimer</button></td>
+                <td>
+                  {c.paiementSignaleAt ? (
+                    <>
+                      <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>
+                        Paiement signalé · {fmtGNF(c.montantPaiementSignale || 0)}
+                      </span>
+                      <div className="rowsub" style={{ marginTop: 4 }}>
+                        <PJ value={c.preuvePaiementSignalee} label="Voir le justificatif" />
+                      </div>
+                    </>
+                  ) : c.statut === "a_facturer" ? (
+                    <span className="tag tag-neutral">À imprimer</span>
+                  ) : c.statut === "encaissee" ? (
+                    <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Encaissée</span>
+                  ) : (
+                    <span className="tag tag-neutral">À payer</span>
+                  )}
+                </td>
+                <td style={{ whiteSpace: "nowrap" }}>
+                  {!c.factureImprimeeAt && (
+                    <button className="btn ghost sm" onClick={() => imprimerFactureClient(c.ref)}>Imprimer</button>
+                  )}{" "}
+                  {c.paiementSignaleAt && (
+                    <button className="btn gold sm" onClick={() => openConfirmerEncaissementModal(c.ref)}>Encaisser</button>
+                  )}
+                </td>
               </tr>
             ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </div>
+  );
+}
+
+/** Commercial reports payment and attaches the cheque or other proof for Accounting to confirm. */
+export function ViewCommercial_facturesClients() {
+  useData();
+  const creances = scoped(DATA.creances);
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h3>Factures clients</h3>
+        <span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""}</span>
+      </div>
+      <div className="rowsub" style={{ marginBottom: 10 }}>
+        Signalez le paiement reçu et joignez la photo du chèque. L'encaissement ne sera définitif qu'après confirmation par la Comptabilité.
+      </div>
+      <TableWrap>
+        <table>
+          <thead><tr><th>Référence</th><th>Client</th><th>Échéance</th><th>Montant facture</th><th>Reste à payer</th><th>État / preuve</th><th></th></tr></thead>
+          <tbody>
+            {creances.length === 0 ? <EmptyRow cols={7}>Aucune facture client.</EmptyRow> : null}
+            {creances.map((c: any) => {
+              const montant = Number(c.montant) || 0;
+              const encaisse = Number(c.montantEncaisse) || 0;
+              const reste = Math.max(0, montant - encaisse);
+              const signale = Boolean(c.paiementSignaleAt);
+              const encaissee = c.statut === "encaissee";
+              return (
+                <tr key={c.id || c.ref}>
+                  <td className="ref">{c.ref}</td>
+                  <td className="rowtitle">{c.client}</td>
+                  <td>{c.echeance || "—"}</td>
+                  <td className="amount">{fmtGNF(montant)}</td>
+                  <td className="amount">{fmtGNF(reste)}</td>
+                  <td>
+                    {encaissee ? (
+                      <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>
+                        Encaissée {c.dateEncaissement || ""}
+                      </span>
+                    ) : signale ? (
+                      <>
+                        <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>
+                          Paiement signalé · {fmtGNF(c.montantPaiementSignale || 0)}
+                        </span>
+                        <div className="rowsub" style={{ marginTop: 4 }}>
+                          En attente de confirmation Comptable · <PJ value={c.preuvePaiementSignalee} label="Voir la preuve" />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="tag tag-neutral">À payer</span>
+                        {encaisse > 0 && <div className="rowsub" style={{ marginTop: 4 }}>Paiements confirmés : {fmtGNF(encaisse)}</div>}
+                        {c.retard > 0 && <div className="rowsub" style={{ color: "var(--red)" }}>Échue {c.retard} j</div>}
+                      </>
+                    )}
+                  </td>
+                  <td>
+                    {!encaissee && !signale && reste > 0 && (
+                      <button className="btn gold sm" onClick={() => openSignalerPaiementModal(c.ref)}>Signaler payé</button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </TableWrap>
@@ -257,7 +357,11 @@ export function ViewComptable_recouvrement({ consultation = false }: { consultat
   return (
     <div className="panel">
       <div className="panel-head"><h3>{consultation ? "Encaissements & recouvrement — consultation" : "Recouvrement"}</h3><span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""}</span></div>
-      <div className="rowsub" style={{ marginBottom: 10 }}>{consultation ? "Le Comptable DC Energy consulte cet écran. Les encaissements sont saisis par la Direction Commerciale." : "L'échéance de chaque facture est déterminée par les modalités de paiement du contrat signé avec le client."}</div>
+      <div className="rowsub" style={{ marginBottom: 10 }}>
+        {consultation
+          ? "Historique en consultation. Le Comptable confirme les paiements signalés par le Commercial dans Factures clients."
+          : "Le Commercial signale les paiements dans Factures clients; la Comptabilité les confirme avant encaissement."}
+      </div>
       <TableWrap>
         <table>
           <thead><tr><th>Référence</th><th>Client</th><th>Modalités (contrat)</th><th>Échéance</th><th>Montant</th><th>Statut</th><th></th></tr></thead>
@@ -281,7 +385,7 @@ export function ViewComptable_recouvrement({ consultation = false }: { consultat
                     : <span className="tag tag-neutral">À échoir</span>}
                   {c.statut !== "encaissee" && c.montantEncaisse > 0 ? <div className="rowsub" style={{ marginTop: 4, color: "var(--green-dark)" }}>Déjà encaissé : {fmtGNF(c.montantEncaisse)} — reste {fmtGNF(c.montant - c.montantEncaisse)}</div> : null}
                 </td>
-                <td>{!consultation && c.statut !== "encaissee" ? <button className="btn gold sm" onClick={() => openEncaisserModal(c.ref)}>Encaisser</button> : null}</td>
+                <td>{c.historiqueEncaissements?.length ? "Historique disponible" : "—"}</td>
               </tr>
             ))}
           </tbody>

@@ -7,7 +7,10 @@ import { ThemeChoice } from "@/app/ThemeChoice";
 import { Shell } from "@/app/Shell";
 import { SupabaseTest } from "@/pages/SupabaseTest";
 import { isModalOpen, ModalHost, ToastHost, toast } from "@/lib/ui";
-import { commit, dateTick, finishRealtimeBootstrap, loadAll, refreshHotTables, startRealtime, stopRealtime } from "@/store/data";
+import {
+  DATA, commit, dateTick, finishRealtimeBootstrap, loadAll, prepareNotificationsForProfile, refreshHotTables,
+  startRealtime, stopRealtime,
+} from "@/store/data";
 import { restoreSession, useSession } from "@/store/session";
 
 /**
@@ -26,7 +29,7 @@ function marquerAccueilVu() {
 }
 
 export default function App() {
-  const { status } = useSession();
+  const { status, profile } = useSession();
   const booted = useRef(false);
   const [hash, setHash] = useState(() => location.hash);
   const [accueil, setAccueil] = useState<"theme" | "intro" | null>(() => {
@@ -53,8 +56,10 @@ export default function App() {
   useEffect(() => {
     if (status !== "authenticated") {
       stopRealtime();
+      prepareNotificationsForProfile(null);
       return;
     }
+    prepareNotificationsForProfile(profile?.id || null);
     let cancelled = false;
     (async () => {
       await startRealtime(() => {
@@ -71,6 +76,7 @@ export default function App() {
       }
       if (cancelled) return;
       if (!loaded) toast("Certaines données essentielles ou les profils n'ont pas pu être chargés depuis Supabase. Vérifiez la connexion et les droits d'accès.");
+      else if (DATA.notificationsError) toast(`Les notifications n'ont pas pu être chargées : ${DATA.notificationsError}`);
     })();
     const clock = setInterval(() => dateTick(), 60_000);
     // Safety net only — realtime covers hot tables. Keep this sparse to avoid UI jank.
@@ -85,7 +91,7 @@ export default function App() {
       clearInterval(poll);
       stopRealtime();
     };
-  }, [status]);
+  }, [status, profile?.id]);
 
   if (hash === "#/supabase-test") return <SupabaseTest />;
 
