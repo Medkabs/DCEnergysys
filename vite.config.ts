@@ -7,7 +7,7 @@ export default defineConfig({
   base: '/DCEnergysys/',
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./dc-energy/src', import.meta.url)),
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   server: { port: 5180 },

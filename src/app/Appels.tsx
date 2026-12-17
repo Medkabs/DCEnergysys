@@ -1,0 +1,426 @@
+/* Interface des appels : sonnerie, fenêtre d'appel (audio / vidéo / groupe) et annuaire pour lancer un appel. */
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { Calendar, Check, Mic, MicOff, Phone, PhoneOff, Trash2, UserPlus, Users, Video, VideoOff, X } from "lucide-react";
+import {
+  accepterAppel, appelSnapshot, appelSubscribe, appelsSupportes, basculerCamera, basculerMicro, inviterAppel,
+  installerAppels, desinstallerAppels, lancerAppel, refuserAppel, terminerAppel, type AppelKind, type AppelPeer,
+} from "@/lib/appels";
+import {
+  creerReunion, labelReponse, reunionsAVenir, repondreReunion, resumeParticipants, supprimerReunion,
+  type Reunion, type ReunionReponse,
+} from "@/lib/reunions";
+import { makeInitials } from "@/lib/format";
+import { DATA, loadProfiles, useData } from "@/store/data";
+import { roleShortLabel } from "@/store/roles";
+import { currentProfile, currentRole } from "@/store/session";
+
+export function useAppel() {
+  return useSyncExternalStore(appelSubscribe, appelSnapshot);
+}
+
+type Personne = { id: string; nom: string; label: string };
+function annuaire(): Personne[] {
+  return (DATA.profilesComptes || [])
+    .filter((c: any) => c.actif !== false && c.id !== currentProfile()?.id)
+    .map((c: any) => ({ id: c.id, nom: c.full_name || c.email, label: roleShortLabel(c.role) }))
+    .sort((a: Personne, b: Personne) => a.nom.localeCompare(b.nom));
+}
+
+/* Sonnerie -------------------------------------------------------------- */
+function useSonnerie(actif: boolean) {
+  useEffect(() => {
+    if (!actif) return;
+    let ctx: AudioContext | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const bip = () => {
+      try {
+        ctx = ctx || new (window.AudioContext || (window as any).webkitAudioContext)();
+        [0, 0.35].forEach((delai) => {
+          const o = ctx!.createOscillator();
+          const g = ctx!.createGain();
+          o.frequency.value = 760;
+          g.gain.setValueAtTime(0.0001, ctx!.currentTime + delai);
+          g.gain.exponentialRampToValueAtTime(0.18, ctx!.currentTime + delai + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.0001, ctx!.currentTime + delai + 0.28);
+          o.connect(g).connect(ctx!.destination);
+          o.start(ctx!.currentTime + delai);
+          o.stop(ctx!.currentTime + delai + 0.3);
+        });
+      } catch { /* audio bloqué par le navigateur */ }
+    };
+    bip();
+    timer = setInterval(bip, 2200);
+    return () => {
+      if (timer) clearInterval(timer);
+      void ctx?.close().catch(() => {});
+    };
+  }, [actif]);
+}
+
+/* Tuile vidéo ------------------------------------------------------------ */
+function Tuile({ nom, stream, local, video, etat }: { nom: string; stream: MediaStream | null; local?: boolean; video: boolean; etat?: AppelPeer["etat"] }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream;
+  }, [stream]);
+  const avecImage = video && !!stream?.getVideoTracks().some((t) => t.enabled && t.readyState === "live");
+  return (
+    <div className={`appel-tuile ${local ? "local" : ""}`}>
+      <video ref={ref} autoPlay playsInline muted={!!local} className={avecImage ? "" : "appel-video-cachee"} />
+      {!avecImage && <div className="appel-avatar">{makeInitials(nom)}</div>}
+      <div className="appel-nom">
+        {nom}{local ? " (moi)" : ""}
+        {etat === "connexion" ? " — connexion…" : etat === "echec" ? " — connexion perdue" : ""}
+      </div>
+    </div>
+  );
+}
+
+function Duree({ debut }: { debut: number | null }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (!debut) return <span>Appel en cours…</span>;
+  const s = Math.floor((Date.now() - debut) / 1000);
+  return <span>{String(Math.floor(s / 60)).padStart(2, "0")}:{String(s % 60).padStart(2, "0")}</span>;
+}
+
+/* Hôte monté une fois dans le Shell -------------------------------------- */
+export function AppelsHost() {
+  const a = useAppel();
+  const data = useData();
+  const [ajout, setAjout] = useState(false);
+  const profil = currentProfile();
+  const nomMoi = currentRole()?.person || profil?.full_name || profil?.email || "";
+
+  useEffect(() => {
+    if (!profil?.id) return;
+    installerAppels(profil.id, nomMoi);
+    return () => desinstallerAppels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profil?.id]);
+
+  useSonnerie(a.phase === "entrant" || a.phase === "sortant");
+  useEffect(() => { if (a.phase === "idle") setAjout(false); }, [a.phase]);
+
+  if (a.phase === "idle") return null;
+  const video = a.kind === "video";
+  const dejaDans = new Set([...a.peers.map((p) => p.id), ...a.invites.map((i) => i.id)]);
+  const candidats = annuaire().filter((p) => !dejaDans.has(p.id));
+  void data;
+
+  if (a.phase === "entrant") {
+    return createPortal(
+      <div className="appel-entrant" role="alertdialog" aria-label="Appel entrant">
+        <div className="appel-entrant-av">{makeInitials(a.de?.nom || "?")}</div>
+        <div className="appel-entrant-txt">
+          <b>{a.de?.nom}</b>
+          <span>
+            {a.invites.length > 2 ? `Appel de groupe ${video ? "vidéo" : "vocal"}` : `Appel ${video ? "vidéo" : "vocal"}`}
+            {a.titre && a.invites.length > 2 ? ` — ${a.titre}` : ""}
+          </span>
+        </div>
+        <button type="button" className="appel-btn refuser" onClick={refuserAppel} title="Refuser"><PhoneOff size={18} /></button>
+        <button type="button" className="appel-btn accepter" onClick={() => void accepterAppel()} title="Répondre">
+          {video ? <Video size={18} /> : <Phone size={18} />}
+        </button>
+      </div>,
+      document.body,
+    );
+  }
+
+  const enAttente = a.invites.filter((i) => i.id !== profil?.id && !a.peers.some((p) => p.id === i.id));
+  const tuiles = a.peers.length + enAttente.length + 1;
+  const colonnes = Math.min(3, Math.ceil(Math.sqrt(tuiles)));
+  const lignes = Math.ceil(tuiles / colonnes);
+  return createPortal(
+    <div className={`appel-fenetre ${video ? "video" : "audio"}`} role="dialog" aria-label="Appel en cours">
+      <div className="appel-entete">
+        <div>
+          <b>{a.titre || "Appel"}</b>
+          <div className="appel-sub">
+            {a.phase === "sortant" ? `Appel de ${a.invites.map((i) => i.nom).join(", ")}…` : <Duree debut={a.debut} />}
+            {tuiles > 2 ? ` · ${tuiles} participants` : ""}
+          </div>
+        </div>
+      </div>
+      <div
+        className="appel-grille"
+        style={{
+          gridTemplateColumns: `repeat(${colonnes}, minmax(0, 1fr))`,
+          gridTemplateRows: `repeat(${lignes}, minmax(0, 1fr))`,
+        }}
+      >
+        <Tuile nom={nomMoi || "Moi"} stream={a.local} local video={video && !a.camOff} />
+        {a.peers.map((p) => <Tuile key={p.id} nom={p.nom} stream={p.stream} video={video} etat={p.etat} />)}
+        {enAttente.map((i) => (
+          <div key={i.id} className="appel-tuile attente">
+            <div className="appel-avatar">{makeInitials(i.nom)}</div>
+            <div className="appel-nom">{i.nom} — sonnerie…</div>
+          </div>
+        ))}
+      </div>
+      {ajout && (
+        <div className="appel-ajout">
+          {candidats.length === 0 ? <div className="msg-empty">Personne d'autre à inviter.</div> : candidats.map((p) => (
+            <button key={p.id} type="button" className="appel-ajout-ligne" onClick={() => { void inviterAppel([{ id: p.id, nom: p.nom }]); setAjout(false); }}>
+              <span>{p.nom}</span><small>{p.label}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="appel-actions">
+        <button type="button" className={`appel-btn ${a.muet ? "off" : ""}`} onClick={basculerMicro} title={a.muet ? "Réactiver le micro" : "Couper le micro"}>
+          {a.muet ? <MicOff size={18} /> : <Mic size={18} />}
+        </button>
+        {video && (
+          <button type="button" className={`appel-btn ${a.camOff ? "off" : ""}`} onClick={basculerCamera} title={a.camOff ? "Activer la caméra" : "Couper la caméra"}>
+            {a.camOff ? <VideoOff size={18} /> : <Video size={18} />}
+          </button>
+        )}
+        <button type="button" className="appel-btn" onClick={() => setAjout((v) => !v)} title="Ajouter quelqu'un à l'appel">
+          <UserPlus size={18} />
+        </button>
+        <button type="button" className="appel-btn refuser" onClick={() => void terminerAppel()} title="Raccrocher">
+          <PhoneOff size={18} />
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* Annuaire d'appel (bouton de la barre) ----------------------------------- */
+let setPickerExterne: ((v: boolean) => void) | null = null;
+export function openAppelsPicker() {
+  setPickerExterne?.(true);
+}
+
+export function AppelsPickerHost() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    setPickerExterne = setOpen;
+    return () => { setPickerExterne = null; };
+  }, []);
+  if (!open) return null;
+  return <AppelsPicker onClose={() => setOpen(false)} />;
+}
+
+function formatDebut(iso: string): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return iso;
+  return new Date(t).toLocaleString("fr-FR", {
+    timeZone: "Africa/Conakry",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function toLocalInputValue(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function AppelsPicker({ onClose }: { onClose: () => void }) {
+  const data = useData();
+  const me = currentProfile()?.id || "";
+  const [onglet, setOnglet] = useState<"appeler" | "reunions">("appeler");
+  const [sel, setSel] = useState<string[]>([]);
+  const [q, setQ] = useState("");
+  const [chargement, setChargement] = useState(true);
+  const [titre, setTitre] = useState("");
+  const [debut, setDebut] = useState(() => {
+    const d = new Date(Date.now() + 60 * 60_000);
+    d.setMinutes(0, 0, 0);
+    return toLocalInputValue(d);
+  });
+  const [dureeMin, setDureeMin] = useState(30);
+  const [kindReu, setKindReu] = useState<AppelKind>("video");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void loadProfiles().finally(() => setChargement(false));
+  }, []);
+
+  const gens = useMemo(
+    () => annuaire().filter((p) => p.nom.toLowerCase().includes(q.toLowerCase()) || p.label.toLowerCase().includes(q.toLowerCase())),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.profilesComptes, q],
+  );
+  const reunions = useMemo(() => reunionsAVenir(), [data.reunions, me]);
+
+  const lancer = async (kind: AppelKind) => {
+    const cibles = annuaire().filter((p) => sel.includes(p.id)).map((p) => ({ id: p.id, nom: p.nom }));
+    if (await lancerAppel(cibles, kind)) onClose();
+  };
+
+  const planifier = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const participants = annuaire().filter((p) => sel.includes(p.id)).map((p) => ({ id: p.id, nom: p.nom }));
+      const iso = debut ? new Date(debut).toISOString() : "";
+      const row = await creerReunion({ titre, debut: iso, dureeMin, kind: kindReu, participants });
+      if (row) {
+        setTitre("");
+        setSel([]);
+        setOnglet("reunions");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const demarrerReunion = async (r: Reunion) => {
+    const ids = new Set([r.createurId, ...r.participantIds]);
+    const cibles = annuaire().filter((p) => ids.has(p.id)).map((p) => ({ id: p.id, nom: p.nom }));
+    if (!cibles.length) return;
+    if (await lancerAppel(cibles, r.kind, r.titre)) onClose();
+  };
+
+  const repondre = async (id: string, reponse: ReunionReponse) => {
+    await repondreReunion(id, reponse);
+  };
+
+  return createPortal(
+    <div className="msg-overlay" onClick={onClose}>
+      <div className="msg-modal appel-picker" onClick={(e) => e.stopPropagation()}>
+        <div className="msg-modal-header">
+          <div>
+            <h3>Appels & réunions</h3>
+            <div className="msg-sub">Appel immédiat ou réunion planifiée avec confirmation des participants</div>
+          </div>
+          <button className="msg-close" onClick={onClose} aria-label="Fermer"><X size={18} /></button>
+        </div>
+        <div className="appel-onglets">
+          <button type="button" className={onglet === "appeler" ? "actif" : ""} onClick={() => setOnglet("appeler")}>
+            <Phone size={14} /> Appeler
+          </button>
+          <button type="button" className={onglet === "reunions" ? "actif" : ""} onClick={() => setOnglet("reunions")}>
+            <Calendar size={14} /> Réunions
+          </button>
+        </div>
+        {!appelsSupportes() && <div className="appel-alerte">Ce navigateur ne permet pas les appels (micro / https requis).</div>}
+
+        {onglet === "appeler" && (
+          <>
+            <div style={{ padding: "10px 16px" }}>
+              <input className="msg-input" placeholder="Rechercher un collègue…" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <div className="appel-picker-liste">
+              {gens.length === 0 && <div className="msg-empty">{chargement ? "Chargement…" : "Aucun compte actif."}</div>}
+              {gens.map((p) => (
+                <label key={p.id} className="appel-picker-ligne">
+                  <input type="checkbox" checked={sel.includes(p.id)} onChange={() => setSel((s) => (s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id]))} />
+                  <span>{p.nom}</span><small>{p.label}</small>
+                </label>
+              ))}
+            </div>
+            <div className="appel-picker-pied">
+              <span className="msg-rowsub"><Users size={12} /> {sel.length} sélectionné{sel.length > 1 ? "s" : ""}</span>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="msg-btn-gold" disabled={!sel.length} onClick={() => void lancer("audio")}><Phone size={14} /> Appel vocal</button>
+                <button className="msg-btn-gold" disabled={!sel.length} onClick={() => void lancer("video")}><Video size={14} /> Appel vidéo</button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {onglet === "reunions" && (
+          <div className="appel-reunions">
+            <div className="appel-reu-form">
+              <div className="appel-reu-titre">Planifier une réunion</div>
+              <input className="msg-input" placeholder="Titre de la réunion" value={titre} onChange={(e) => setTitre(e.target.value)} />
+              <div className="appel-reu-grille">
+                <label>
+                  <span>Date & heure</span>
+                  <input className="msg-input" type="datetime-local" value={debut} onChange={(e) => setDebut(e.target.value)} />
+                </label>
+                <label>
+                  <span>Durée (min)</span>
+                  <input className="msg-input" type="number" min={15} step={15} value={dureeMin} onChange={(e) => setDureeMin(Number(e.target.value) || 30)} />
+                </label>
+                <label>
+                  <span>Type</span>
+                  <select className="msg-input" value={kindReu} onChange={(e) => setKindReu(e.target.value as AppelKind)}>
+                    <option value="video">Vidéo</option>
+                    <option value="audio">Audio</option>
+                  </select>
+                </label>
+              </div>
+              <div style={{ marginTop: 8 }}>
+                <input className="msg-input" placeholder="Ajouter des participants…" value={q} onChange={(e) => setQ(e.target.value)} />
+              </div>
+              <div className="appel-picker-liste appel-reu-liste">
+                {gens.map((p) => (
+                  <label key={p.id} className="appel-picker-ligne">
+                    <input type="checkbox" checked={sel.includes(p.id)} onChange={() => setSel((s) => (s.includes(p.id) ? s.filter((x) => x !== p.id) : [...s, p.id]))} />
+                    <span>{p.nom}</span><small>{p.label}</small>
+                  </label>
+                ))}
+              </div>
+              <div className="appel-picker-pied" style={{ paddingInline: 0 }}>
+                <span className="msg-rowsub"><Users size={12} /> {sel.length} participant{sel.length > 1 ? "s" : ""}</span>
+                <button className="msg-btn-gold" disabled={busy || !sel.length || !debut} onClick={() => void planifier()}>
+                  <Calendar size={14} /> {busy ? "Enregistrement…" : "Planifier"}
+                </button>
+              </div>
+            </div>
+
+            <div className="appel-reu-titre" style={{ marginTop: 8 }}>À venir</div>
+            {reunions.length === 0 && <div className="msg-empty">Aucune réunion planifiée.</div>}
+            {reunions.map((r) => {
+              const maRep = (r.reponses[me] || "en_attente") as ReunionReponse;
+              const orga = r.createurId === me;
+              return (
+                <div key={r.id} className="appel-reu-carte">
+                  <div className="appel-reu-carte-tete">
+                    <div>
+                      <b>{r.titre}</b>
+                      <div className="msg-rowsub">{formatDebut(r.debut)} · {r.dureeMin} min · {r.kind === "video" ? "Vidéo" : "Audio"}</div>
+                      <div className="msg-rowsub">Organisateur : {r.createurNom}</div>
+                    </div>
+                    {orga && (
+                      <button type="button" className="msg-btn-ghost-xs" title="Annuler" onClick={() => void supprimerReunion(r.id)}>
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="appel-reu-parts">{resumeParticipants(r)}</div>
+                  <div className="appel-reu-actions">
+                    {!orga && (
+                      <>
+                        <button type="button" className={`msg-btn-ghost-xs${maRep === "accepte" ? " actif" : ""}`} onClick={() => void repondre(r.id, "accepte")}>
+                          <Check size={12} /> Accepter
+                        </button>
+                        <button type="button" className={`msg-btn-ghost-xs${maRep === "peut_etre" ? " actif" : ""}`} onClick={() => void repondre(r.id, "peut_etre")}>
+                          Peut-être
+                        </button>
+                        <button type="button" className={`msg-btn-ghost-xs${maRep === "refuse" ? " actif" : ""}`} onClick={() => void repondre(r.id, "refuse")}>
+                          Refuser
+                        </button>
+                      </>
+                    )}
+                    {orga && <span className="msg-rowsub">Ta réponse : {labelReponse(maRep)}</span>}
+                    {orga && (
+                      <button type="button" className="msg-btn-gold" onClick={() => void demarrerReunion(r)}>
+                        {r.kind === "video" ? <Video size={14} /> : <Phone size={14} />} Lancer l'appel
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}

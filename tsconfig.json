@@ -11,12 +11,12 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
-    "paths": { "@/*": ["./dc-energy/src/*"] },
+    "paths": { "@/*": ["./src/*"] },
     "strict": false,
     "noImplicitAny": false,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["dc-energy/src"]
+  "include": ["src"]
 }
