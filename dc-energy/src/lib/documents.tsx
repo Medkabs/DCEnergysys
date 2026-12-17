@@ -37,7 +37,11 @@ export async function uploadAttachment(file: File | null | undefined, folder: st
   if (folder !== "archives") {
     try {
       const s = getSession();
-      const ref = await nextRefFrais("archives", "ARC-2026-", DATA.archives);
+      const { data: ref, error: refError } = await sb.rpc("next_archive_ref");
+      if (refError || !ref) {
+        console.error("[auto-archive] Impossible de réserver une référence", refError);
+        return result;
+      }
       const newA: any = {
         id: uid("arc"), ref, filiale: FILIALE, type: folder || "Autre", description: file.name,
         fichier: result,
@@ -46,7 +50,6 @@ export async function uploadAttachment(file: File | null | undefined, folder: st
         creePar: s.role?.person || null, dateCreation: DATA.today,
       };
       DATA.archives = DATA.archives || [];
-      DATA.archives.push(newA);
       const ins = await dbInsert("archives", {
         ref,
         filiale: newA.filiale,
@@ -68,6 +71,7 @@ export async function uploadAttachment(file: File | null | undefined, folder: st
         });
       } else {
         newA.id = ins.id;
+        DATA.archives.push(newA);
       }
     } catch (error) {
       console.error("[auto-archive] Échec de préparation ou création de l'archive automatique", { folder, error });
