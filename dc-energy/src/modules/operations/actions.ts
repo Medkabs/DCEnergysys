@@ -58,8 +58,8 @@ export function saveRapprochementPhysique(input: { produit: string; quantite: st
 export function miseADispositionSubmit(idOrRef: any, input: { quantite: string; reference: string }) {
   const g = findGapdById(idOrRef);
   if (!g) return;
-  if (g.lettreStatut !== "signee" || g.controleStatut !== "valide") {
-    toast("Cette GAPD n'a pas été validée par le Contrôle Interne.");
+  if (g.lettreStatut !== "signee") {
+    toast("Cette GAPD doit être signée par le DG ou le DGA.");
     return;
   }
   const quantite = digits(input.quantite) || 0;
