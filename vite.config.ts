@@ -4,10 +4,12 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
+  envDir: fileURLToPath(new URL('./dc-energy', import.meta.url)),
+  publicDir: fileURLToPath(new URL('./dc-energy/public', import.meta.url)),
   base: '/DCEnergysys/',
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@': fileURLToPath(new URL('./dc-energy/src', import.meta.url)),
     },
   },
   server: { port: 5180 },
