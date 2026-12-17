@@ -11,8 +11,6 @@ import { PickFile } from "./helpers";
 export async function recalculerEncoursClients() {
   const totauxParClient: Record<string, number> = {};
   (DATA.creances || []).forEach((c: any) => {
-    if (c.statut === "encaissee") return;
-
     // Compatibilité avec les créances déjà chargées avant l'ajout de client_id.
     const clientId =
       c.clientId ||
