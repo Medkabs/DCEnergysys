@@ -1,48 +1,76 @@
 import { useState } from "react";
 import { DATA, commit, useData } from "@/store/data";
-import { currentPerson } from "@/store/session";
-import { dbUpdate } from "@/lib/db";
+import { dbUpdate, sb } from "@/lib/db";
 import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { uploadAttachment, PJ, printHtml } from "@/lib/documents";
 import { fmtGNF, nombreEnLettresGNF, escapeHtml } from "@/lib/format";
 import { ENTREPRISE } from "@/lib/config";
 import { PickFile } from "./helpers";
 
-/** delta > 0: new invoice (encours grows); delta < 0: collection (encours decreases). Synced to the DB. */
-export function impacterEncoursClient(clientName: string, delta: number) {
-  if (!clientName || !DATA.clients[clientName]) return;
-  const prevEncours = DATA.clients[clientName].encours || 0;
-  DATA.clients[clientName].encours = Math.max(0, Math.round(prevEncours + delta));
-  dbUpdate("clients", clientName, { encours: DATA.clients[clientName].encours }, "nom").then((ok) => {
-    if (!ok) {
-      DATA.clients[clientName].encours = prevEncours;
-      toast(`Échec de la mise à jour de l'encours de « ${clientName} » — rien n'a été sauvegardé, réessaie.`);
-      commit();
-    }
-  });
-}
-
 /** Recomputes each client's encours from the unpaid invoices (idempotent). */
 export async function recalculerEncoursClients() {
   const totauxParClient: Record<string, number> = {};
   (DATA.creances || []).forEach((c: any) => {
-    if (c.statut !== "encaissee") totauxParClient[c.client] = (totauxParClient[c.client] || 0) + Math.max(0, (c.montant || 0) - (c.montantEncaisse || 0));
+    if (c.statut === "encaissee") return;
+
+    // Compatibilité avec les créances déjà chargées avant l'ajout de client_id.
+    const clientId =
+      c.clientId ||
+      DATA.clients?.[c.client]?.id;
+
+    if (!clientId) return;
+
+    const montant = Number(c.montant) || 0;
+    const montantEncaisse = Number(c.montantEncaisse) || 0;
+    const resteDu = Math.max(0, montant - montantEncaisse);
+
+    totauxParClient[clientId] =
+      (totauxParClient[clientId] || 0) + resteDu;
   });
-  let maj = 0, echecs = 0;
-  for (const nom of Object.keys(DATA.clients)) {
-    const nouveauEncours = Math.round(totauxParClient[nom] || 0);
-    if (DATA.clients[nom].encours !== nouveauEncours) {
-      const ancienEncours = DATA.clients[nom].encours;
-      DATA.clients[nom].encours = nouveauEncours;
-      const ok = await dbUpdate("clients", nom, { encours: nouveauEncours }, "nom");
-      if (ok) maj++; else { DATA.clients[nom].encours = ancienEncours; echecs++; }
+
+  let maj = 0;
+  let echecs = 0;
+
+  for (const [nom, client] of Object.entries(DATA.clients || {}) as [
+    string,
+    any
+  ][]) {
+    if (!client.id) {
+      echecs++;
+      continue;
+    }
+
+    const nouveauEncours = Math.round(totauxParClient[client.id] || 0);
+    const ancienEncours = Number(client.encours) || 0;
+
+    if (ancienEncours === nouveauEncours) continue;
+
+    // Mise à jour optimiste locale, avec restauration si la base refuse.
+    client.encours = nouveauEncours;
+
+    const ok = await dbUpdate(
+      "clients",
+      client.id,
+      { encours: nouveauEncours },
+      "id"
+    );
+
+    if (ok) {
+      maj++;
+    } else {
+      client.encours = ancienEncours;
+      echecs++;
     }
   }
+
   commit();
   const total = maj + echecs;
-  toast(echecs > 0
-    ? `Encours recalculés — ${maj} sur ${total} clients mis à jour, ${echecs} échec${echecs > 1 ? "s" : ""}, réessaie pour ceux-là.`
-    : `Encours recalculés à partir des factures non encaissées — ${maj} client${maj > 1 ? "s" : ""} mis à jour.`);
+
+  toast(
+    echecs > 0
+      ? `Encours recalculés — ${maj} sur ${total} clients mis à jour, ${echecs} échec${echecs > 1 ? "s" : ""}, réessaie pour ceux-là.`
+      : `Encours recalculés à partir des factures non encaissées — ${maj} client${maj > 1 ? "s" : ""} mis à jour.`
+  );
 }
 
 function EncaisserModal({ creanceRef }: { creanceRef: string }) {
@@ -50,74 +78,175 @@ function EncaisserModal({ creanceRef }: { creanceRef: string }) {
   const c = DATA.creances.find((x: any) => x.ref === creanceRef);
   const reste = c ? Math.max(0, Math.round((c.montant || 0) - (c.montantEncaisse || 0))) : 0;
   const [montantTxt, setMontantTxt] = useState(String(reste));
-  const [fichier, setFichier] = useState<string | null>(null);
+  const [preuve, setPreuve] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
   if (!c) return null;
-  const confirmer = () => {
+  const confirmer = async () => {
     const montant = parseInt((montantTxt || "").replace(/\D/g, ""), 10) || 0;
-    if (montant <= 0) { toast("Le montant encaissé est obligatoire."); return; }
+    if (montant <= 0) { toast("Le montant du paiement signalé est obligatoire."); return; }
     if (montant > reste) { toast(`Le montant dépasse le reste à payer (${fmtGNF(reste)}).`); return; }
-    comptableEncaisser(creanceRef, montant, fichier);
+    if (!preuve) { toast("La photo du chèque ou le justificatif est obligatoire."); return; }
+    setSaving(true);
+    try {
+      const { data, error } = await sb.rpc("signaler_paiement_creance", {
+        p_ref: creanceRef,
+        p_montant: montant,
+        p_preuve: preuve,
+      });
+      if (error) throw new Error(error.message);
+      const result = rpcObject(data);
+      if (
+        !result
+        || result.success !== true
+        || typeof result.paiement_signale_at !== "string"
+        || typeof result.montant_paiement_signale !== "number"
+        || typeof result.preuve_paiement_signalee !== "string"
+      ) {
+        throw new Error("La base n'a pas confirmé la déclaration de paiement.");
+      }
+      c.paiementSignaleAt = result.paiement_signale_at;
+      c.paiementSignalePar = typeof result.paiement_signale_par === "string" ? result.paiement_signale_par : null;
+      c.montantPaiementSignale = result.montant_paiement_signale;
+      c.preuvePaiementSignalee = result.preuve_paiement_signalee;
+      commit();
+      closeModal();
+      toast(`${c.ref} — paiement signalé, en attente de confirmation Comptable.`);
+    } catch (error) {
+      console.error("[creance payment report]", error);
+      toast(error instanceof Error ? error.message : "Le paiement n'a pas pu être signalé.");
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Modal
-      title={`Encaisser — ${c.ref}`}
+      title={`Signaler le paiement — ${c.ref}`}
       sub={`${c.client} · Facture ${fmtGNF(c.montant)}${c.montantEncaisse > 0 ? ` · Déjà encaissé ${fmtGNF(c.montantEncaisse)} · Reste à payer ${fmtGNF(reste)}` : ""}`}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <button className="btn gold" disabled={uploading} onClick={confirmer}>Confirmer l'encaissement</button>
+        <button className="btn gold" disabled={uploading || saving} onClick={() => void confirmer()}>
+          {saving ? "Enregistrement..." : "Signaler payé"}
+        </button>
       </>}
     >
-      <label className="field-label" style={{ marginTop: 10, display: "block" }}>Montant encaissé (GNF) <span style={{ color: "var(--red)" }}>*</span></label>
+      <label className="field-label" style={{ marginTop: 10, display: "block" }}>Montant payé (GNF) <span style={{ color: "var(--red)" }}>*</span></label>
       <input type="text" inputMode="numeric" className="field-input" value={montantTxt} onChange={(e) => setMontantTxt(e.target.value)} />
-      <div className="rowsub" style={{ marginTop: 2 }}>Laisse le montant total si la facture est réglée en entier, ou réduis-le pour un paiement partiel (le reste restera à recouvrer).</div>
-      <label className="field-label" style={{ marginTop: 14, display: "block" }}>Justificatif (reçu, virement...) — optionnel</label>
+      <div className="rowsub" style={{ marginTop: 2 }}>Un paiement partiel est possible; le solde restera à payer après confirmation Comptable.</div>
+      <label className="field-label" style={{ marginTop: 14, display: "block" }}>Photo du chèque ou justificatif <span style={{ color: "var(--red)" }}>*</span></label>
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0 16px", flexWrap: "wrap" }}>
         <PickFile
           className="btn ghost sm"
           style={{ margin: 0 }}
-          label={fichier ? "Remplacer le justificatif" : "Joindre le justificatif (facultatif)"}
+          accept="image/*,.pdf"
+          label={preuve ? "Remplacer le justificatif" : "Ajouter la photo du chèque ou le justificatif"}
           onFile={async (file) => {
             setUploading(true);
-            try { setFichier(await uploadAttachment(file, "preuves-paiement")); } finally { setUploading(false); }
+            try {
+              const stored = await uploadAttachment(file, "preuves-paiement-clients");
+              if (stored) setPreuve(stored);
+            } catch (error) {
+              console.error("[creance payment proof upload]", error);
+              toast(error instanceof Error ? error.message : "Le justificatif n'a pas pu être chargé.");
+            } finally {
+              setUploading(false);
+            }
           }}
         />
-        {fichier ? <span className="rowsub"><PJ value={fichier} /></span> : <span className="rowsub">Aucun justificatif joint</span>}
+        {preuve ? <span className="rowsub"><PJ value={preuve} /></span> : <span className="rowsub">Aucun justificatif joint</span>}
       </div>
     </Modal>
   );
 }
-export function openEncaisserModal(ref: string) {
+export function openSignalerPaiementModal(ref: string) {
   const c = DATA.creances.find((x: any) => x.ref === ref);
-  if (!c) return;
+  if (!c || c.statut === "encaissee" || c.paiementSignaleAt) return;
   openModal(<EncaisserModal creanceRef={ref} />);
 }
 
-export function comptableEncaisser(ref: string, montant: number, pieceJointePaiement: string | null) {
+function rpcObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function ConfirmerEncaissementModal({ creanceRef }: { creanceRef: string }) {
+  useData();
+  const c = DATA.creances.find((x: any) => x.ref === creanceRef);
+  const [saving, setSaving] = useState(false);
+  if (!c) return null;
+
+  const confirmer = async () => {
+    if (!c.paiementSignaleAt) return;
+    setSaving(true);
+    try {
+      const { data, error } = await sb.rpc("confirmer_encaissement_creance", { p_ref: creanceRef });
+      if (error) throw new Error(error.message);
+      const result = rpcObject(data);
+      if (
+        !result
+        || result.success !== true
+        || typeof result.statut !== "string"
+        || typeof result.montant_encaisse !== "number"
+        || !Array.isArray(result.historique_encaissements)
+      ) {
+        throw new Error("La base n'a pas confirmé l'encaissement.");
+      }
+      const montantConfirme = Number(c.montantPaiementSignale) || 0;
+      c.statut = result.statut;
+      c.montantEncaisse = result.montant_encaisse;
+      c.historiqueEncaissements = result.historique_encaissements;
+      c.pieceJointePaiement = typeof result.piece_jointe_paiement === "string" ? result.piece_jointe_paiement : null;
+      c.dateEncaissement = typeof result.date_encaissement === "string" ? result.date_encaissement : null;
+      c.retard = typeof result.retard === "number" ? result.retard : c.retard;
+      c.paiementSignaleAt = null;
+      c.paiementSignalePar = null;
+      c.montantPaiementSignale = null;
+      c.preuvePaiementSignalee = null;
+      if (c.client && DATA.clients[c.client]) {
+        DATA.clients[c.client].encours = typeof result.client_encours === "number"
+          ? result.client_encours
+          : Math.max(0, (Number(DATA.clients[c.client].encours) || 0) - montantConfirme);
+      }
+      commit();
+      closeModal();
+      toast(c.statut === "encaissee"
+        ? `${c.ref} confirmée encaissée.`
+        : `${c.ref} — paiement confirmé; le solde reste à recouvrer.`);
+    } catch (error) {
+      console.error("[creance payment confirmation]", error);
+      toast(error instanceof Error ? error.message : "L'encaissement n'a pas pu être confirmé.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const montant = Number(c.montantPaiementSignale) || 0;
+  return (
+    <Modal
+      title={`Confirmer l'encaissement — ${c.ref}`}
+      sub={`${c.client} · Paiement signalé ${fmtGNF(montant)} sur une facture de ${fmtGNF(c.montant)}`}
+      footer={<>
+        <button className="btn ghost" onClick={closeModal}>Annuler</button>
+        <button className="btn gold" disabled={saving} onClick={() => void confirmer()}>
+          {saving ? "Enregistrement..." : "Encaisser"}
+        </button>
+      </>}
+    >
+      <div className="rowsub" style={{ marginTop: 10 }}>
+        Justificatif fourni par le Commercial : <PJ value={c.preuvePaiementSignalee} label="Voir la photo du chèque" />
+      </div>
+      <div className="rowsub" style={{ marginTop: 8 }}>
+        Cette confirmation enregistre le paiement dans l'historique et met à jour l'encours du client.
+      </div>
+    </Modal>
+  );
+}
+
+export function openConfirmerEncaissementModal(ref: string) {
   const c = DATA.creances.find((x: any) => x.ref === ref);
-  if (!c) return;
-  const reste = Math.max(0, Math.round((c.montant || 0) - (c.montantEncaisse || 0)));
-  const m = Math.max(0, Math.round(montant || 0));
-  if (m <= 0 || m > reste) { toast("Montant encaissé invalide."); return; }
-  const prev = { statut: c.statut, dateEncaissement: c.dateEncaissement, retard: c.retard, pieceJointePaiement: c.pieceJointePaiement, montantEncaisse: c.montantEncaisse, historiqueEncaissements: c.historiqueEncaissements };
-  const nouveauMontantEncaisse = Math.round((c.montantEncaisse || 0) + m);
-  const soldeFinal = nouveauMontantEncaisse >= c.montant;
-  c.montantEncaisse = nouveauMontantEncaisse;
-  c.historiqueEncaissements = [...(c.historiqueEncaissements || []), { date: DATA.today, montant: m, pieceJointe: pieceJointePaiement || null, par: currentPerson() }];
-  if (pieceJointePaiement) c.pieceJointePaiement = pieceJointePaiement;
-  if (soldeFinal) { c.statut = "encaissee"; c.dateEncaissement = DATA.today; c.retard = 0; }
-  impacterEncoursClient(c.client, -m);
-  closeModal();
-  toast(soldeFinal
-    ? `${c.ref} entièrement encaissée — ${fmtGNF(m)} reçus de ${c.client} (solde).`
-    : `${c.ref} — ${fmtGNF(m)} encaissés de ${c.client}. Reste à payer : ${fmtGNF(c.montant - nouveauMontantEncaisse)}.`);
-  commit();
-  dbUpdate("creances", c.ref, {
-    statut: c.statut, date_encaissement: c.dateEncaissement, retard: c.retard, piece_jointe_paiement: c.pieceJointePaiement,
-    montant_encaisse: c.montantEncaisse, historique_encaissements: c.historiqueEncaissements,
-  }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); impacterEncoursClient(c.client, m); toast(`Échec — l'encaissement de ${c.ref} n'a pas été enregistré, réessaie.`); commit(); }
-  });
+  if (!c?.paiementSignaleAt) return;
+  openModal(<ConfirmerEncaissementModal creanceRef={ref} />);
 }
 
 export function creanceRelancer(ref: string) {
@@ -128,15 +257,6 @@ export function creanceRelancer(ref: string) {
 export function imprimerFactureClient(ref: string) {
   const c = (DATA.creances || []).find((x: any) => x.ref === ref);
   if (!c) return;
-  if (c.statut === "a_facturer") {
-    const prevStatutCreance = c.statut;
-    c.statut = "a_echoir";
-    dbUpdate("creances", c.ref, { statut: "a_echoir" }).then((ok) => {
-      if (!ok) { c.statut = prevStatutCreance; toast(`Échec — le transfert de ${c.ref} en Recouvrement n'a pas été enregistré, réessaie.`); commit(); }
-    });
-    toast(`${c.ref} imprimée — transférée en Recouvrement pour encaissement.`);
-    commit();
-  }
   const e = escapeHtml;
   const client = DATA.clients[c.client] || {};
   const montantLettres = nombreEnLettresGNF(c.montant);
@@ -212,4 +332,29 @@ export function imprimerFactureClient(ref: string) {
         <div class="gapd-content">${corps}</div>
       </div>
     </body></html>`);
+
+  if (!c.factureImprimeeAt) {
+    void (async () => {
+      try {
+        const { data, error } = await sb.rpc("marquer_facture_client_imprimee", { p_ref: c.ref });
+        if (error) throw new Error(error.message);
+        const result = rpcObject(data);
+        if (
+          !result
+          || result.success !== true
+          || typeof result.facture_imprimee_at !== "string"
+          || typeof result.statut !== "string"
+        ) {
+          throw new Error("La base n'a pas confirmé l'impression de la facture.");
+        }
+        c.factureImprimeeAt = result.facture_imprimee_at;
+        c.statut = result.statut;
+        commit();
+        toast(`${c.ref} imprimée — transférée au Recouvrement.`);
+      } catch (error) {
+        console.error("[client invoice print]", error);
+        toast(error instanceof Error ? error.message : `L'impression de ${c.ref} n'a pas pu être enregistrée.`);
+      }
+    })();
+  }
 }

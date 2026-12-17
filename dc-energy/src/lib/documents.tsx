@@ -115,7 +115,14 @@ export function openPJ(raw: any) {
 /** Storage path inside the private "documents" bucket, from a stored link. */
 function cheminDocument(url: string): string | null {
   const m = url.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/documents\/([^?#]+)/);
-  return m ? decodeURIComponent(m[1]) : null;
+  if (m) return decodeURIComponent(m[1]);
+  if (
+    !url.startsWith("/")
+    && !/^https?:\/\//i.test(url)
+    && url.includes("/")
+    && !url.split("/").some((segment) => segment === "." || segment === "..")
+  ) return url;
+  return null;
 }
 
 /** Attachment chip/link (original: pjLabel). */

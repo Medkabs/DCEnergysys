@@ -55,10 +55,14 @@ export function fromDbOpportunite(r: any) {
 }
 export function fromDbCreance(r: any) {
   return {
-    id: r.id, ref: r.ref, client: r.client, filiale: r.filiale, dateFacturation: r.date_facturation || null, echeance: r.echeance, montant: Number(r.montant), retard: r.retard, statut: r.statut,
+    id: r.id, ref: r.ref, client: r.client, clientId: r.client_id || null, filiale: r.filiale, dateFacturation: r.date_facturation || null, echeance: r.echeance, montant: Number(r.montant), retard: r.retard, statut: r.statut,
     produit: r.produit || null, quantite: r.quantite != null ? Number(r.quantite) : null, prixUnitaire: r.prix_unitaire != null ? Number(r.prix_unitaire) : null,
     destination: r.destination || null, blRef: r.bl_ref || null, dateEncaissement: r.date_encaissement || null, pieceJointePaiement: r.piece_jointe_paiement || null,
     montantEncaisse: r.montant_encaisse != null ? Number(r.montant_encaisse) : 0, historiqueEncaissements: r.historique_encaissements ? parseJsonArray(r.historique_encaissements) : [],
+    factureImprimeeAt: r.facture_imprimee_at || null, paiementSignaleAt: r.paiement_signale_at || null,
+    paiementSignalePar: r.paiement_signale_par || null,
+    montantPaiementSignale: r.montant_paiement_signale != null ? Number(r.montant_paiement_signale) : null,
+    preuvePaiementSignalee: r.preuve_paiement_signalee || null,
   };
 }
 export function fromDbCommandeClient(r: any) {

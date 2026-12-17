@@ -7,7 +7,6 @@ import { printHtml } from "@/lib/documents";
 import { FILIALE } from "@/lib/config";
 import { calculerEcheance } from "@/lib/statuts";
 import { dateDuJourFR, escapeHtml, fmtLitres, nextRef, parseLitres, todayISOGuinee, uid } from "@/lib/format";
-import { impacterEncoursClient } from "@/modules/comptable";
 import { contratActifPour } from "@/modules/commercial";
 import { transporteurBloque } from "@/modules/achats";
 import { enregistrerConfirmation } from "@/modules/dg/decision";
@@ -19,6 +18,18 @@ import { controleSeuilsCommande } from "@/store/clientSettings";
 
 function findCommande(id: string): any {
   return DATA.commandesClients.find((x: any) => x.id === id);
+}
+
+function ajusterEncoursClientLocal(clientName: string, delta: number) {
+  const client = DATA.clients?.[clientName];
+  if (!client) return;
+
+  client.encours = Math.max(
+    0,
+    Math.round((Number(client.encours) || 0) + delta)
+  );
+
+  commit();
 }
 
 /** Original core helper supprimerDeCollection (not provided by the React core). */
@@ -498,6 +509,12 @@ export function genererFactureClientPourBL(c: any, ct: any) {
   const montantFacture = Math.round((c.montant || 0) * (quantiteBL / totalCommande));
   if (montantFacture <= 0) return;
 
+  const clientId = DATA.clients?.[c.client]?.id;
+  if (!clientId) {
+    toast(`Facturation impossible : client « ${c.client} » introuvable.`);
+    return;
+  }
+
   const delaiJours = delaiPaiementClient(c.client);
   const ref = nextRef("FC-2026-", DATA.creances);
   const prixUnitaire = quantiteBL > 0 ? Math.round(montantFacture / quantiteBL) : null;
@@ -505,22 +522,23 @@ export function genererFactureClientPourBL(c: any, ct: any) {
   // "a_facturer": waits to be printed by Comptabilité. The official BL number is the one typed from the paper BL.
   const blRefOfficiel = ct.numeroBLReel || ct.ref;
   const newCreance: any = {
-    ref, client: c.client, filiale: c.filiale, dateFacturation, echeance: calculerEcheance(delaiJours), montant: montantFacture, retard: 0, statut: "a_facturer",
+    ref, client: c.client, clientId, filiale: c.filiale, dateFacturation, echeance: calculerEcheance(delaiJours), montant: montantFacture, retard: 0, statut: "a_facturer",
     produit: c.produitCarburant || null, quantite: quantiteBL || null, prixUnitaire, destination: ct.destinationLivree || c.destination || null, blRef: blRefOfficiel,
   };
   DATA.creances.push(newCreance);
   ct.factureClientRef = ref;
-  impacterEncoursClient(c.client, montantFacture);
   commit();
   dbInsert("creances", {
-    ref, client: c.client, filiale: c.filiale, date_facturation: dateFacturation, echeance: newCreance.echeance, montant: montantFacture, retard: 0, statut: "a_facturer",
+    ref, client: c.client, client_id: clientId, filiale: c.filiale, date_facturation: dateFacturation, echeance: newCreance.echeance, montant: montantFacture, retard: 0, statut: "a_facturer",
     produit: newCreance.produit, quantite: newCreance.quantite, prix_unitaire: prixUnitaire, destination: newCreance.destination, bl_ref: blRefOfficiel,
   }).then((inserted) => {
-    if (inserted) { newCreance.id = inserted.id; }
+    if (inserted) {
+      newCreance.id = inserted.id;
+      ajusterEncoursClientLocal(c.client, montantFacture);
+    }
     else {
       DATA.creances = (DATA.creances || []).filter((x: any) => x !== newCreance);
       ct.factureClientRef = null;
-      impacterEncoursClient(c.client, -montantFacture);
       toast(`Échec de l'enregistrement de la facture ${ref} — réessaie de générer la facture pour ${ct.ref}.`);
       commit();
     }
@@ -533,25 +551,32 @@ export function genererFactureClientPourCommande(c: any) {
   const montantFacture = Math.round(c.montant || 0);
   if (montantFacture <= 0) return;
 
+  const clientId = DATA.clients?.[c.client]?.id;
+  if (!clientId) {
+    toast(`Facturation impossible : client « ${c.client} » introuvable.`);
+    return;
+  }
+
   const delaiJours = delaiPaiementClient(c.client);
   const ref = nextRef("FC-2026-", DATA.creances);
   const dateFacturation = DATA.today;
   const newCreance: any = {
-    ref, client: c.client, filiale: c.filiale, dateFacturation, echeance: calculerEcheance(delaiJours), montant: montantFacture, retard: 0, statut: "a_facturer",
+    ref, client: c.client, clientId, filiale: c.filiale, dateFacturation, echeance: calculerEcheance(delaiJours), montant: montantFacture, retard: 0, statut: "a_facturer",
     produit: c.objet || null, quantite: null, prixUnitaire: null, destination: c.destination || null, blRef: c.numeroBlBc || c.ref,
   };
   DATA.creances.push(newCreance);
   c.factureClientRef = ref;
-  impacterEncoursClient(c.client, montantFacture);
   dbInsert("creances", {
-    ref, client: c.client, filiale: c.filiale, date_facturation: dateFacturation, echeance: newCreance.echeance, montant: montantFacture, retard: 0, statut: "a_facturer",
+    ref, client: c.client, client_id: clientId, filiale: c.filiale, date_facturation: dateFacturation, echeance: newCreance.echeance, montant: montantFacture, retard: 0, statut: "a_facturer",
     produit: newCreance.produit, quantite: null, prix_unitaire: null, destination: newCreance.destination, bl_ref: newCreance.blRef,
   }).then((inserted) => {
-    if (inserted) { newCreance.id = inserted.id; }
+    if (inserted) {
+      newCreance.id = inserted.id;
+      ajusterEncoursClientLocal(c.client, montantFacture);
+    }
     else {
       DATA.creances = (DATA.creances || []).filter((x: any) => x !== newCreance);
       c.factureClientRef = null;
-      impacterEncoursClient(c.client, -montantFacture);
       toast(`Échec de l'enregistrement de la facture ${ref} — réessaie de générer la facture pour ${c.ref}.`);
       commit();
     }
@@ -700,6 +725,12 @@ export async function opportuniteAvancer(id: string) {
       if (!ok) { Object.assign(o, prev); toast(`Échec — l'avancement de ${o.ref} n'a pas été enregistré, réessaie.`); commit(); }
     });
   } else if (o.etape === "negociation") {
+    const clientId = DATA.clients?.[o.client]?.id;
+    if (!clientId) {
+      toast(`Facturation impossible : client « ${o.client} » introuvable.`);
+      return;
+    }
+
     const prevEtape = o.etape;
     o.etape = "gagne";
     toast(`${o.ref} — contrat signé ! Transmission automatique à la Comptabilité pour facturation.`);
@@ -711,18 +742,19 @@ export async function opportuniteAvancer(id: string) {
       o.transmis = true;
       const ref = nextRef("FC-2026-", DATA.creances);
       const montant = Math.round(o.montant * 0.35);
-      const newCreance: any = { ref, client: o.client, filiale: o.filiale, echeance: "à définir", montant, retard: 0, statut: "a_echoir" };
+      const newCreance: any = { ref, client: o.client, clientId, filiale: o.filiale, echeance: "à définir", montant, retard: 0, statut: "a_echoir" };
       DATA.creances.push(newCreance);
-      impacterEncoursClient(o.client, montant);
       commit();
       dbUpdate("opportunites", o.ref, { transmis: true }).then((ok) => {
         if (!ok) { o.transmis = false; toast(`Échec — le marquage « transmis » de ${o.ref} n'a pas été enregistré, réessaie.`); commit(); }
       });
-      const inserted = await dbInsert("creances", { ref, client: o.client, filiale: o.filiale, echeance: "à définir", montant, retard: 0, statut: "a_echoir" });
-      if (inserted) { newCreance.id = inserted.id; }
+      const inserted = await dbInsert("creances", { ref, client: o.client, client_id: clientId, filiale: o.filiale, echeance: "à définir", montant, retard: 0, statut: "a_echoir" });
+      if (inserted) {
+        newCreance.id = inserted.id;
+        ajusterEncoursClientLocal(o.client, montant);
+      }
       else {
         DATA.creances = (DATA.creances || []).filter((x: any) => x !== newCreance);
-        impacterEncoursClient(o.client, -montant);
         toast(`Échec de l'enregistrement de la facture ${ref} — réessaie de faire avancer l'opportunité ${o.ref}.`);
         commit();
       }

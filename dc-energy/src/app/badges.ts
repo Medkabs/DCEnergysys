@@ -1,15 +1,22 @@
 /* Sidebar counters (original badgeCountFor … badge10CountFor), DC Energy only. */
 import { getAppConfig } from "@/store/appConfig";
 import { DATA, getDataVersion, scoped } from "@/store/data";
+import { SCOPE_KEY } from "@/lib/config";
 import { countBy } from "@/lib/format";
 import { stageLabel, statutCommandeLabel, statutLabel } from "@/lib/statuts";
 import type { BadgeKey } from "@/store/roles";
 import { collectCiInbox } from "@/modules/controle/ciHub";
 import { currentProfile, currentRole } from "@/store/session";
-import { ordresPourMoi } from "@/store/ordresDG";
+import type { PersistentNotification } from "@/store/notifications";
 import { sortiesPourControle, sortiesPourDG } from "@/store/sortiesArgent";
 
-export type AppAlert = { id: string; title: string; detail: string; view: string };
+export type AppAlert = {
+  id: string;
+  title: string;
+  detail: string;
+  view: string;
+  notification?: PersistentNotification;
+};
 
 /** One listAlerts build per direction per DATA version (Shell calls this many times / render). */
 let alertsCacheVersion = -1;
@@ -41,7 +48,10 @@ function badge(dir: string): number {
   return 0;
 }
 function badge2(dir: string): number {
-  if (dir === "comptable") return scoped(DATA.creances).filter((c: any) => c.retard > 0).length;
+  if (dir === "comptable") return scoped(DATA.creances).filter((c: any) => c.retard > 0 || c.paiementSignaleAt).length;
+  if (dir === "commercial") return scoped(DATA.creances).filter((c: any) =>
+    c.statut !== "encaissee" && !c.paiementSignaleAt
+  ).length;
   // Anomalies registry (écran Anomalies) — pas les écarts AP (déjà dans la file CI).
   if (dir === "controle") return (DATA.anomalies || []).filter((a: any) => a.statut !== "cloturee").length;
   if (dir === "dg") return scoped(DATA.commandesClients).filter((c: any) => c.statut === "attente_dg_final").length;
@@ -102,9 +112,121 @@ export function listAlerts(direction: string): AppAlert[] {
   }
   const hit = alertsByDir.get(direction);
   if (hit) return hit;
-  const items = [...ordresDGAlerts(direction), ...sortiesAlerts(direction), ...listAlertsBase(direction)];
+  const persisted = persistentNotificationAlerts(direction, "active");
+  const computed = [...sortiesAlerts(direction), ...listAlertsBase(direction)];
+  const items = [...persisted, ...computed.filter((alertItem) =>
+    !persisted.some((notification) => matchesNotification(alertItem, notification.notification!))
+  )];
   alertsByDir.set(direction, items);
   return items;
+}
+
+export function listNotificationHistory(): AppAlert[] {
+  return persistentNotificationAlerts("", "traitee");
+}
+
+function persistentNotificationAlerts(direction: string, status: string): AppAlert[] {
+  const me = currentProfile()?.id;
+  if (!me || DATA.notificationsProfileId !== me) return [];
+  const roleKey = currentRole()?.key;
+  return ((DATA.notifications || []) as PersistentNotification[])
+    .filter((notification) =>
+      notification.scope === SCOPE_KEY
+      && notification.status === status
+      && (DATA.notificationsIsAdmin || notification.profile_id === me)
+      && !(status === "active" && notification.type === "ordre_dg" &&
+        (direction === "dg" || roleKey === "dg" || roleKey === "dga" || roleKey === "administrateur"))
+    )
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((notification) => ({
+      id: `notification-${notification.id}`,
+      title: notification.title || "Notification persistante",
+      detail: notification.body || "Dossier à consulter.",
+      view: notification.view || "attente",
+      notification,
+    }));
+}
+
+const ALERT_SOURCE_PREFIXES: Array<[string, string]> = [
+  ["justif-ap-", "autorisations_paiement"],
+  ["ap-", "autorisations_paiement"],
+  ["da-", "demandes_achat"],
+  ["eb-pm-", "demandes_achat"],
+  ["fournisseur-", "demandes_achat"],
+  ["commande-", "commandes_clients"],
+  ["cc-", "commandes_clients"],
+  ["seuil-", "commandes_clients"],
+  ["seu-", "commandes_clients"],
+  ["cv-", "commandes_clients"],
+  ["decaissement-", "decaissements"],
+  ["dc-conf-", "decaissements"],
+  ["dc-exec-", "decaissements"],
+  ["justif-dc-", "decaissements"],
+  ["dc-", "decaissements"],
+  ["conge-rh-", "conges"],
+  ["conge-", "conges"],
+  ["cg-", "conges"],
+  ["emp-rh-", "employes"],
+  ["empmod-", "employes"],
+  ["emp-", "employes"],
+  ["employe-modif-", "employes"],
+  ["employe-", "employes"],
+  ["contrat-travail-", "contrats_travail"],
+  ["ctt-", "contrats_travail"],
+  ["contrat-signature-", "contrats"],
+  ["ct-", "contrats"],
+  ["gapd-", "gapd_dossiers"],
+  ["imp-", "demandes_impression"],
+  ["rb-", "rapprochements_bancaires"],
+  ["ft-", "fournisseurs_transport"],
+  ["fourn-", "demandes_achat"],
+  ["intention-", "intentions_commande"],
+  ["suppression-", "deletion_requests"],
+];
+
+function matchesNotification(alertItem: AppAlert, notification: PersistentNotification): boolean {
+  if (/(retard|expire|échéance|SLA)/iu.test(alertItem.detail)) return false;
+  if (notification.source_id) {
+    const mapping = ALERT_SOURCE_PREFIXES.find(([prefix]) => alertItem.id.startsWith(prefix));
+    if (mapping) {
+      const [prefix, sourceTable] = mapping;
+      const suffix = alertItem.id.slice(prefix.length);
+      if (notification.source_table === sourceTable && notification.source_id === suffix) return true;
+    }
+  }
+
+  if (alertItem.id.startsWith("sa-") && notification.source_id) {
+    const bankRows = notification.source_table === "cheques_fournisseurs"
+      ? DATA.chequesFournisseurs
+      : notification.source_table === "ordres_virement"
+        ? DATA.ordresVirement
+        : [];
+    if (bankRows.some((row: any) => row.ref === alertItem.id.slice("sa-".length) && row.id === notification.source_id)) return true;
+  }
+  if (notification.source_table !== "parametres_groupe") return false;
+  const virtualRef = alertItem.id.startsWith("sa-")
+    ? alertItem.id.slice("sa-".length)
+    : alertItem.id.startsWith("appro-caisse-")
+      ? alertItem.id.slice("appro-caisse-".length)
+      : alertItem.id.startsWith("appro-recu-")
+        ? alertItem.id.slice("appro-recu-".length)
+        : null;
+  if (virtualRef && notification.dedupe_key.includes(`:${virtualRef}:`)) return true;
+  if (alertItem.id.startsWith("intl-f-")) {
+    const identity = alertItem.id.slice("intl-f-".length);
+    return notification.dedupe_key.includes(`:achats_internationaux:fournisseurs:${identity}:`);
+  }
+  if (alertItem.id.startsWith("intl-r-")) {
+    const identity = alertItem.id.slice("intl-r-".length);
+    return notification.dedupe_key.includes(`:achats_internationaux:recherches:${identity}:`);
+  }
+  if (alertItem.id === "app-config-pending") {
+    return notification.dedupe_key.includes(":pending:dce_app_config_pending:");
+  }
+  if (alertItem.id === "financial-config-pending") {
+    return notification.dedupe_key.includes(":pending:dce_parametres_financiers_pending:");
+  }
+  return false;
 }
 
 function sortiesAlerts(direction: string): AppAlert[] {
@@ -121,17 +243,6 @@ function sortiesAlerts(direction: string): AppAlert[] {
     }));
   }
   return [];
-}
-
-function ordresDGAlerts(direction: string): AppAlert[] {
-  if (direction === "dg") return [];
-  // DG/DGA/Admin « agissant comme » : ne pas compter les ordres qu'ils ont donnés comme file de la direction.
-  const roleKey = currentRole()?.key;
-  if (roleKey === "dg" || roleKey === "dga" || roleKey === "administrateur") return [];
-  const me = currentProfile()?.id;
-  return ordresPourMoi(direction, me).slice(0, 5).map((o) => ({
-    id: `odg-${o.id}`, title: `Ordre ${o.parRole} — ${o.objet}${o.ref ? " " + o.ref : ""}`, detail: `${o.par} ${o.action}`, view: "ordres_dg",
-  }));
 }
 
 function listAlertsBase(direction: string): AppAlert[] {

@@ -963,19 +963,25 @@ export type Database = {
         Row: {
           bl_ref: string | null
           client: string | null
+          client_id: string | null
           created_at: string
           date_encaissement: string | null
           date_facturation: string | null
           destination: string | null
           echeance: string | null
+          facture_imprimee_at: string | null
           filiale: string | null
           historique_encaissements: Json | null
           id: string
           montant: number | null
           montant_encaisse: number | null
+          montant_paiement_signale: number | null
+          paiement_signale_at: string | null
+          paiement_signale_par: string | null
           piece_jointe_paiement: string | null
           prix_unitaire: number | null
           produit: string | null
+          preuve_paiement_signalee: string | null
           quantite: number | null
           ref: string | null
           retard: number | null
@@ -985,19 +991,25 @@ export type Database = {
         Insert: {
           bl_ref?: string | null
           client?: string | null
+          client_id?: string | null
           created_at?: string
           date_encaissement?: string | null
           date_facturation?: string | null
           destination?: string | null
           echeance?: string | null
+          facture_imprimee_at?: string | null
           filiale?: string | null
           historique_encaissements?: Json | null
           id?: string
           montant?: number | null
           montant_encaisse?: number | null
+          montant_paiement_signale?: number | null
+          paiement_signale_at?: string | null
+          paiement_signale_par?: string | null
           piece_jointe_paiement?: string | null
           prix_unitaire?: number | null
           produit?: string | null
+          preuve_paiement_signalee?: string | null
           quantite?: number | null
           ref?: string | null
           retard?: number | null
@@ -1006,19 +1018,25 @@ export type Database = {
         Update: {
           bl_ref?: string | null
           client?: string | null
+          client_id?: string | null
           created_at?: string
           date_encaissement?: string | null
           date_facturation?: string | null
           destination?: string | null
           echeance?: string | null
+          facture_imprimee_at?: string | null
           filiale?: string | null
           historique_encaissements?: Json | null
           id?: string
           montant?: number | null
           montant_encaisse?: number | null
+          montant_paiement_signale?: number | null
+          paiement_signale_at?: string | null
+          paiement_signale_par?: string | null
           piece_jointe_paiement?: string | null
           prix_unitaire?: number | null
           produit?: string | null
+          preuve_paiement_signalee?: string | null
           quantite?: number | null
           ref?: string | null
           retard?: number | null
@@ -2250,6 +2268,57 @@ export type Database = {
         }
         Relationships: []
       }
+      notifications: {
+        Row: {
+          body: string
+          created_at: string
+          dedupe_key: string
+          id: string
+          processed_at: string | null
+          profile_id: string
+          read_at: string | null
+          scope: string
+          source_id: string | null
+          source_table: string | null
+          status: string
+          title: string
+          type: string
+          view: string | null
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          dedupe_key: string
+          id?: string
+          processed_at?: string | null
+          profile_id: string
+          read_at?: string | null
+          scope: string
+          source_id?: string | null
+          source_table?: string | null
+          status?: string
+          title: string
+          type: string
+          view?: string | null
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          dedupe_key?: string
+          id?: string
+          processed_at?: string | null
+          profile_id?: string
+          read_at?: string | null
+          scope?: string
+          source_id?: string | null
+          source_table?: string | null
+          status?: string
+          title?: string
+          type?: string
+          view?: string | null
+        }
+        Relationships: []
+      }
       opportunites: {
         Row: {
           client: string | null
@@ -2899,9 +2968,33 @@ export type Database = {
     }
     Functions: {
       current_app_role: { Args: Record<PropertyKey, never>; Returns: string }
+      signaler_paiement_creance: {
+        Args: { p_montant: number; p_preuve: string; p_ref: string }
+        Returns: Json
+      }
+      confirmer_encaissement_creance: {
+        Args: { p_ref: string }
+        Returns: Json
+      }
+      marquer_facture_client_imprimee: {
+        Args: { p_ref: string }
+        Returns: Json
+      }
       has_app_role: { Args: { allowed_roles: string[] }; Returns: boolean }
       traiter_gapd_controle: {
         Args: { p_decision: string; p_ref: string }
+        Returns: Json
+      }
+      creer_notifications_ordre_dg: {
+        Args: { p_order_id: string; p_roles: string[]; p_view: string }
+        Returns: number
+      }
+      traiter_notification_ordre_dg: {
+        Args: { p_notification_id: string }
+        Returns: Json
+      }
+      traiter_notification_persistante: {
+        Args: { p_notification_id: string }
         Returns: Json
       }
       resoudre_modification_employe: {

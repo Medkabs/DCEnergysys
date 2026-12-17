@@ -6,9 +6,10 @@
  * (the equivalent of the original `render()`); components read through `useData()`.
  */
 import { useSyncExternalStore } from "react";
-import { FILIALE } from "@/lib/config";
+import { FILIALE, SCOPE_KEY } from "@/lib/config";
 import { dbSelect, dbUpsert, sb } from "@/lib/db";
 import { dateDuJourFR, heureActuelleFR } from "@/lib/format";
+import { loadPersistentNotifications, type PersistentNotification } from "@/store/notifications";
 import * as M from "./mappers";
 
 export function seedData(): any {
@@ -107,6 +108,11 @@ export function seedData(): any {
     deletionRequests: [] as any[],
     historiqueValidations: [] as any[],
     ordresDG: [] as any[],
+    notifications: [] as PersistentNotification[],
+    notificationsProfileId: null as string | null,
+    notificationsIsAdmin: false,
+    notificationsReady: false,
+    notificationsError: null as string | null,
     clientsParametres: {} as Record<string, any>,
     visasSorties: {} as Record<string, any>,
     workflowApprovals: [] as any[],
@@ -153,9 +159,21 @@ export function useData(): any {
 }
 
 export function resetData() {
+  notificationsLoadSequence++;
   const fresh = seedData();
   Object.keys(DATA).forEach((k) => delete DATA[k]);
   Object.assign(DATA, fresh);
+  commit();
+}
+
+export function prepareNotificationsForProfile(profileId: string | null) {
+  if (DATA.notificationsProfileId === profileId) return;
+  notificationsLoadSequence++;
+  DATA.notificationsProfileId = profileId;
+  DATA.notificationsIsAdmin = false;
+  DATA.notifications = [];
+  DATA.notificationsReady = false;
+  DATA.notificationsError = null;
   commit();
 }
 
@@ -215,6 +233,7 @@ export async function saveSetting(cle: string, valeur: any): Promise<boolean> {
 /* Loading                                                                  */
 /* ---------------------------------------------------------------------- */
 export let dbStatus: "connecting" | "ok" | "error" = "connecting";
+let notificationsLoadSequence = 0;
 
 const CORE_REQUIRED_TABLES = new Set(["demandes_achat", "autorisations_paiement", "commandes_clients"]);
 
@@ -231,6 +250,7 @@ async function load(table: string, order = "created_at", ascending = true) {
 
 /** Loads every DC Energy table. Equivalent of the original loadFromSupabase(), scoped to DC Energy. */
 export async function loadAll(): Promise<boolean> {
+  const notificationsRequest = ++notificationsLoadSequence;
   const [d, p, o, c, cl, cc, deletionRequests] = await Promise.all([
     load("demandes_achat"), load("autorisations_paiement"), load("opportunites"),
     load("creances"), load("clients"), load("commandes_clients"),
@@ -378,6 +398,41 @@ export async function loadAll(): Promise<boolean> {
     dbStatus = "error";
     commit();
     return false;
+  }
+  const { data: authData, error: authError } = await sb.auth.getUser();
+  const profileId = authData.user?.id || null;
+  const ownProfile = profileId
+    ? DATA.profilesComptes.find((profile: any) => profile.id === profileId)
+    : null;
+  const isAdmin = ownProfile?.role === "administrateur"
+    && ownProfile?.scope === SCOPE_KEY
+    && ownProfile?.actif === true;
+  if (notificationsRequest === notificationsLoadSequence) {
+    DATA.notificationsProfileId = profileId;
+    DATA.notificationsIsAdmin = Boolean(isAdmin);
+  }
+  if (notificationsRequest !== notificationsLoadSequence) {
+    // A profile/session change superseded this load; do not overwrite its inbox.
+  } else if (authError || !profileId) {
+    const message = authError?.message || "Aucun profil authentifié pour charger les notifications.";
+    console.error("[notifications initial load]", message);
+    DATA.notifications = [];
+    DATA.notificationsReady = false;
+    DATA.notificationsError = message;
+  } else {
+    const result = await loadPersistentNotifications(profileId, Boolean(isAdmin));
+    if (notificationsRequest === notificationsLoadSequence && DATA.notificationsProfileId === profileId) {
+      if (result.error) {
+        console.error("[notifications initial load]", result.error.message);
+        DATA.notifications = [];
+        DATA.notificationsReady = false;
+        DATA.notificationsError = result.error.message;
+      } else {
+        DATA.notifications = result.data || [];
+        DATA.notificationsReady = true;
+        DATA.notificationsError = null;
+      }
+    }
   }
   await loadSettings();
 
@@ -607,6 +662,7 @@ export async function refreshHotTables() {
 /* Realtime (Supabase) — keeps every open session in sync                  */
 /* ---------------------------------------------------------------------- */
 const REALTIME_SYNC_TABLES = [
+  { table: "notifications", dataKey: "notifications", mapper: (row: any) => row },
   { table: "demandes_achat", dataKey: "demandes", mapper: M.fromDbDemande },
   { table: "autorisations_paiement", dataKey: "paiements", mapper: M.fromDbPaiement },
   { table: "decaissements", dataKey: "decaissements", mapper: M.fromDbDecaissement },
@@ -702,6 +758,10 @@ async function refreshClients() {
 function handleRealtimeListEvent(cfg: (typeof REALTIME_SYNC_TABLES)[number], payload: any) {
   const row = payload.new || payload.old;
   if (row?.filiale && row.filiale !== FILIALE) return;
+  if (cfg.table === "notifications") {
+    if (row?.scope !== SCOPE_KEY) return;
+    if (!DATA.notificationsIsAdmin && row?.profile_id !== DATA.notificationsProfileId) return;
+  }
   if (
     row && !row.filiale && EMPLOYEE_SCOPED_REALTIME_TABLES.has(cfg.table) &&
     !(payload.eventType === "DELETE" && row.employe_ref == null) &&
