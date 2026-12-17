@@ -1,0 +1,15 @@
+{
+  "name": "DC Energy",
+  "short_name": "DC Energy",
+  "description": "Alertes et activités DC Energy",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f4f7",
+  "theme_color": "#1685c0",
+  "lang": "fr",
+  "icons": [
+    { "src": "dc-energy-logo.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "dc-energy-logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
