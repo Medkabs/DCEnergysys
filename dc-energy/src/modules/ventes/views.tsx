@@ -142,11 +142,21 @@ export function ViewComptable_commandesClientsSeuil() {
                     <td className="rowsub">{fmtGNF(reste)}</td>
                     <td className="amount">{fmtGNF(c.montant)}</td>
                     <td>
-                      {depasse ? (
-                        <button className="btn gold sm" onClick={() => openSeuilModal(c.id)}>Transmettre CI</button>
-                      ) : (
-                        <button className="btn gold sm" onClick={() => comptableConfirmerCommandeClient(c.id)}>OK sous seuil</button>
-                      )}
+                      <div className="flex gap-2">
+                        <button
+                          className="btn gold sm"
+                          onClick={() => comptableConfirmerCommandeClient(c.id)}
+                        >
+                          {depasse ? "Valider le dépassement" : "Valider"}
+                        </button>
+
+                        <button
+                          className="btn danger sm"
+                          onClick={() => openRejectCommandeModal(c.id, "comptable")}
+                        >
+                          Rejeter
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
