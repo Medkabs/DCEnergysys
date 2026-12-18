@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { scoped, useData } from "@/store/data";
 import { PJ } from "@/lib/documents";
 import { fmtGNF, fmtLitres, parseLitres } from "@/lib/format";
@@ -8,11 +9,13 @@ import { blReelsTexte } from "@/modules/shared";
 import { toast } from "@/lib/ui";
 import { controleSeuilsCommande } from "@/store/clientSettings";
 import {
+  avancementLivraison,
   commandeTransporteursBloques, commercialValiderCommande, comptableConfirmerCommandeClient,
-  controleValiderCommandeClientVente, controleValiderSeuilDepasse,
+  controleValiderCommandeClientVente,
   dgValiderCommandeClient, supprimerCommandeClient,
 } from "./actions";
-import { openCommandeClientEditModal, openMigrerCommandeModal, openRejectCommandeModal, openSeuilModal } from "./modals";
+import { openSignalerPaiementModal } from "@/modules/comptable/creances";
+import { openCommandeClientEditModal, openMigrerCommandeModal, openRejectCommandeModal } from "./modals";
 import { VisaLigne } from "@/modules/dg/decisionAck";
 import { DelaiCI } from "@/modules/manuel/manuelViews";
 import { openCommandeDecisionModal } from "@/modules/dg/dgViews";
@@ -100,10 +103,67 @@ export function ViewCommercial_commandesClients() {
   );
 }
 
+function LigneSeuilComptable({ commande, client }: { commande: any; client: any }) {
+  const ctl = controleSeuilsCommande(commande);
+  const depasse = ctl.depasse;
+  const [justification, setJustification] = useState(commande.justificationSeuil || "");
+  const [saving, setSaving] = useState(false);
+  const texte = justification.trim();
+  const valider = async () => {
+    if (depasse && texte.length < 10) {
+      toast("Une justification d'au moins 10 caractères est obligatoire pour valider un dépassement de seuil.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await comptableConfirmerCommandeClient(commande.id, depasse ? texte : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <tr style={depasse ? { background: "var(--red-bg)" } : undefined}>
+      <td className="ref">{commande.ref}</td>
+      <td>
+        <div className="rowtitle">{commande.objet}</div>
+        <div className="rowsub">{commande.client}</div>
+        {ctl.creanceDepassee ? <div className="lateflag">Seuil de créance dépassé</div> : null}
+        {ctl.engagementDepasse ? <div className="lateflag">Seuil d'engagement du client dépassé ({fmtGNF(ctl.seuilEngagement)})</div> : null}
+        {depasse ? (
+          <label style={{ display: "block", marginTop: 8 }}>
+            <span className="rowsub">Justification du dépassement *</span>
+            <textarea
+              className="field-input"
+              rows={2}
+              value={justification}
+              onChange={(e) => setJustification(e.target.value)}
+              placeholder="Obligatoire — 10 caractères minimum"
+              required
+            />
+          </label>
+        ) : null}
+      </td>
+      <td>{fmtGNF(client.encours)}</td>
+      <td className="rowsub">{fmtGNF(ctl.reste)}</td>
+      <td className="amount">{fmtGNF(commande.montant)}</td>
+      <td>
+        <div className="flex gap-2">
+          <button className="btn gold sm" disabled={saving || (depasse && texte.length < 10)} onClick={() => void valider()}>
+            {saving ? "Enregistrement..." : "Valider"}
+          </button>
+          <button className="btn danger sm" disabled={saving} onClick={() => openRejectCommandeModal(commande.id, "comptable")}>
+            Rejeter
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 /* ---- Comptable : seuil de créance des commandes clients ---- */
 export function ViewComptable_commandesClientsSeuil() {
   const data = useData();
-  const list = data.commandesClients.filter((c: any) => c.statut === "attente_comptable_seuil");
+  const list = data.commandesClients.filter((c: any) => c.statut === "attente_comptable_seuil" || c.statut === "attente_controle_seuil");
   const historique = data.commandesClients.filter((c: any) => c.comptableSeuilValidePar).slice()
     .sort((a: any, b: any) => new Date(b.comptableSeuilValideLe || 0).getTime() - new Date(a.comptableSeuilValideLe || 0).getTime());
   const sousSeuil = list.filter((c: any) => {
@@ -121,7 +181,7 @@ export function ViewComptable_commandesClientsSeuil() {
             <button type="button" className="btn gold sm" onClick={validerTousSousSeuil}>
               Valider d’un coup les {sousSeuil.length} sous seuil
             </button>
-            <span className="rowsub">Les dépassements restent à examiner un par un (transmission CI).</span>
+            <span className="rowsub">Les dépassements restent à examiner un par un, avec justification, puis validation DG/DGA.</span>
           </div>
         ) : null}
         <TableWrap>
@@ -129,38 +189,9 @@ export function ViewComptable_commandesClientsSeuil() {
             <thead><tr><th>Référence</th><th>Commande</th><th>Encours</th><th>Reste crédit</th><th>Montant</th><th></th></tr></thead>
             <tbody>
               {list.length === 0 ? <EmptyRow cols={6}>Aucune commande en attente de vérification.</EmptyRow> : null}
-              {list.map((c: any) => {
-                const cl = data.clients[c.client] || CLIENT_DEFAUT;
-                const ctl = controleSeuilsCommande(c);
-                const depasse = ctl.depasse;
-                const reste = ctl.reste;
-                return (
-                  <tr key={c.id} style={depasse ? { background: "var(--red-bg)" } : undefined}>
-                    <td className="ref">{c.ref}</td>
-                    <td><div className="rowtitle">{c.objet}</div><div className="rowsub">{c.client}</div>{ctl.creanceDepassee ? <div className="lateflag">Seuil de créance dépassé</div> : null}{ctl.engagementDepasse ? <div className="lateflag">Seuil d'engagement du client dépassé ({fmtGNF(ctl.seuilEngagement)})</div> : null}</td>
-                    <td>{fmtGNF(cl.encours)}</td>
-                    <td className="rowsub">{fmtGNF(reste)}</td>
-                    <td className="amount">{fmtGNF(c.montant)}</td>
-                    <td>
-                      <div className="flex gap-2">
-                        <button
-                          className="btn gold sm"
-                          onClick={() => comptableConfirmerCommandeClient(c.id)}
-                        >
-                          {depasse ? "Valider le dépassement" : "Valider"}
-                        </button>
-
-                        <button
-                          className="btn danger sm"
-                          onClick={() => openRejectCommandeModal(c.id, "comptable")}
-                        >
-                          Rejeter
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {list.map((c: any) => (
+                <LigneSeuilComptable key={c.id} commande={c} client={data.clients[c.client] || CLIENT_DEFAUT} />
+              ))}
             </tbody>
           </table>
         </TableWrap>
@@ -176,7 +207,7 @@ export function ViewComptable_commandesClientsSeuil() {
                   <td className="ref">{c.ref}</td>
                   <td><div className="rowtitle">{c.objet}</div><div className="rowsub">{c.client}</div></td>
                   <td className="amount">{fmtGNF(c.montant)}</td>
-                  <td className="rowsub">{c.comptableSeuilValidePar}</td>
+                  <td className="rowsub">{c.comptableSeuilValidePar}{c.justificationSeuil ? <div>Justification : {c.justificationSeuil}</div> : null}</td>
                   <td className="rowsub">{c.comptableSeuilValideLe || "—"}</td>
                   <td><span className="tag tag-neutral">{statutCommandeLabel(c.statut)}</span></td>
                 </tr>
@@ -197,7 +228,7 @@ export function ViewControle_seuilsAValider() {
   return (
     <>
       <Panel title="Dépassements de seuil de créance à valider" count={`${list.length} en attente`}>
-        <div className="rowsub" style={{ marginBottom: 10 }}>La Comptabilité ne peut plus confirmer seule une commande qui dépasse le seuil de créance du client — elle doit être validée ici avant de repartir vers les Opérations.</div>
+        <div className="rowsub" style={{ marginBottom: 10 }}>Le Contrôle Interne ne valide plus les dépassements de seuil. La Comptabilité justifie le dépassement, puis le DG/DGA valide.</div>
         <TableWrap>
           <table>
             <thead><tr><th>Référence</th><th>Commande</th><th>Client</th><th>Encours</th><th>Montant</th><th>Seuil</th><th></th></tr></thead>
@@ -214,8 +245,7 @@ export function ViewControle_seuilsAValider() {
                     <td className="amount">{fmtGNF(c.montant)}</td>
                     <td className="amount">{fmtGNF(cl.seuilCredit)}</td>
                     <td>
-                      <button className="btn gold sm" onClick={() => controleValiderSeuilDepasse(c.id)}>Valider</button>{" "}
-                      <button className="btn danger sm" onClick={() => openRejectCommandeModal(c.id, "controle_seuil")}>Rejeter</button>
+                      <span className="rowsub">En attente de justification Comptabilité</span>
                     </td>
                   </tr>
                 );
@@ -398,11 +428,11 @@ export function ViewControle_commandesClientsAValider() {
 export function ViewDG_commandesAValider() {
   const data = useData();
   const list = data.commandesClients.filter((c: any) => c.filiale === FILIALE && c.statut === "attente_dg_final");
-  const traitees = data.commandesClients.filter((c: any) => c.filiale === FILIALE && (c.statut === "en_cours" || c.statut === "livree") && c.valideParDgDga);
+  const traitees = data.commandesClients.filter((c: any) => c.filiale === FILIALE && (c.statut === "attente_operations" || c.statut === "en_cours" || c.statut === "livree") && c.valideParDgDga);
   return (
     <>
       <Panel title="Commandes clients à valider — DC Energy" count={`${list.length} en attente`}>
-        <div className="rowsub" style={{ marginBottom: 10 }}>Validées par la Direction Commerciale, la Comptabilité (seuil de créance) puis les Opérations — dernière étape avant livraison. La validation vérifie le stock disponible : si le stock est insuffisant, la commande ne peut pas être validée.</div>
+        <div className="rowsub" style={{ marginBottom: 10 }}>Bon de commande saisi par le Commercial et seuil vérifié par la Comptabilité. La validation d’un seul DG suffit. Elle est bloquée si le stock est insuffisant. La commande part ensuite aux Opérations.</div>
         <TableWrap>
           <table>
             <thead><tr><th>Référence</th><th>Commande</th><th>Équipe</th><th>Quantité demandée</th><th>Stock disponible</th><th>Montant</th><th></th></tr></thead>
@@ -421,6 +451,7 @@ export function ViewDG_commandesAValider() {
                       <div className="rowsub">{c.client}{c.destination ? ` · ${c.destination}` : ""}{c.numeroBlBc ? ` · N° BC client : ${c.numeroBlBc}` : ""}</div>
                       <div className="rowsub">N° BL réel : {blReelsTexte(c) || "—"}</div>
                       <div className="rowsub">{c.dateCreation || "—"}</div>
+                      {c.justificationSeuil ? <div className="rowsub">Justification du dépassement : {c.justificationSeuil}</div> : null}
                       <VisaLigne row={c} />
                     </td>
                     <td>{c.equipe || "—"}</td>
@@ -490,6 +521,66 @@ export function ViewDG_commandesVueEnsemble() {
                 </td>
               </tr>
             ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </Panel>
+  );
+}
+
+/* ---- Commercial : commandes livrées, saisie des paiements ---- */
+export function ViewCommercial_commandesEnCours() {
+  const data = useData();
+  const list = data.commandesClients.filter((c: any) => {
+    const av = avancementLivraison(c);
+    return c.statut === "livree" || av.citernesLivrees > 0;
+  });
+  return (
+    <Panel title="Commandes en cours" count={`${list.length} commande${pl(list.length)} livrée${pl(list.length)} ou partiellement livrée${pl(list.length)}`}>
+      <div className="rowsub" style={{ marginBottom: 10 }}>Les opérations ont déclaré au moins un BL livré. Enregistrez ici les chèques reçus, même partiels, et joignez la preuve. La Comptabilité encaisse après rapprochement bancaire.</div>
+      <TableWrap>
+        <table>
+          <thead><tr><th>Référence</th><th>Client</th><th>Livré</th><th>Factures</th><th></th></tr></thead>
+          <tbody>
+            {list.length === 0 ? <EmptyRow cols={5}>Aucune commande livrée en attente de paiement.</EmptyRow> : null}
+            {list.map((c: any) => {
+              const av = avancementLivraison(c);
+              const refsBl = new Set((c.citernes || []).flatMap((ct: any) => [ct.ref, ct.factureClientRef].filter(Boolean)));
+              if (c.factureClientRef) refsBl.add(c.factureClientRef);
+              const factures = (data.creances || []).filter((cr: any) => refsBl.has(cr.ref) || refsBl.has(cr.blRef) || cr.blRef === c.ref);
+              return (
+                <tr key={c.id}>
+                  <td className="ref">{c.ref}</td>
+                  <td>
+                    <div className="rowtitle">{c.client}</div>
+                    <div className="rowsub">{c.objet}</div>
+                  </td>
+                  <td className="rowsub">
+                    {av.commandee > 0 ? `${av.livree.toLocaleString("fr-FR")} / ${av.commandee.toLocaleString("fr-FR")} L` : "—"}
+                    <div>{av.citernesLivrees} citerne{pl(av.citernesLivrees)} livrée{pl(av.citernesLivrees)}</div>
+                  </td>
+                  <td>
+                    {factures.length === 0 ? <span className="rowsub">Facture en cours de génération</span> : factures.map((cr: any) => {
+                      const reste = Math.max(0, (Number(cr.montant) || 0) - (Number(cr.montantEncaisse) || 0));
+                      const encaissee = cr.statut === "encaissee";
+                      return (
+                        <div key={cr.ref} style={{ marginBottom: 6 }}>
+                          <div className="rowtitle">{cr.ref} · {fmtGNF(cr.montant)}</div>
+                          <div className="rowsub">{encaissee ? "Encaissée" : cr.paiementSignaleAt ? "Paiement signalé" : `Reste ${fmtGNF(reste)}`}</div>
+                        </div>
+                      );
+                    })}
+                  </td>
+                  <td>
+                    {factures.filter((cr: any) => cr.statut !== "encaissee" && !cr.paiementSignaleAt && (Number(cr.montant) || 0) > (Number(cr.montantEncaisse) || 0)).map((cr: any) => (
+                      <button key={cr.ref} className="btn gold sm" style={{ marginBottom: 4 }} onClick={() => openSignalerPaiementModal(cr.ref)}>
+                        Enregistrer un paiement
+                      </button>
+                    ))}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </TableWrap>

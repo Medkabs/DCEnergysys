@@ -385,6 +385,7 @@ function CommandeDecisionModal({ commandeId }: { commandeId: string }) {
       <div className="stat-row"><span>Client</span><span className="v">{c.client || "—"}</span></div>
       <div className="stat-row"><span>Destination</span><span className="v">{c.destination || "—"}</span></div>
       <div className="stat-row"><span>Quantité</span><span className="v">{c.quantite || "—"}</span></div>
+      {c.justificationSeuil ? <div className="stat-row"><span>Justification du dépassement</span><span className="v">{c.justificationSeuil}</span></div> : null}
       <div className="rowsub" style={{ marginTop: 10 }}>Valider est la validation finale avant livraison. Un stock insuffisant bloque la validation.</div>
       <VisaLigne row={c} />
       <AckChecks
@@ -744,7 +745,7 @@ export function ViewDG_projetsMarches() {
 
 function transitCiterneStatut(ct: any): "a_charger" | "en_route" | "livre" {
   if (ct.statut === "livree") return "livre";
-  if (ct.statut === "chargee") return "en_route";
+  if (ct.statut === "chargee" || ct.statut === "en_livraison") return "en_route";
   return "a_charger";
 }
 

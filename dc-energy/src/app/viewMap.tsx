@@ -222,6 +222,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     campagnes: commercial.ViewCommercial_campagnes,
     contenus: commercial.ViewCommercial_contenus,
     commandes_clients: ventes.ViewCommercial_commandesClients,
+    commandes_en_cours: ventes.ViewCommercial_commandesEnCours,
     expression_besoin: shared.ViewExpressionBesoin,
     decaissement: shared.ViewDecaissement,
     profils_clients: commercial.ViewClientsProfils,

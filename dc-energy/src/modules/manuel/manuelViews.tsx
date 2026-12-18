@@ -147,7 +147,7 @@ export function ViewStockTempsReel() {
   const stock = data.stockCarburant || {};
   const attente = stockEnAttentePar();
   const rows = citernes();
-  const enRoute = rows.filter((r) => (r.ct.statut || "") === "chargee");
+  const enRoute = rows.filter((r) => (r.ct.statut || "") === "chargee" || (r.ct.statut || "") === "en_livraison");
   const nonCharges = rows.filter((r) => (r.ct.statut || "en_attente") === "liquidee");
   const gapdRestant = (data.gapd || []).reduce((s: number, g: any) => s + Math.max(0, (g.quantiteLitres || 0) - (g.quantiteMiseADispositionCumulee || 0)), 0);
   const dernier = (data.rapprochementsStock || []).slice().sort((a: any, b: any) => String(b.date).localeCompare(String(a.date)))[0];
@@ -822,7 +822,7 @@ export function ViewRestesAPayer() {
 
 export function ViewBCCharges() {
   useData();
-  const rows = citernes().filter((r) => r.ct.statut === "chargee" || r.ct.statut === "livree" || r.ct.dateChargement);
+  const rows = citernes().filter((r) => r.ct.statut === "chargee" || r.ct.statut === "en_livraison" || r.ct.statut === "livree" || r.ct.dateChargement);
   return (
     <Panel title="BC chargés par le transitaire" sub="Temps réel : date, n° BC, n° BL, client, plaque, chauffeur, téléphone, en route ou livré.">
       <TableWrap>
@@ -1009,8 +1009,8 @@ export function ViewVentesMois() {
 export function ViewTransitaire_dashboard() {
   useData();
   const rows = citernes();
-  const aCharger = rows.filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"));
-  const charges = rows.filter((r) => r.ct.statut === "chargee" || r.ct.statut === "livree");
+  const aCharger = rows.filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "en_livraison" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"));
+  const charges = rows.filter((r) => r.ct.statut === "chargee" || r.ct.statut === "en_livraison" || r.ct.statut === "livree");
   return (
     <Panel title="Tableau de bord — Transit" sub="Chargements uniquement. Aucun montant ni stock de direction n'est affiché.">
       <KpiGrid>
@@ -1070,7 +1070,7 @@ export function ViewBonsACharger() {
   const alerteJ = Math.max(1, Number(cfg.transitAlerteAttenteJours) || 2);
   const isLate = (c: any) => (Number(c.jours) || 0) * 24 >= slaH || (Number(c.jours) || 0) >= alerteJ;
   const rows = citernes()
-    .filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"))
+    .filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "en_livraison" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"))
     .filter((r) => {
       if (onlyLate && !isLate(r.c)) return false;
       const needle = q.trim().toLowerCase();
@@ -1225,7 +1225,7 @@ export function ViewBonsCharges() {
   const [q, setQ] = useState("");
   const consult = isExecutiveConsult();
   const rows = citernes()
-    .filter((r) => r.ct.statut === "chargee" || r.ct.statut === "livree")
+    .filter((r) => r.ct.statut === "chargee" || r.ct.statut === "en_livraison" || r.ct.statut === "livree")
     .filter((r) => {
       const needle = q.trim().toLowerCase();
       if (!needle) return true;

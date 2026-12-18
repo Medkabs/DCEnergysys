@@ -195,7 +195,7 @@ export function ViewComptable_equipe() {
   const apRetard = attenteCompta.filter((p) => (Number(p.jours) || ageJours(p.dateCreation || p.dateEmission)) >= apRetardJ);
   const seuils = scoped<any>(data.commandesClients || []).filter((c) => c.statut === "attente_comptable_seuil");
   const chargesNonFacturees = scoped<any>(data.commandesClients || []).filter((c) => {
-    const charged = (c.citernes || []).some((ct: any) => ct.statut === "chargee" || ct.statut === "livree" || ct.dateChargement);
+    const charged = (c.citernes || []).some((ct: any) => ct.statut === "chargee" || ct.statut === "en_livraison" || ct.statut === "livree" || ct.dateChargement);
     if (!charged || c.factureClientRef) return false;
     const dates = (c.citernes || []).map((ct: any) => ct.dateChargement).filter(Boolean);
     const oldest = dates.length ? Math.min(...dates.map((d: string) => Date.parse(String(d).slice(0, 10)) || Date.now())) : Date.now();
@@ -326,7 +326,7 @@ export function ViewTransitaire_file() {
   for (const c of scoped<any>(data.commandesClients || [])) {
     if (!["en_cours", "attente_operations"].includes(c.statut)) continue;
     (c.citernes || []).forEach((ct: any, idx: number) => {
-      if (ct.statut === "chargee" || ct.statut === "livree") return;
+      if (ct.statut === "chargee" || ct.statut === "en_livraison" || ct.statut === "livree") return;
       rows.push({ c, ct, idx });
     });
   }

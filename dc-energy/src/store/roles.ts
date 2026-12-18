@@ -290,6 +290,7 @@ function commercialMenu(): MenuGroup[] {
     { group: "Commercial", items: [
       { id: "prospects", label: "Prospects & Clients" }, { id: "devis", label: "Devis & Offres" }, { id: "contrats", label: "Gestion des contrats" },
       { id: "commandes_clients", label: "Commandes clients", badge: "badge3" }, { id: "nouvelle_commande_client", label: "Nouvelle commande client" },
+      { id: "commandes_en_cours", label: "Commandes en cours" },
     ] },
     { group: "Clients", items: [
       { id: "bc_charges", label: "BC chargés par le transitaire" },

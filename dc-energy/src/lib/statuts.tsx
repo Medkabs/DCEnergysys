@@ -100,7 +100,7 @@ export function statutDecaissementLabel(s: string): string {
 export function statutCommandeLabel(s: string): string {
   const m: Record<string, string> = {
     attente_commercial: "En attente Commercial", attente_comptable_seuil: "En attente Comptable (seuil)",
-    attente_controle_seuil: "En attente Contrôle Interne (dépassement de seuil)", attente_stock: "En attente confirmation stock",
+    attente_controle_seuil: "Dépassement de seuil — justification Comptabilité", attente_stock: "En attente confirmation stock",
     attente_operations: "En attente de prise en charge par les Opérations",
     attente_controle_interne_vente: "En attente Contrôle Interne",
     attente_dg_final: "En attente DG/DGA (validation finale)", en_cours: "En cours de traitement", livree: "Livrée / réalisée",
@@ -122,10 +122,15 @@ export function stageLabel(s: string): string {
 /* ---- Fuel tank trucks (citernes) of a fuel order ---- */
 export function ctStatut(ct: any): string { return ct.statut || (ct.livre ? "livree" : "en_attente"); }
 export function ctStatutLabel(ct: any): string {
-  return ({ en_attente: "En attente", liquidee: "Liquidée", chargee: "Chargée — en cours de livraison", livree: "Livrée" } as any)[ctStatut(ct)] || ctStatut(ct);
+  return ({ en_attente: "En attente", liquidee: "Liquidé", chargee: "Chargé", en_livraison: "En cours de livraison", livree: "Livré" } as any)[ctStatut(ct)] || ctStatut(ct);
 }
 export function ctStatutColor(ct: any): string {
-  return ({ en_attente: "var(--text-2)", liquidee: "var(--gold-dark)", chargee: "var(--blue-dark)", livree: "var(--green-dark)" } as any)[ctStatut(ct)] || "var(--text-2)";
+  return ({ en_attente: "var(--text-2)", liquidee: "var(--gold-dark)", chargee: "var(--blue-dark)", en_livraison: "var(--blue)", livree: "var(--green-dark)" } as any)[ctStatut(ct)] || "var(--text-2)";
+}
+/** Citerne déjà chargée, en route ou livrée — elle ne revient plus dans « à charger ». */
+export function citerneDejaChargee(ct: any): boolean {
+  const s = ctStatut(ct);
+  return s === "chargee" || s === "en_livraison" || s === "livree" || !!ct?.dateChargement;
 }
 /** Due date "dd/mm/yyyy" = start date + payment delay. */
 export function calculerEcheance(delaiJours?: number, dateDepartISO?: string): string {

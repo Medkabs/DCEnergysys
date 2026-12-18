@@ -583,6 +583,7 @@ export type Database = {
           filiale: string | null
           id: string
           jours: number | null
+          justification_seuil: string | null
           lieu_livraison: string | null
           montant: number | null
           motif: string | null
@@ -632,6 +633,7 @@ export type Database = {
           filiale?: string | null
           id?: string
           jours?: number | null
+          justification_seuil?: string | null
           lieu_livraison?: string | null
           montant?: number | null
           motif?: string | null
@@ -680,6 +682,7 @@ export type Database = {
           filiale?: string | null
           id?: string
           jours?: number | null
+          justification_seuil?: string | null
           lieu_livraison?: string | null
           montant?: number | null
           motif?: string | null

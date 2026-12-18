@@ -466,7 +466,7 @@ export function ViewOperationsBoard() {
   for (const c of commandes) {
     if (!["en_cours", "attente_operations"].includes(c.statut)) continue;
     for (const ct of c.citernes || []) {
-      if (ct?.quantite && ct.statut !== "chargee" && ct.statut !== "livree") aChargerTransit.push(ct);
+      if (ct?.quantite && ct.statut !== "chargee" && ct.statut !== "en_livraison" && ct.statut !== "livree") aChargerTransit.push(ct);
     }
   }
   const livraisonPct = pct(livrees.length, commandes.length);
@@ -907,8 +907,8 @@ export function ViewTransitaireBoard() {
   scoped<any>(data.commandesClients || []).forEach((c) => {
     (c.citernes || []).forEach((ct: any) => { if (ct.quantite) rows.push({ c, ct }); });
   });
-  const aCharger = rows.filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"));
-  const charges = rows.filter((r) => r.ct.statut === "chargee" || r.ct.statut === "livree");
+  const aCharger = rows.filter((r) => r.ct.statut !== "chargee" && r.ct.statut !== "en_livraison" && r.ct.statut !== "livree" && (r.c.statut === "en_cours" || r.c.statut === "attente_operations"));
+  const charges = rows.filter((r) => r.ct.statut === "chargee" || r.ct.statut === "en_livraison" || r.ct.statut === "livree");
   const litresCharges = charges.reduce((s, r) => s + parseLitres(r.ct.quantite), 0);
   const litresAttente = aCharger.reduce((s, r) => s + parseLitres(r.ct.quantite), 0);
   const chargePct = pct(charges.length, rows.length);

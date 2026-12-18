@@ -109,14 +109,6 @@ export function collectCiInbox(): CiInboxItem[] {
     });
   }
   for (const c of scoped<any>(DATA.commandesClients || [])) {
-    if (c.statut === "attente_controle_seuil") {
-      const depuis = c.comptableSeuilValideLe || c.dateCreation;
-      push({
-        id: `seu-${c.id}`, ref: c.ref, type: "Seuil créance", titre: c.client || c.ref,
-        detail: "Dépassement de seuil de créance", view: "seuils_a_valider", montant: c.montant,
-        jours: ageJours(depuis), retard: delaiCIDepasse(depuis, "24h"), openRef: c.ref,
-      });
-    }
     if (c.statut === "attente_controle_interne_vente") {
       push({
         id: `cv-${c.id}`, ref: c.ref, type: "Commande vente", titre: c.client || c.ref,

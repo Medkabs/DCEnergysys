@@ -234,7 +234,7 @@ export function ViewComptable_facturesClients() {
   return (
     <div className="panel">
       <div className="panel-head"><h3>Factures clients</h3><span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""} à suivre</span></div>
-      <div className="rowsub" style={{ marginBottom: 10 }}>Les factures sont partagées avec le Commercial. Imprimez-les et confirmez ici les paiements signalés avec leur justificatif.</div>
+      <div className="rowsub" style={{ marginBottom: 10 }}>Les factures sont générées dès qu’un BL est livré. Imprimez-les, puis encaissez les paiements signalés par le Commercial après rapprochement bancaire.</div>
       <button className="btn ghost sm" style={{ marginBottom: 12 }} onClick={() => rattraperFacturationLivraisons()}><RefreshCw size={14} /> Générer les factures manquantes (livraisons déjà effectuées)</button>
       <TableWrap>
         <table>

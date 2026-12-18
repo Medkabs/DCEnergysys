@@ -60,7 +60,7 @@ function badge2(dir: string): number {
 function badge3(dir: string): number {
   const cc = scoped(DATA.commandesClients);
   if (dir === "commercial") return cc.filter((c: any) => c.statut === "attente_commercial").length;
-  if (dir === "comptable") return cc.filter((c: any) => c.statut === "attente_comptable_seuil").length;
+  if (dir === "comptable") return cc.filter((c: any) => c.statut === "attente_comptable_seuil" || c.statut === "attente_controle_seuil").length;
   return 0;
 }
 
@@ -69,7 +69,7 @@ const COUNTERS: Record<BadgeKey, (dir: string) => number> = {
   badge2,
   badge3,
   badge4: (dir) => (dir === "comptable" ? scoped(DATA.demandes).filter((d: any) => d.statut === "attente_comptable_pm").length : 0),
-  badge5: (dir) => (dir === "controle" ? scoped(DATA.commandesClients).filter((c: any) => c.statut === "attente_controle_seuil").length : 0),
+  badge5: () => 0,
   badge6: (dir) => (dir === "controle" ? scoped(DATA.demandes).filter((d: any) => d.statut === "attente_validation_fournisseur").length : 0),
   badge7: (dir) => (dir === "dg" ? scoped(DATA.demandes).filter((d: any) => d.statut === "attente_validation_dg_fournisseur").length : 0),
   badge10: (dir) =>
@@ -397,7 +397,7 @@ function listAlertsBase(direction: string): AppAlert[] {
       }
     }
     for (const c of commandes) {
-      if (c.statut === "attente_comptable_seuil") {
+      if (c.statut === "attente_comptable_seuil" || c.statut === "attente_controle_seuil") {
         alert(items, `seuil-${c.id}`, c.ref, "Seuil de créance à vérifier", "commandes_clients_seuil");
       }
     }
@@ -453,7 +453,7 @@ function listAlertsBase(direction: string): AppAlert[] {
     const slaH = Math.max(1, Number(getAppConfig().transitChargementSlaHeures) || 12);
     for (const c of commandes) {
       for (const [index, ct] of (c.citernes || []).entries()) {
-        if (ct?.quantite && ct.statut !== "chargee" && ct.statut !== "livree" && (c.statut === "en_cours" || c.statut === "attente_operations")) {
+        if (ct?.quantite && ct.statut !== "chargee" && ct.statut !== "en_livraison" && ct.statut !== "livree" && (c.statut === "en_cours" || c.statut === "attente_operations")) {
           const late = (Number(c.jours) || 0) * 24 >= slaH;
           alert(items, `cit-${c.id}-${index}`, c.ref || "Commande", late ? `Citerne à charger — retard SLA (${slaH} h)` : "Citerne à charger", "bons_a_charger");
         }

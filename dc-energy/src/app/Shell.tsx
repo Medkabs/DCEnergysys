@@ -107,7 +107,7 @@ const ROLE_TABS: Record<string, NavTab[]> = {
     BESOINS,
     { id: "attente", label: "Pipeline", match: ["attente", "devis", "campagnes", "contrats", "contenus"] },
     { id: "profils_clients", label: "Clients", match: ["profils_clients", "prospects", "recouvrement", "contrats"] },
-    { id: "commandes_clients", label: "Commandes", match: ["commandes_clients", "nouvelle_commande_client", "bc_charges"] },
+    { id: "commandes_clients", label: "Commandes", match: ["commandes_clients", "nouvelle_commande_client", "commandes_en_cours", "bc_charges"] },
   ],
   operations: [
     BOARD,

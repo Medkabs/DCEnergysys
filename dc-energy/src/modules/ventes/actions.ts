@@ -130,9 +130,27 @@ export function isCarburantDCEnergy(c: any): boolean {
 }
 
 /* ---- Commandes clients : seuil de créance Comptabilité ---- */
-export function comptableConfirmerCommandeClient(id: string) {
+export async function comptableConfirmerCommandeClient(id: string, justification?: string) {
   const c = findCommande(id);
   const controle = controleSeuilsCommande(c);
+  const texte = String(justification ?? "").trim();
+
+  if (controle.depasse && texte.length < 10) {
+    toast("Une justification d'au moins 10 caractères est obligatoire pour valider un dépassement de seuil.");
+    return;
+  }
+
+  if (controle.depasse) {
+    const prevJustif = c.justificationSeuil;
+    c.justificationSeuil = texte;
+    commit();
+    const justifOk = await dbUpdate("commandes_clients", c.ref, { justification_seuil: texte });
+    if (!justifOk) {
+      c.justificationSeuil = prevJustif;
+      commit();
+      return;
+    }
+  }
 
   const prev = {
     statut: c.statut,
@@ -146,53 +164,32 @@ export function comptableConfirmerCommandeClient(id: string) {
   c.comptableSeuilValidePar = currentPerson();
   c.comptableSeuilValideLe = todayISOGuinee();
 
-  toast(
-    controle.depasse
-      ? `${c.ref} validée malgré le dépassement du seuil — transmise au DG/DGA.`
-      : `${c.ref} confirmée — transmise au DG/DGA pour validation finale.`
-  );
+  toast(controle.depasse
+    ? `${c.ref} — dépassement justifié, transmis au DG/DGA pour validation.`
+    : `${c.ref} confirmée — transmise au DG/DGA pour validation finale.`);
 
   closeModal();
   commit();
 
-  dbUpdate("commandes_clients", c.ref, {
+  const ok = await dbUpdate("commandes_clients", c.ref, {
     statut: c.statut,
     jours: c.jours,
+    ...(controle.depasse ? { justification_seuil: texte } : {}),
     comptable_seuil_valide_par: c.comptableSeuilValidePar,
     comptable_seuil_valide_le: c.comptableSeuilValideLe,
-  }).then((ok) => {
-    if (!ok) {
-      Object.assign(c, prev);
-      toast(`Échec — la confirmation de ${c.ref} n'a pas été enregistrée, réessaie.`);
-      commit();
-    }
   });
+  if (!ok) {
+    Object.assign(c, prev);
+    toast(`Échec — la confirmation de ${c.ref} n'a pas été enregistrée, réessaie.`);
+    commit();
+  }
 }
-/** Dépassement de seuil : le Comptable transmet au Contrôle Interne (il ne peut plus passer outre seul). */
-export function comptableTransmettreDepassementSeuil(id: string) {
-  const c = findCommande(id);
-  const prev = { statut: c.statut, jours: c.jours, comptableSeuilValidePar: c.comptableSeuilValidePar, comptableSeuilValideLe: c.comptableSeuilValideLe };
-  c.statut = "attente_controle_seuil"; c.jours = 0;
-  c.comptableSeuilValidePar = currentPerson(); c.comptableSeuilValideLe = todayISOGuinee();
-  toast(`${c.ref} — dépassement de seuil transmis au Contrôle Interne pour validation.`);
-  closeModal();
-  commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, comptable_seuil_valide_par: c.comptableSeuilValidePar, comptable_seuil_valide_le: c.comptableSeuilValideLe }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — la transmission de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
+/** Dépassement de seuil : la justification est déjà enregistrée, puis la validation comptable part au DG/DGA. */
+export function comptableTransmettreDepassementSeuil(id: string, justification?: string) {
+  return comptableConfirmerCommandeClient(id, justification);
 }
-export function controleValiderSeuilDepasse(id: string) {
-  const c = findCommande(id);
-  if (isCarburantDCEnergy(c) && !c.pieceJointe) { toast(`${c.ref} — aucun bon de commande joint. Rejetez le dépassement.`); return; }
-  const prev = { statut: c.statut, jours: c.jours, controleSeuilValidePar: c.controleSeuilValidePar, controleSeuilValideLe: c.controleSeuilValideLe };
-  c.statut = "attente_operations"; c.jours = 0;
-  c.controleSeuilValidePar = currentPerson(); c.controleSeuilValideLe = todayISOGuinee();
-  logValidation({ dossier: c.ref, action: "Dépassement de seuil validé", montant: c.montant });
-  toast(`${c.ref} — dépassement de seuil validé par le Contrôle Interne, transmise aux Opérations.`);
-  commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, controle_seuil_valide_par: c.controleSeuilValidePar, controle_seuil_valide_le: c.controleSeuilValideLe }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — la validation de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
+export function controleValiderSeuilDepasse(_id: string) {
+  toast("Le Contrôle Interne ne valide plus les dépassements de seuil. La Comptabilité justifie, puis le DG/DGA valide.");
 }
 export function controleRejeterSeuilDepasse(id: string, motif?: string) {
   const c = findCommande(id);
@@ -252,13 +249,13 @@ export function operationsPriseEnCharge(id: string, equipe: string) {
 
   // Le DG/DGA a déjà validé la commande.
   // La prise en charge ne nécessite aucune deuxième validation.
-  c.statut = "attente_operations";
+  c.statut = "en_cours";
 
   closeModal();
   commit();
 
   dbUpdate("commandes_clients", c.ref, {
-    statut: c.statut,
+    statut: "en_cours",
     equipe: c.equipe,
     jours: c.jours,
   }).then((ok) => {
@@ -269,8 +266,12 @@ export function operationsPriseEnCharge(id: string, equipe: string) {
       return;
     }
 
-    toast(`${c.ref} prise en charge par ${equipe} — transmise aux Opérations pour exécution.`);
+    toast(`${c.ref} prise en charge par ${equipe}. Ajoutez les citernes pour générer les BL.`);
     commit();
+    const carburant =
+      (c.objet || "").toLowerCase().includes("carburant") ||
+      ["gasoil", "essence"].includes(String(c.produitCarburant || "").toLowerCase());
+    if (carburant) openBLModal(c.id);
   });
 }
 /* ---- Commandes clients : Contrôle Interne (anciens dossiers en attente de son avis) ---- */
@@ -315,23 +316,23 @@ export async function dgValiderCommandeClient(id: string) {
       comment: "Validation finale de la commande",
     });
     if (!res.ok) { toast(res.message); return; }
-    c.statut = "en_cours"; c.jours = 0;
+    c.statut = "attente_operations"; c.jours = 0;
     c.valideParDgDga = r.person; c.valideParDgDgaLe = DATA.today;
     c.decisionConfirmeePar = r.person;
     c.decisionConfirmeeProfil = r.label || "";
     c.decisionConfirmeeLe = DATA.today;
     logValidation({ dossier: c.ref, action: "Validation finale de la commande", montant: c.montant });
-    toast(`${c.ref} validée par ${r.roleBase === "dga" ? "le DGA" : "le DG"} — transmise aux Opérations pour livraison.`);
+    toast(`${c.ref} validée par ${r.roleBase === "dga" ? "le DGA" : "le DG"} — transmise au Directeur des Opérations pour prise en charge.`);
     commit();
     return;
   }
   enregistrerConfirmation(c, "commandes_clients");
   const prev = { statut: c.statut, jours: c.jours, valideParDgDga: c.valideParDgDga, valideParDgDgaLe: c.valideParDgDgaLe };
-  c.statut = "en_cours"; c.jours = 0;
+  c.statut = "attente_operations"; c.jours = 0;
   c.valideParDgDga = r.person; c.valideParDgDgaLe = DATA.today;
-  toast(`${c.ref} validée par ${r.roleBase === "dga" ? "le DGA" : "le DG"} — transmise aux Opérations pour livraison.`);
+  toast(`${c.ref} validée par ${r.roleBase === "dga" ? "le DGA" : "le DG"} — transmise au Directeur des Opérations pour prise en charge.`);
   commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, valide_par_dg_dga: c.valideParDgDga, valide_par_dg_dga_le: c.valideParDgDgaLe }).then((ok) => {
+  dbUpdate("commandes_clients", c.ref, { statut: "attente_operations", jours: c.jours, valide_par_dg_dga: c.valideParDgDga, valide_par_dg_dga_le: c.valideParDgDgaLe }).then((ok) => {
     if (!ok) { Object.assign(c, prev); toast(`Échec — la validation de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); return; }
     logValidation({ dossier: c.ref, action: "Validation finale de la commande", montant: c.montant });
   });
@@ -502,11 +503,37 @@ export function blRevenirLiquidee(commandeId: string, idx: number) {
     if (!ok) { Object.assign(ct, prevCt); toast(`Échec — le retour au statut liquidé de ${ct.ref} n'a pas été enregistré, réessaie.`); commit(); }
   });
 }
-/** Étape 3 — Livraison : confirmation de la destination réelle + facturation client. */
+/** Étape 3 — Départ : la citerne chargée est en cours de livraison. */
+export function blMarquerEnLivraison(commandeId: string, idx: number) {
+  const c = findCommande(commandeId);
+  const ct = c.citernes[idx];
+  if (ct.statut !== "chargee") return;
+  const prevCt = { statut: ct.statut, dateDepart: ct.dateDepart };
+  ct.statut = "en_livraison";
+  ct.dateDepart = DATA.today;
+  toast(`${ct.ref} — en cours de livraison.`);
+  commit();
+  dbUpdate("commandes_clients", c.ref, { citernes: c.citernes }).then((ok) => {
+    if (!ok) { Object.assign(ct, prevCt); toast(`Échec — le départ de ${ct.ref} n'a pas été enregistré, réessaie.`); commit(); }
+  });
+}
+export function blRevenirChargee(commandeId: string, idx: number) {
+  const c = findCommande(commandeId);
+  const ct = c.citernes[idx];
+  if (ct.statut !== "en_livraison") return;
+  const prevCt = { statut: ct.statut, dateDepart: ct.dateDepart };
+  ct.statut = "chargee";
+  ct.dateDepart = null;
+  commit();
+  dbUpdate("commandes_clients", c.ref, { citernes: c.citernes }).then((ok) => {
+    if (!ok) { Object.assign(ct, prevCt); toast(`Échec — le retour au statut chargé de ${ct.ref} n'a pas été enregistré, réessaie.`); commit(); }
+  });
+}
+/** Étape 4 — Livraison : confirmation de la destination réelle + facturation client. */
 export function blToggleLivreClick(commandeId: string, idx: number) {
   const c = findCommande(commandeId);
   const ct = c.citernes[idx];
-  if (ct.statut !== "chargee") { toast("Le BL doit d'abord être marqué chargé avant de pouvoir être marqué livré."); return; }
+  if (ct.statut !== "en_livraison") { toast("Le BL doit d'abord être marqué en cours de livraison."); return; }
   openDestinationLivraisonModal(commandeId, idx);
 }
 function parseLitresPrecise(value: any): number | null {
@@ -719,6 +746,14 @@ export function blQuantiteTotale(c: any): number {
 }
 export function blQuantiteRepartie(c: any): number {
   return (c.citernes || []).reduce((s: number, ct: any) => s + (parseInt(ct.quantite, 10) || 0), 0);
+}
+/** Quantité commandée, quantité déjà livrée et citernes livrées — affiché en permanence. */
+export function avancementLivraison(c: any) {
+  const commandee = blQuantiteTotale(c);
+  const citernes = (c.citernes || []).filter((ct: any) => parseInt(ct.quantite, 10) > 0);
+  const livrees = citernes.filter((ct: any) => ct.statut === "livree" || ct.livre);
+  const livree = livrees.reduce((s: number, ct: any) => s + (parseLitresPrecise(ct.quantiteLivree ?? ct.quantite) || 0), 0);
+  return { commandee, livree, citernes: citernes.length, citernesLivrees: livrees.length };
 }
 export function blReporterReliquat(commandeId: string, nouvelleRef: string) {
   toast(`Reliquat reporté sur ${nouvelleRef}, en accord avec le client.`);

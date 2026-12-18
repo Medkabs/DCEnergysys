@@ -8,7 +8,7 @@ import { TypeTag, ctStatutLabel, ctStatutColor } from "@/lib/statuts";
 import { Panel, KpiGrid, Kpi, EmptyRow, Empty, Greet, Distrib, TableWrap } from "@/components/kit";
 import {
   openAssignerModal, openBLModal, operationsLivrer, blMarquerLiquidee, blMarquerChargee, blAnnulerLiquidation,
-  blToggleLivreClick, blRevenirLiquidee,
+  blMarquerEnLivraison, blToggleLivreClick, blRevenirLiquidee, blRevenirChargee, avancementLivraison,
 } from "@/modules/ventes";
 import { stockEnAttentePar, auditCarburantData, docJoinLabel, intentionStatutBadge, blReelsLabel } from "./helpers";
 import { intentionEnvoyerSonap, intentionValiderDG } from "./actions";
@@ -76,7 +76,7 @@ export function ViewOperations_dashboard() {
       </KpiGrid>
       <div className="layout2">
         <div>
-          <Panel title="Commandes à prendre en charge" count={`${aTraiter.length} commandes — confirmées par la Comptabilité`}>
+          <Panel title="Commandes à prendre en charge" count={`${aTraiter.length} commandes — validées par le DG/DGA`}>
             <TableWrap>
               <table>
                 <thead><tr><th>Référence</th><th>Date</th><th>Commande</th><th>Type</th><th>Montant</th><th></th></tr></thead>
@@ -121,10 +121,12 @@ export function ViewOperations_encours() {
     <Panel title="Commandes en cours" count={`${list.length} commande${plural(list.length)}`}>
       <TableWrap>
         <table>
-          <thead><tr><th>Référence</th><th>Date</th><th>Commande</th><th>Équipe assignée</th><th>Montant</th><th></th></tr></thead>
+          <thead><tr><th>Référence</th><th>Date</th><th>Commande</th><th>Avancement</th><th>Équipe assignée</th><th>Montant</th><th></th></tr></thead>
           <tbody>
-            {list.length === 0 ? <EmptyRow cols={6}>Aucune commande en cours.</EmptyRow> : null}
-            {list.map((c) => (
+            {list.length === 0 ? <EmptyRow cols={7}>Aucune commande en cours.</EmptyRow> : null}
+            {list.map((c) => {
+              const av = avancementLivraison(c);
+              return (
               <tr key={c.id}>
                 <td className="ref">{c.ref}</td>
                 <td className="rowsub">{c.dateCreation || "—"}</td>
@@ -133,6 +135,10 @@ export function ViewOperations_encours() {
                   <div className="rowsub">{c.client}{c.numeroBlBc ? ` · N° BC client : ${c.numeroBlBc}` : ""}</div>
                   {isCarburant(c) ? <div className="rowsub">N° BL : {blReelsLabel(c)}</div> : null}
                   {c.pieceJointe ? <span className="attachment-chip" style={{ marginTop: 4 }}><PJ value={c.pieceJointe} /></span> : null}
+                </td>
+                <td className="rowsub">
+                  {av.commandee > 0 ? `${av.livree.toLocaleString("fr-FR")} / ${av.commandee.toLocaleString("fr-FR")} L` : "—"}
+                  <div>{av.citernesLivrees} citerne{av.citernesLivrees > 1 ? "s" : ""} livrée{av.citernesLivrees > 1 ? "s" : ""}{av.citernes ? ` / ${av.citernes}` : ""}</div>
                 </td>
                 <td>{c.equipe || "—"}</td>
                 <td className="amount">{fmtGNF(c.montant)}</td>
@@ -154,7 +160,8 @@ export function ViewOperations_encours() {
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </TableWrap>
@@ -201,7 +208,7 @@ export function ViewOperations_suiviBL() {
     <Panel
       title="Suivi des bons de livraison"
       count={`${rows.length} BL au total — ${nLivres} livré${plural(nLivres)}`}
-      sub={<>Trois étapes par BL : <b>Liquidée</b> (sortie de stock effective) → <b>Chargée</b> (camion chargé, en cours de livraison) → <b>Livrée</b> (livraison terminée, facturation automatique).</>}
+      sub={<>Un BL par citerne (40 000 L max). Statuts : <b>Liquidé</b> → <b>Chargé</b> → <b>En cours de livraison</b> → <b>Livré</b>. La facture client est générée dès que le BL est livré.</>}
     >
       <TableWrap>
         <table>
@@ -212,8 +219,9 @@ export function ViewOperations_suiviBL() {
               const statut = ct.statut || (ct.livre ? "livree" : "en_attente");
               let action: ReactNode;
               if (statut === "en_attente") action = <button className="btn gold sm" onClick={() => blMarquerLiquidee(c.id, idx)}>Marquer liquidée</button>;
-              else if (statut === "liquidee") action = <><button className="btn gold sm" onClick={() => blMarquerChargee(c.id, idx)}>Marquer chargée</button>{" "}<button className="btn ghost sm" onClick={() => blAnnulerLiquidation(c.id, idx)}>Annuler</button></>;
-              else if (statut === "chargee") action = <><button className="btn gold sm" onClick={() => blToggleLivreClick(c.id, idx)}>Marquer livrée</button>{" "}<button className="btn ghost sm" onClick={() => blRevenirLiquidee(c.id, idx)}>Revenir</button></>;
+              else if (statut === "liquidee") action = <><button className="btn gold sm" onClick={() => blMarquerChargee(c.id, idx)}>Marquer chargé</button>{" "}<button className="btn ghost sm" onClick={() => blAnnulerLiquidation(c.id, idx)}>Annuler</button></>;
+              else if (statut === "chargee") action = <><button className="btn gold sm" onClick={() => blMarquerEnLivraison(c.id, idx)}>En cours de livraison</button>{" "}<button className="btn ghost sm" onClick={() => blRevenirLiquidee(c.id, idx)}>Revenir</button></>;
+              else if (statut === "en_livraison") action = <><button className="btn gold sm" onClick={() => blToggleLivreClick(c.id, idx)}>Marquer livré</button>{" "}<button className="btn ghost sm" onClick={() => blRevenirChargee(c.id, idx)}>Revenir</button></>;
               else action = <span className="rowsub">{ct.dateLivraison}</span>;
               return (
                 <tr key={c.id + "-" + idx}>

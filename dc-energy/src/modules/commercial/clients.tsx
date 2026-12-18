@@ -15,7 +15,7 @@ import { logValidation } from "@/modules/manuel/manuelViews";
 function emptyCpDraft(): any {
   return {
     nom: "", categorie: "", secteur: "", contact: "", telephone: "", email: "", adresse: "", filiale: currentFiliale() || "",
-    seuilCredit: "", echeanceJours: String(getAppConfig().echeanceClientJours || 30), rccm: "", nif: "", errors: {},
+    seuilCredit: "", echeanceJours: String(getAppConfig().echeanceClientJours || 30), prixVente: "", rccm: "", nif: "", errors: {},
   };
 }
 let cpFormOpen = false;
@@ -82,6 +82,8 @@ export async function cpSubmitAsync(filiale: string) {
 
   newClient.id = inserted.id;
   DATA.clients[nom] = newClient;
+  const prix = parseInt(String(cpDraft.prixVente || "").replace(/\D/g, ""), 10) || 0;
+  if (prix > 0) await saveClientExtra(nom, { ...clientExtra(nom), prixVenteGnflitre: prix });
   toast(`Profil client « ${nom} » créé et confirmé en base — ${filiale}.${clientEstIncomplet(newClient) ? " Profil incomplet — pensez à compléter les coordonnées." : ""}`);
   cpFormOpen = false;
   render();
@@ -125,6 +127,7 @@ function CpForm() {
       </Grid>
       <Grid cols={2} style={{ marginBottom: 14 }}>
         <Field label="Échéance de paiement (jours)">{input("echeanceJours", "Ex : 30", { numeric: true })}</Field>
+        <Field label="Prix de vente applicable (GNF / litre)">{input("prixVente", "Ex : 12500", { numeric: true })}</Field>
       </Grid>
       <button className="btn gold" id="cp-submit-btn" disabled={cpSubmitting} onClick={cpSubmit}>
         {cpSubmitting ? "Enregistrement en cours..." : "Enregistrer le profil"}

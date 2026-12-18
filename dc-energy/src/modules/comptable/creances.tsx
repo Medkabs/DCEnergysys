@@ -172,10 +172,12 @@ function ConfirmerEncaissementModal({ creanceRef }: { creanceRef: string }) {
   useData();
   const c = DATA.creances.find((x: any) => x.ref === creanceRef);
   const [saving, setSaving] = useState(false);
+  const [rapproche, setRapproche] = useState(false);
   if (!c) return null;
 
   const confirmer = async () => {
     if (!c.paiementSignaleAt) return;
+    if (!rapproche) { toast("Confirmez d'abord que le rapprochement bancaire de ce paiement est effectué."); return; }
     setSaving(true);
     try {
       const { data, error } = await sb.rpc("confirmer_encaissement_creance", { p_ref: creanceRef });
@@ -226,7 +228,7 @@ function ConfirmerEncaissementModal({ creanceRef }: { creanceRef: string }) {
       sub={`${c.client} · Paiement signalé ${fmtGNF(montant)} sur une facture de ${fmtGNF(c.montant)}`}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <button className="btn gold" disabled={saving} onClick={() => void confirmer()}>
+        <button className="btn gold" disabled={saving || !rapproche} onClick={() => void confirmer()}>
           {saving ? "Enregistrement..." : "Encaisser"}
         </button>
       </>}
@@ -237,6 +239,10 @@ function ConfirmerEncaissementModal({ creanceRef }: { creanceRef: string }) {
       <div className="rowsub" style={{ marginTop: 8 }}>
         Cette confirmation enregistre le paiement dans l'historique et met à jour l'encours du client.
       </div>
+      <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+        <input type="checkbox" checked={rapproche} onChange={(e) => setRapproche(e.target.checked)} />
+        <span>Le rapprochement bancaire de ce paiement est effectué.</span>
+      </label>
     </Modal>
   );
 }

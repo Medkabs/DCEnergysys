@@ -76,6 +76,7 @@ export function fromDbCommandeClient(r: any) {
     controleValidePar: r.controle_valide_par, controleValideLe: r.controle_valide_le,
     controleSeuilValidePar: r.controle_seuil_valide_par || null, controleSeuilValideLe: r.controle_seuil_valide_le || null,
     comptableSeuilValidePar: r.comptable_seuil_valide_par || null, comptableSeuilValideLe: r.comptable_seuil_valide_le || null,
+    justificationSeuil: r.justification_seuil || null,
     bcVisePar: r.bc_vise_par || null, bcViseLe: r.bc_vise_le || null,
     dateCreation: r.date_creation || null, factureClientRef: r.facture_client_ref || null,
     decisionAutorisee: !!r.decision_autorisee, decisionAutoriseePar: r.decision_autorisee_par || null, decisionAutoriseeProfil: r.decision_autorisee_profil || null, decisionAutoriseeLe: r.decision_autorisee_le || null,

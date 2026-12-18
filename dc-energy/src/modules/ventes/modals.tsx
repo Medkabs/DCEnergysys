@@ -121,6 +121,7 @@ export function openMigrerCommandeModal(commandeId: string) {
 function SeuilModal({ commandeId }: { commandeId: string }) {
   useData();
   const c = findCommande(commandeId);
+  const [justification, setJustification] = useState(c?.justificationSeuil || "");
   if (!c) return null;
   const cl = DATA.clients[c.client] || { seuilCredit: 100000000, encours: 0 };
   const total = cl.encours + c.montant;
@@ -135,8 +136,8 @@ function SeuilModal({ commandeId }: { commandeId: string }) {
         <>
           <button className="btn danger" onClick={() => { closeModal(); openRejectCommandeModal(commandeId, "seuil"); }}>Refuser</button>
           {depasse ? (
-            <button className="btn gold" onClick={() => comptableTransmettreDepassementSeuil(commandeId)}>
-              Transmettre au Contrôle Interne
+            <button className="btn gold" disabled={justification.trim().length < 10} onClick={() => void comptableTransmettreDepassementSeuil(commandeId, justification)}>
+              Transmettre au DG/DGA
             </button>
           ) : (
             <button className="btn gold" onClick={() => comptableConfirmerCommandeClient(commandeId)}>
@@ -165,7 +166,7 @@ function SeuilModal({ commandeId }: { commandeId: string }) {
               {ctl.creanceDepassee && ctl.engagementDepasse ? " · " : null}
               {ctl.engagementDepasse ? `Seuil d'engagement du client (${fmtGNF(ctl.seuilEngagement)}) dépassé de ${fmtGNF(c.montant - ctl.seuilEngagement)}` : null}
             </div>
-            <div className="ds">Validation à risque — décision exceptionnelle possible</div>
+            <div className="ds">Une justification est obligatoire. La commande part ensuite au DG/DGA pour validation. Le Contrôle Interne ne valide plus ce dépassement.</div>
           </div>
         </div>
       ) : (
@@ -174,6 +175,18 @@ function SeuilModal({ commandeId }: { commandeId: string }) {
           <div><div className="tt">Client dans la limite de son seuil autorisé</div></div>
         </div>
       )}
+      {depasse ? (
+        <div style={{ marginTop: 12 }}>
+          <label style={labelStyle}>Justification du dépassement *</label>
+          <textarea
+            className="field-input"
+            rows={3}
+            value={justification}
+            onChange={(e) => setJustification(e.target.value)}
+            placeholder="Motif du dépassement — 10 caractères minimum"
+          />
+        </div>
+      ) : null}
     </Modal>
   );
 }
@@ -235,7 +248,7 @@ function BLModal({ commandeId }: { commandeId: string }) {
       sub={`${c.client} · ${c.objet} · ${c.quantite} commandés`}
       footer={<button className="btn ghost" onClick={closeModal}>Fermer</button>}
     >
-      <div className="rowsub" style={{ marginBottom: 10 }}>Les citernes disponibles varient entre 38 000 et 40 000 litres. Renseignez le camion/chauffeur réel pour chaque citerne — il peut différer du transporteur choisi à la commande si plusieurs véhicules interviennent.</div>
+      <div className="rowsub" style={{ marginBottom: 10 }}>Une citerne = un BL, 40 000 L maximum. Ajoutez autant de citernes que nécessaire : la livraison peut être partielle. Dès qu’une quantité est saisie, le BL apparaît dans Suivi BL.</div>
       <div>
         {c.citernes.map((ct: any, i: number) => (
           <div key={ct.ref} style={{ border: "1px solid var(--gray-100)", borderRadius: 8, padding: 10, marginBottom: 8 }}>
