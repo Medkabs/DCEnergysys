@@ -84,7 +84,7 @@ function EncaisserModal({ creanceRef }: { creanceRef: string }) {
     const montant = parseInt((montantTxt || "").replace(/\D/g, ""), 10) || 0;
     if (montant <= 0) { toast("Le montant du paiement signalé est obligatoire."); return; }
     if (montant > reste) { toast(`Le montant dépasse le reste à payer (${fmtGNF(reste)}).`); return; }
-    if (!preuve) { toast("La photo du chèque ou le justificatif est obligatoire."); return; }
+    if (!preuve) { toast("Le chèque signé est obligatoire."); return; }
     setSaving(true);
     try {
       const { data, error } = await sb.rpc("signaler_paiement_creance", {
@@ -109,7 +109,7 @@ function EncaisserModal({ creanceRef }: { creanceRef: string }) {
       c.preuvePaiementSignalee = result.preuve_paiement_signalee;
       commit();
       closeModal();
-      toast(`${c.ref} — paiement signalé, en attente de confirmation Comptable.`);
+      toast(`${c.ref} — chèque signé déclaré, en attente d’encaissement Comptable.`);
     } catch (error) {
       console.error("[creance payment report]", error);
       toast(error instanceof Error ? error.message : "Le paiement n'a pas pu être signalé.");
@@ -119,25 +119,25 @@ function EncaisserModal({ creanceRef }: { creanceRef: string }) {
   };
   return (
     <Modal
-      title={`Signaler le paiement — ${c.ref}`}
+      title={`Déclarer la facture payée — ${c.ref}`}
       sub={`${c.client} · Facture ${fmtGNF(c.montant)}${c.montantEncaisse > 0 ? ` · Déjà encaissé ${fmtGNF(c.montantEncaisse)} · Reste à payer ${fmtGNF(reste)}` : ""}`}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <button className="btn gold" disabled={uploading || saving} onClick={() => void confirmer()}>
-          {saving ? "Enregistrement..." : "Signaler payé"}
+        <button className="btn gold" disabled={uploading || saving || !preuve} onClick={() => void confirmer()}>
+          {saving ? "Enregistrement..." : "Déclarer payée"}
         </button>
       </>}
     >
       <label className="field-label" style={{ marginTop: 10, display: "block" }}>Montant payé (GNF) <span style={{ color: "var(--red)" }}>*</span></label>
       <input type="text" inputMode="numeric" className="field-input" value={montantTxt} onChange={(e) => setMontantTxt(e.target.value)} />
       <div className="rowsub" style={{ marginTop: 2 }}>Un paiement partiel est possible; le solde restera à payer après confirmation Comptable.</div>
-      <label className="field-label" style={{ marginTop: 14, display: "block" }}>Photo du chèque ou justificatif <span style={{ color: "var(--red)" }}>*</span></label>
+      <label className="field-label" style={{ marginTop: 14, display: "block" }}>Chèque signé <span style={{ color: "var(--red)" }}>*</span></label>
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0 16px", flexWrap: "wrap" }}>
         <PickFile
           className="btn ghost sm"
           style={{ margin: 0 }}
           accept="image/*,.pdf"
-          label={preuve ? "Remplacer le justificatif" : "Ajouter la photo du chèque ou le justificatif"}
+          label={preuve ? "Remplacer le chèque signé" : "Joindre le chèque signé"}
           onFile={async (file) => {
             setUploading(true);
             try {
@@ -145,13 +145,13 @@ function EncaisserModal({ creanceRef }: { creanceRef: string }) {
               if (stored) setPreuve(stored);
             } catch (error) {
               console.error("[creance payment proof upload]", error);
-              toast(error instanceof Error ? error.message : "Le justificatif n'a pas pu être chargé.");
+              toast(error instanceof Error ? error.message : "Le chèque signé n'a pas pu être chargé.");
             } finally {
               setUploading(false);
             }
           }}
         />
-        {preuve ? <span className="rowsub"><PJ value={preuve} /></span> : <span className="rowsub">Aucun justificatif joint</span>}
+        {preuve ? <span className="rowsub"><PJ value={preuve} /></span> : <span className="rowsub">Aucun chèque signé joint</span>}
       </div>
     </Modal>
   );
@@ -173,14 +173,17 @@ function ConfirmerEncaissementModal({ creanceRef }: { creanceRef: string }) {
   const c = DATA.creances.find((x: any) => x.ref === creanceRef);
   const [saving, setSaving] = useState(false);
   const [rapproche, setRapproche] = useState(false);
+  const [recuBanque, setRecuBanque] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   if (!c) return null;
 
   const confirmer = async () => {
     if (!c.paiementSignaleAt) return;
     if (!rapproche) { toast("Confirmez d'abord que le rapprochement bancaire de ce paiement est effectué."); return; }
+    if (!recuBanque) { toast("Le reçu de la Banque est obligatoire pour encaisser."); return; }
     setSaving(true);
     try {
-      const { data, error } = await sb.rpc("confirmer_encaissement_creance", { p_ref: creanceRef });
+      const { data, error } = await sb.rpc("confirmer_encaissement_creance", { p_ref: creanceRef, p_recu_banque: recuBanque });
       if (error) throw new Error(error.message);
       const result = rpcObject(data);
       if (
@@ -197,6 +200,7 @@ function ConfirmerEncaissementModal({ creanceRef }: { creanceRef: string }) {
       c.montantEncaisse = result.montant_encaisse;
       c.historiqueEncaissements = result.historique_encaissements;
       c.pieceJointePaiement = typeof result.piece_jointe_paiement === "string" ? result.piece_jointe_paiement : null;
+      c.recuBanque = typeof result.recu_banque === "string" ? result.recu_banque : recuBanque;
       c.dateEncaissement = typeof result.date_encaissement === "string" ? result.date_encaissement : null;
       c.retard = typeof result.retard === "number" ? result.retard : c.retard;
       c.paiementSignaleAt = null;
@@ -228,21 +232,40 @@ function ConfirmerEncaissementModal({ creanceRef }: { creanceRef: string }) {
       sub={`${c.client} · Paiement signalé ${fmtGNF(montant)} sur une facture de ${fmtGNF(c.montant)}`}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <button className="btn gold" disabled={saving || !rapproche} onClick={() => void confirmer()}>
+        <button className="btn gold" disabled={saving || uploading || !rapproche || !recuBanque} onClick={() => void confirmer()}>
           {saving ? "Enregistrement..." : "Encaisser"}
         </button>
       </>}
     >
       <div className="rowsub" style={{ marginTop: 10 }}>
-        Justificatif fourni par le Commercial : <PJ value={c.preuvePaiementSignalee} label="Voir la photo du chèque" />
-      </div>
-      <div className="rowsub" style={{ marginTop: 8 }}>
-        Cette confirmation enregistre le paiement dans l'historique et met à jour l'encours du client.
+        Chèque signé fourni par le Commercial : <PJ value={c.preuvePaiementSignalee} label="Voir le chèque signé" />
       </div>
       <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
         <input type="checkbox" checked={rapproche} onChange={(e) => setRapproche(e.target.checked)} />
         <span>Le rapprochement bancaire de ce paiement est effectué.</span>
       </label>
+      <label className="field-label" style={{ marginTop: 14, display: "block" }}>Reçu de la Banque <span style={{ color: "var(--red)" }}>*</span></label>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0 16px", flexWrap: "wrap" }}>
+        <PickFile
+          className="btn ghost sm"
+          style={{ margin: 0 }}
+          accept="image/*,.pdf"
+          label={recuBanque ? "Remplacer le reçu de la Banque" : "Joindre le reçu de la Banque"}
+          onFile={async (file) => {
+            setUploading(true);
+            try {
+              const stored = await uploadAttachment(file, "recus-banque-encaissement");
+              if (stored) setRecuBanque(stored);
+            } catch (error) {
+              console.error("[bank receipt upload]", error);
+              toast(error instanceof Error ? error.message : "Le reçu de la Banque n'a pas pu être chargé.");
+            } finally {
+              setUploading(false);
+            }
+          }}
+        />
+        {recuBanque ? <span className="rowsub"><PJ value={recuBanque} /></span> : <span className="rowsub">Aucun reçu de la Banque joint</span>}
+      </div>
     </Modal>
   );
 }
@@ -302,7 +325,7 @@ export function imprimerFactureClient(ref: string) {
       </tr>
       <tr>
         <td style="${cell}">${c.blRef ? e(String(c.blRef).replace("BL-2026-", "")) : "—"}</td>
-        <td style="${cell}">${e(designation)}</td>
+        <td style="${cell}">${e(designation)}<div style="font-size:10px;margin-top:3px;">Le transport n'est pas facturé au client.</div></td>
         <td style="${cell}text-align:right;">${c.quantite ? Number(c.quantite).toLocaleString("fr-FR") : "—"}</td>
         <td style="${cell}text-align:right;">${c.prixUnitaire ? Number(c.prixUnitaire).toLocaleString("fr-FR") + ",00" : "—"}</td>
         <td style="${cell}text-align:right;">${Number(c.montant).toLocaleString("fr-FR")}</td>

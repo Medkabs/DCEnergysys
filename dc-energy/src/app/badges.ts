@@ -77,6 +77,10 @@ const COUNTERS: Record<BadgeKey, (dir: string) => number> = {
       ? scoped(DATA.paiements).filter((p: any) => p.statut === "attente_achats_justificatif").length +
         scoped(DATA.decaissements).filter((d: any) => d.statut === "attente_achats_justificatif").length
       : 0,
+  badge11: (dir) =>
+    dir === "achats"
+      ? scoped(DATA.facturesTransport || []).filter((f: any) => !(DATA.paiements || []).some((p: any) => p.dossierRef === f.ref)).length
+      : 0,
 };
 
 export function badgeCount(key: BadgeKey | undefined, direction: string): number {
@@ -372,6 +376,11 @@ function listAlertsBase(direction: string): AppAlert[] {
     for (const d of scoped<any>(DATA.decaissements)) {
       if (d.statut === "attente_achats_justificatif") {
         alert(items, `justif-dc-${d.id}`, d.ref, "Justificatif décaissement à fournir", "paiements_justificatif");
+      }
+    }
+    for (const f of scoped<any>(DATA.facturesTransport || [])) {
+      if (!(DATA.paiements || []).some((p: any) => p.dossierRef === f.ref)) {
+        alert(items, `ft-${f.id || f.ref}`, f.ref, "Facture transport fournisseur en attente de paiement", "factures_transport");
       }
     }
     return items;

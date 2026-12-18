@@ -208,7 +208,7 @@ export function ViewOperations_suiviBL() {
     <Panel
       title="Suivi des bons de livraison"
       count={`${rows.length} BL au total — ${nLivres} livré${plural(nLivres)}`}
-      sub={<>Un BL par citerne (40 000 L max). Statuts : <b>Liquidé</b> → <b>Chargé</b> → <b>En cours de livraison</b> → <b>Livré</b>. La facture client est générée dès que le BL est livré.</>}
+      sub={<>Un BL par citerne (40 000 L max). Statuts : <b>Liquidé</b> → <b>Chargé</b> → <b>En cours de livraison</b> → <b>Livré</b>. La facture client et la facture transport fournisseur sont générées dès que le BL est livré. Le transport n’est pas facturé au client.</>}
     >
       <TableWrap>
         <table>

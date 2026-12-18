@@ -6,7 +6,7 @@ import { filterMenuForPosition } from "@/store/positionAccess";
  * DC Energy roles & navigation — the DC Energy variant of every direction menu of the original tool.
  * Badge keys map to the counters in app/badges.ts.
  */
-export type BadgeKey = "badge" | "badge2" | "badge3" | "badge4" | "badge5" | "badge6" | "badge7" | "badge10";
+export type BadgeKey = "badge" | "badge2" | "badge3" | "badge4" | "badge5" | "badge6" | "badge7" | "badge10" | "badge11";
 export interface MenuItem {
   id: string; label: string; badge?: BadgeKey;
   /** DG/DGA only — direction whose screen this item opens (id is then "<dir>:<view>"). */
@@ -152,6 +152,7 @@ function achatsMenu(): MenuGroup[] {
       { id: "expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" },
       { id: "locaux", label: "Achats locaux" }, { id: "internationaux", label: "Achats internationaux" }, { id: "bc", label: "Bons de commande" },
       { id: "paiements_justificatif", label: "Factures à fournir (retour Comptabilité)", badge: "badge10" },
+      { id: "factures_transport", label: "Factures transport fournisseurs", badge: "badge11" },
       { id: "historique", label: "Historique des achats" }, { id: "fournisseurs", label: "Fournisseurs" },
       { id: "contrats_fournisseurs", label: "Gestion des contrats fournisseurs" },
     ] },
@@ -208,7 +209,7 @@ function comptableMenu(): MenuGroup[] {
       { id: "reporting_financier", label: "Rapports et analyse financière" },
     ] },
     { group: "Facture structure des prix", items: [
-      { id: "factures_transport", label: "Gestion facture transport" }, { id: "facture_sonap", label: "Gestion facture structure" },
+      { id: "factures_transport", label: "Factures transport fournisseurs" }, { id: "facture_sonap", label: "Gestion facture structure" },
       { id: "prevision_factures", label: "Prévision factures SONAP / SGP" },
       { id: "decade_douane", label: "Gestion décade douane" }, { id: "da_douane", label: "Déclarations DA douane" },
     ] },

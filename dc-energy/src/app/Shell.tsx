@@ -79,6 +79,7 @@ const ROLE_TABS: Record<string, NavTab[]> = {
     BESOINS,
     { id: "attente", label: "Demandes", match: ["attente", "locaux", "historique", "bc"] },
     { id: "paiements_justificatif", label: "Justificatifs", match: ["paiements_justificatif"] },
+    { id: "factures_transport", label: "Transport", match: ["factures_transport"] },
     { id: "internationaux", label: "Intl", match: ["internationaux", "intl_fournisseurs", "intl_prix", "intl_commandes", "intl_factures", "intl_base_prix"] },
     { id: "fournisseurs", label: "Fournisseurs", match: ["fournisseurs", "contrats_fournisseurs"] },
     { id: "decaissement", label: "Décaissement" },
@@ -88,7 +89,8 @@ const ROLE_TABS: Record<string, NavTab[]> = {
     MON_RH,
     BESOINS,
     { id: "attente", label: "Paiements", match: ["attente", "factures_fourn", "executes", "restes_a_payer", "commandes_clients_seuil", "eb_projets_marches", "decaissement_a_confirmer", "decaissement_a_executer"] },
-    { id: "tresorerie", label: "Trésorerie", match: ["tresorerie", "reporting_financier", "gapd", "structure_prix", "garanties_carburant", "factures_transport", "facture_sonap", "prevision_factures", "decade_douane", "da_douane"] },
+    { id: "tresorerie", label: "Trésorerie", match: ["tresorerie", "reporting_financier", "gapd", "structure_prix", "garanties_carburant", "facture_sonap", "prevision_factures", "decade_douane", "da_douane"] },
+    { id: "factures_transport", label: "Transport", match: ["factures_transport"] },
     { id: "caisse_journal", label: "Caisse", match: ["caisse_journal", "appros_caisse", "rapprochement_bancaire", "sorties_suivi", "cheques_fournisseurs", "ordres_virement", "cheques_clients"] },
     { id: "factures_clients", label: "Clients", match: ["factures_clients", "recouvrement_consult", "profils_clients", "bc_charges", "fournisseurs_a_enregistrer"] },
   ],
@@ -728,6 +730,7 @@ export function Shell() {
     }
     if (tab.id === "factures_clients" || tab.id === "recouvrement_consult") return badgeCount("badge2", dir);
     if (tab.id === "paiements_justificatif") return badgeCount("badge10", dir);
+    if (tab.id === "factures_transport" && dir === "achats") return badgeCount("badge11", dir);
     if (tab.id === "commandes_clients") return badgeCount("badge3", dir);
     return 0;
   };

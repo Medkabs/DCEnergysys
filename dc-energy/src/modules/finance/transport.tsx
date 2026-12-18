@@ -86,19 +86,34 @@ export function ViewComptable_facturesTransport() {
           <Plus size={14} /> Émettre la facture pour la sélection ({nSel})
         </button>
       </Panel>
-      <Panel title="Factures transport émises" count={`${list.length} facture${list.length > 1 ? "s" : ""}`}>
+      <Panel
+        title="Factures transport fournisseurs"
+        count={`${list.length} facture${list.length > 1 ? "s" : ""}`}
+        sub="Générées à la livraison. Elles vont dans les Achats pour le paiement, et restent visibles ici par le Comptable. Le transport n’est pas facturé au client."
+      >
         <TableWrap>
           <table>
-            <thead><tr><th>Référence</th><th>BL correspondant</th><th>Client</th><th>Montant</th><th>Catégorie</th><th></th></tr></thead>
+            <thead><tr><th>Référence</th><th>BL correspondant</th><th>Client</th><th>Transporteur</th><th>Montant</th><th>État</th><th></th></tr></thead>
             <tbody>
-              {list.length === 0 ? <EmptyRow cols={6}>Aucune facture transport émise.</EmptyRow> : null}
-              {list.map((f: any) => (
-                <tr key={f.id || f.ref}>
-                  <td className="ref">{f.ref}</td><td>{f.blRef}</td><td>{f.client}</td><td className="amount">{fmtGNF(f.montant)}</td>
-                  <td><CatTag cat={f.categorie} /></td>
-                  <td><button className="btn ghost sm" onClick={() => imprimerFactureTransport(f.ref)}><Printer size={14} /> Imprimer</button></td>
-                </tr>
-              ))}
+              {list.length === 0 ? <EmptyRow cols={7}>Aucune facture transport fournisseur.</EmptyRow> : null}
+              {list.map((f: any) => {
+                const paiement = (DATA.paiements || []).find((p: any) => p.dossierRef === f.ref);
+                return (
+                  <tr key={f.id || f.ref}>
+                    <td className="ref">{f.ref}</td>
+                    <td>{f.blRef}</td>
+                    <td>{f.client}</td>
+                    <td>{f.transporteur || "—"}</td>
+                    <td className="amount">{fmtGNF(f.montant)}</td>
+                    <td>
+                      {paiement
+                        ? <span className="tag tag-neutral">{paiement.statut === "payee" ? "Payée" : paiement.statut}</span>
+                        : <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>Chez les Achats — en attente de paiement</span>}
+                    </td>
+                    <td><button className="btn ghost sm" onClick={() => imprimerFactureTransport(f.ref)}><Printer size={14} /> Imprimer</button></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </TableWrap>
@@ -122,7 +137,7 @@ export function imprimerFactureTransport(ref: string) {
       .total{font-weight:bold;background:#f5f5f5;}
     </style></head>
     <body>
-      <div class="entete"><h1>Facture Transport — ${e(f.ref)}</h1><div>DC Energy</div></div>
+      <div class="entete"><h1>Facture Transport fournisseur — ${e(f.ref)}</h1><div>DC Energy</div><div>Facture fournisseur. Le transport n'est pas facturé au client.</div></div>
       <table>
         <tr><td><b>BL correspondant</b></td><td>${e(f.blRef)}</td></tr>
         <tr><td><b>Client</b></td><td>${e(f.client)}</td></tr>

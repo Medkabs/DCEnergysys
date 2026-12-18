@@ -986,6 +986,7 @@ export type Database = {
           produit: string | null
           preuve_paiement_signalee: string | null
           quantite: number | null
+          recu_banque: string | null
           ref: string | null
           retard: number | null
           statut: string | null
@@ -1014,6 +1015,7 @@ export type Database = {
           produit?: string | null
           preuve_paiement_signalee?: string | null
           quantite?: number | null
+          recu_banque?: string | null
           ref?: string | null
           retard?: number | null
           statut?: string | null
@@ -1041,6 +1043,7 @@ export type Database = {
           produit?: string | null
           preuve_paiement_signalee?: string | null
           quantite?: number | null
+          recu_banque?: string | null
           ref?: string | null
           retard?: number | null
           statut?: string | null
@@ -2976,7 +2979,7 @@ export type Database = {
         Returns: Json
       }
       confirmer_encaissement_creance: {
-        Args: { p_ref: string }
+        Args: { p_recu_banque: string; p_ref: string }
         Returns: Json
       }
       marquer_facture_client_imprimee: {
