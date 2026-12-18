@@ -306,6 +306,7 @@ export async function loadAll(): Promise<boolean> {
     "comptabilite",
     "operations",
     "directeur_operations",
+    "commercial",
   ].includes(role);
 
   const [g, ch, ft, tt, fc, ct, frt] = await Promise.all([
