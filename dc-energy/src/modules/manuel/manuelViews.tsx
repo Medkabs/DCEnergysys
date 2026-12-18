@@ -1084,7 +1084,7 @@ export function ViewBonsACharger() {
       title={consult ? "Bons à charger — consultation DG" : "Bons à charger"}
       sub={consult
         ? `Suivi statut / produit / destination — SLA ${slaH} h. Le marquage « Chargé » reste au Transitaire.`
-        : `Transit (Opérations) — SLA ${slaH} h, alerte ${alerteJ} j. Aucun montant.`}
+        : `Chargement Opérations — SLA ${slaH} h, alerte ${alerteJ} j. Saisissez le BL, la plaque, le chauffeur et le téléphone, puis marquez Chargé.`}
       count={`${rows.length}`}
     >
       <div className="row wrap" style={{ gap: 8, marginBottom: 12, alignItems: "center" }}>
@@ -1102,7 +1102,7 @@ export function ViewBonsACharger() {
           <span className="rowsub">Dernier camion : {lastChargeMemo.plaque} · {lastChargeMemo.chauffeur}</span>
         ) : null}
       </div>
-      {rows.length === 0 ? <Empty>Aucun bon en attente de chargement.</Empty> : rows.map(({ c, ct, idx }) => (
+      {rows.length === 0 ? <Empty>Aucun bon en attente de chargement. Une citerne apparaît ici après la prise en charge, dès qu’une quantité est saisie, et tant qu’elle n’est pas marquée chargée.</Empty> : rows.map(({ c, ct, idx }) => (
         <ChargementRow key={c.id + "-" + idx} c={c} ct={ct} idx={idx} late={isLate(c)} consult={consult} />
       ))}
     </Panel>

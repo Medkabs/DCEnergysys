@@ -115,7 +115,8 @@ const ROLE_TABS: Record<string, NavTab[]> = {
     BESOINS,
     { id: "attente", label: "À prendre", match: ["attente"] },
     { id: "encours", label: "En cours", match: ["encours", "bl", "suivi_bl", "enlevements"] },
-    { id: "transit_dashboard", label: "Transit", match: ["transit_dashboard", "transit_file", "bons_a_charger", "bons_charges"] },
+    { id: "bons_a_charger", label: "À charger", match: ["bons_a_charger", "transit_file"] },
+    { id: "bons_charges", label: "Chargés", match: ["bons_charges"] },
     { id: "gestion_stock", label: "Stock", match: ["gestion_stock", "intentions_commande"] },
   ],
   /** Ex-rôle Transitaire — même direction Opérations, onglets centrés chargement. */
