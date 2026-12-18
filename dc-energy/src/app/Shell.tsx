@@ -640,7 +640,7 @@ export function Shell() {
 
   useEffect(() => {
     const nav = navScrollRef.current;
-    if (!nav || !isExecutive) {
+    if (!nav) {
       setNavScroll({ left: false, right: false });
       return;
     }
@@ -655,13 +655,12 @@ export function Shell() {
       nav.removeEventListener("scroll", updateNavScroll);
       window.removeEventListener("resize", updateNavScroll);
     };
-  }, [isExecutive, role?.menu]);
+  }, [role?.menu, view]);
 
   useEffect(() => {
-    if (!isExecutive) return;
     navScrollRef.current?.querySelector<HTMLElement>(".nav-pill.on")
       ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-  }, [isExecutive, view]);
+  }, [view]);
 
   useEffect(() => {
     if (!role) return;
@@ -760,8 +759,8 @@ export function Shell() {
             <BrandLogo height={52} clear />
           </button>
 
-          <div className={`crm-nav-scroll${isExecutive ? " executive" : ""}`}>
-          {isExecutive && navScroll.left ? (
+          <div className="crm-nav-scroll">
+          {navScroll.left ? (
             <button
               type="button"
               className="crm-nav-arrow"
@@ -774,9 +773,9 @@ export function Shell() {
           ) : null}
           <nav
             ref={navScrollRef}
-            className={`crm-pills${isExecutive ? " executive-scroll" : ""}`}
+            className="crm-pills nav-scroll"
             aria-label="Navigation"
-            onScroll={isExecutive ? updateNavScroll : undefined}
+            onScroll={updateNavScroll}
           >
             {tabs.map((tab) => {
               const active = activeTab === tab.id && !modsOpen && !dirOpen;
@@ -856,7 +855,7 @@ export function Shell() {
               );
             }) : null}
           </nav>
-          {isExecutive && navScroll.right ? (
+          {navScroll.right ? (
             <button
               type="button"
               className="crm-nav-arrow"

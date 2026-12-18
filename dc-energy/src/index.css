@@ -188,19 +188,19 @@ html[data-theme="dark"] .crm-header { border-bottom-color: var(--border-soft); }
   .crm-pills { display: flex; }
 }
 .crm-nav-scroll { display: contents; }
-.crm-nav-scroll.executive { display: none; }
+.crm-nav-arrow { display: none; }
 @media (min-width: 1024px) {
-  .crm-nav-scroll.executive {
+  .crm-nav-scroll {
     display: flex; align-items: center; gap: 4px;
     flex: 1 1 0; min-width: 0;
   }
-  .crm-pills.executive-scroll {
+  .crm-pills.nav-scroll {
     display: flex; flex: 1 1 0; width: 0; min-width: 0; max-width: none;
     overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
     scroll-behavior: smooth; scrollbar-width: none; background: var(--card);
   }
-  .crm-pills.executive-scroll::before { display: none; }
-  .crm-pills.executive-scroll::-webkit-scrollbar { display: none; }
+  .crm-pills.nav-scroll::before { display: none; }
+  .crm-pills.nav-scroll::-webkit-scrollbar { display: none; }
   .crm-nav-arrow {
     display: grid; flex: 0 0 28px; place-items: center;
     width: 28px; height: 34px; padding: 0;
