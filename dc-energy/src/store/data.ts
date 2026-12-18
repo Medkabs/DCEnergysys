@@ -10,6 +10,7 @@ import { FILIALE, SCOPE_KEY } from "@/lib/config";
 import { dbSelect, dbUpsert, sb } from "@/lib/db";
 import { dateDuJourFR, heureActuelleFR } from "@/lib/format";
 import { loadPersistentNotifications, type PersistentNotification } from "@/store/notifications";
+import type { Profile } from "./session";
 import * as M from "./mappers";
 
 export function seedData(): any {
@@ -251,6 +252,38 @@ async function load(table: string, order = "created_at", ascending = true) {
 /** Loads every DC Energy table. Equivalent of the original loadFromSupabase(), scoped to DC Energy. */
 export async function loadAll(): Promise<boolean> {
   const notificationsRequest = ++notificationsLoadSequence;
+  const { data: authData, error: authError } = await sb.auth.getUser();
+
+  if (authError || !authData.user) {
+    dbStatus = "error";
+    commit();
+    return false;
+  }
+
+  const profilesLoaded = await loadProfiles();
+
+  if (!profilesLoaded) {
+    dbStatus = "error";
+    commit();
+    return false;
+  }
+
+  const ownProfile = DATA.profilesComptes.find(
+    (profile: Profile) => profile.id === authData.user.id
+  );
+
+  if (
+    !ownProfile ||
+    ownProfile.scope !== SCOPE_KEY ||
+    ownProfile.actif !== true
+  ) {
+    dbStatus = "error";
+    commit();
+    return false;
+  }
+
+  const role = ownProfile.role.toLowerCase();
+
   const [d, p, o, c, cl, cc, deletionRequests] = await Promise.all([
     load("demandes_achat"), load("autorisations_paiement"), load("opportunites"),
     load("creances"), load("clients"), load("commandes_clients"),
@@ -326,41 +359,97 @@ export async function loadAll(): Promise<boolean> {
   DATA.demandesImpression = onlyDCE(imp).map(M.fromDbDemandeImpression);
   DATA.notesService = onlyDCE(ns).map(M.fromDbNoteService);
 
-  const [emp, ctr, cg, pt, perf, bul, param, edocs, cands, onb] = await Promise.all([
-    load("employes"), load("contrats_travail"), load("conges"), load("pointages"),
-    load("performances"), load("bulletins_paie"), load("parametres_rh", "cle"),
-    load("employe_documents"), load("candidats"), load("onboarding_checklists"),
-  ]);
-  // Keep DC Energy rows and legacy/direct inserts with empty filiale (treat as DC Energy).
-  DATA.employes = onlyDCE(emp).map(M.fromDbEmploye);
-  const suivi = await load("suivi_employe", "created_at", false);
-  DATA.suiviEmploye = (suivi || []).map((r: any) => ({
-    id: r.id, employeRef: r.employe_ref, type: r.type, titre: r.titre || "", contenu: r.contenu || "",
-    statut: r.statut || "", echeance: r.echeance || "", creePar: r.cree_par || "", filiale: r.filiale || "", createdAt: r.created_at,
-  }));
-  const empRefs = new Set(DATA.employes.map((e: any) => e.ref));
-  const ofDCEmploye = (rows: any[] | null) => (rows || []).filter((r) => (r.filiale ? r.filiale === FILIALE : empRefs.has(r.employe_ref)));
-  DATA.contratsTravail = ofDCEmploye(ctr).map(M.fromDbContratTravail);
-  DATA.conges = ofDCEmploye(cg).map(M.fromDbConge);
-  DATA.pointages = ofDCEmploye(pt).map(M.fromDbPointage);
-  DATA.performances = ofDCEmploye(perf).map(M.fromDbPerformance);
-  DATA.employeDocuments = ofDCEmploye(edocs).map(M.fromDbEmployeDocument);
-  DATA.candidats = onlyDCE(cands).map(M.fromDbCandidat);
-  DATA.onboardingChecklists = ofDCEmploye(onb).map(M.fromDbOnboarding);
-  DATA.bulletinsPaie = ofDCEmploye(bul).map(M.fromDbBulletinPaie);
-  const t = (param || []).find((x) => x.cle === "taux_deduction_retard_pct");
-  const docsParam = (param || []).find((x) => x.cle === "documents_obligatoires");
-  let docsObligatoires = DATA.parametresRH?.documentsObligatoires || ["CNI", "Contrat signé", "RIB"];
-  if (docsParam?.valeur) {
-    try {
-      const parsed = typeof docsParam.valeur === "string" ? JSON.parse(docsParam.valeur) : docsParam.valeur;
-      if (Array.isArray(parsed)) docsObligatoires = parsed;
-    } catch { /* keep default */ }
+  if (["administrateur", "dg", "dga", "rh"].includes(role)) {
+    const [emp, ctr, cg, pt, perf, bul, param, edocs, cands, onb] =
+      await Promise.all([
+        load("employes"),
+        load("contrats_travail"),
+        load("conges"),
+        load("pointages"),
+        load("performances"),
+        load("bulletins_paie"),
+        load("parametres_rh", "cle"),
+        load("employe_documents"),
+        load("candidats"),
+        load("onboarding_checklists"),
+      ]);
+
+    DATA.employes = onlyDCE(emp).map(M.fromDbEmploye);
+
+    const suivi = await load("suivi_employe", "created_at", false);
+
+    DATA.suiviEmploye = (suivi || []).map((r: any) => ({
+      id: r.id,
+      employeRef: r.employe_ref,
+      type: r.type,
+      titre: r.titre || "",
+      contenu: r.contenu || "",
+      statut: r.statut || "",
+      echeance: r.echeance || "",
+      creePar: r.cree_par || "",
+      filiale: r.filiale || "",
+      createdAt: r.created_at,
+    }));
+
+    const empRefs = new Set(DATA.employes.map((e: any) => e.ref));
+
+    const ofDCEmploye = (rows: any[] | null) =>
+      (rows || []).filter((r) =>
+        r.filiale
+          ? r.filiale === FILIALE
+          : empRefs.has(r.employe_ref)
+      );
+
+    DATA.contratsTravail = ofDCEmploye(ctr).map(M.fromDbContratTravail);
+    DATA.conges = ofDCEmploye(cg).map(M.fromDbConge);
+    DATA.pointages = ofDCEmploye(pt).map(M.fromDbPointage);
+    DATA.performances = ofDCEmploye(perf).map(M.fromDbPerformance);
+    DATA.employeDocuments = ofDCEmploye(edocs).map(M.fromDbEmployeDocument);
+    DATA.candidats = onlyDCE(cands).map(M.fromDbCandidat);
+    DATA.onboardingChecklists = ofDCEmploye(onb).map(M.fromDbOnboarding);
+    DATA.bulletinsPaie = ofDCEmploye(bul).map(M.fromDbBulletinPaie);
+
+    const t = (param || []).find((x) => x.cle === "taux_deduction_retard_pct");
+    const docsParam = (param || []).find((x) => x.cle === "documents_obligatoires");
+
+    let docsObligatoires =
+      DATA.parametresRH?.documentsObligatoires || ["CNI", "Contrat signé", "RIB"];
+
+    if (docsParam?.valeur) {
+      try {
+        const parsed =
+          typeof docsParam.valeur === "string"
+            ? JSON.parse(docsParam.valeur)
+            : docsParam.valeur;
+
+        if (Array.isArray(parsed)) docsObligatoires = parsed;
+      } catch {
+        // Keep default
+      }
+    }
+
+    DATA.parametresRH = {
+      tauxDeductionRetardPct: t
+        ? parseFloat(t.valeur)
+        : (DATA.parametresRH?.tauxDeductionRetardPct ?? 0.2),
+      documentsObligatoires: docsObligatoires,
+    };
+  } else {
+    DATA.employes = [];
+    DATA.suiviEmploye = [];
+    DATA.contratsTravail = [];
+    DATA.conges = [];
+    DATA.pointages = [];
+    DATA.performances = [];
+    DATA.employeDocuments = [];
+    DATA.candidats = [];
+    DATA.onboardingChecklists = [];
+    DATA.bulletinsPaie = [];
+    DATA.parametresRH = {
+      tauxDeductionRetardPct: 0.2,
+      documentsObligatoires: ["CNI", "Contrat signé", "RIB"],
+    };
   }
-  DATA.parametresRH = {
-    tauxDeductionRetardPct: t ? parseFloat(t.valeur) : (DATA.parametresRH?.tauxDeductionRetardPct ?? 0.2),
-    documentsObligatoires: docsObligatoires,
-  };
 
   const [anom, risq] = await Promise.all([load("anomalies", "date_detection", false), load("risques", "created_at", false)]);
   DATA.anomalies = strictDCE(anom).map(M.fromDbAnomalie);
@@ -393,20 +482,8 @@ export async function loadAll(): Promise<boolean> {
     }));
   }
 
-  const profilesLoaded = await loadProfiles();
-  if (!profilesLoaded) {
-    dbStatus = "error";
-    commit();
-    return false;
-  }
-  const { data: authData, error: authError } = await sb.auth.getUser();
-  const profileId = authData.user?.id || null;
-  const ownProfile = profileId
-    ? DATA.profilesComptes.find((profile: any) => profile.id === profileId)
-    : null;
-  const isAdmin = ownProfile?.role === "administrateur"
-    && ownProfile?.scope === SCOPE_KEY
-    && ownProfile?.actif === true;
+  const profileId = authData.user.id;
+  const isAdmin = role === "administrateur";
   if (notificationsRequest === notificationsLoadSequence) {
     DATA.notificationsProfileId = profileId;
     DATA.notificationsIsAdmin = Boolean(isAdmin);

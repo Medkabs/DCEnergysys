@@ -59,8 +59,8 @@ export function useMessagerieUnread() {
   );
 }
 
-function myId() {
-  return currentProfile()?.id || currentProfile()?.email || currentRole()?.person || "";
+function myId(): string {
+  return currentProfile()?.id || "";
 }
 function me() {
   return currentRole()?.person || "";
@@ -93,18 +93,29 @@ async function chargerGroupes(): Promise<ChatGroup[]> {
   return groupsCache;
 }
 
-async function enregistrerGroupe(g: ChatGroup) {
-  const ok = await dbUpsert("chat_groupes", [{
-    id: g.id,
-    channel: g.channel,
-    name: g.name,
-    member_ids: g.memberIds,
-    created_by: g.createdBy,
-  }], "channel");
-  if (!ok) toast("Le groupe n'a pas été enregistré pour les autres postes.");
-  else groupsCache = groupsCache.some((x) => x.channel === g.channel)
-    ? groupsCache.map((x) => (x.channel === g.channel ? g : x))
+async function enregistrerGroupe(g: ChatGroup): Promise<boolean> {
+  const ok = await dbUpsert(
+    "chat_groupes",
+    [{
+      id: g.id,
+      channel: g.channel,
+      name: g.name,
+      member_ids: g.memberIds,
+      created_by: g.createdBy,
+    }],
+    "channel",
+  );
+
+  if (!ok) {
+    toast("Le groupe n'a pas été enregistré pour les autres postes.");
+    return false;
+  }
+
+  groupsCache = groupsCache.some((x) => x.channel === g.channel)
+    ? groupsCache.map((x) => x.channel === g.channel ? g : x)
     : [...groupsCache, g];
+
+  return true;
 }
 
 function canSeeChannel(channel: string, id: string, groups: ChatGroup[]) {
@@ -574,8 +585,9 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
     toast("Pour plusieurs personnes, donne un nom au groupe.");
   };
 
-  const creerGroupe = () => {
+  const creerGroupe = async () => {
     const name = groupName.trim();
+
     if (!name) {
       toast("Donne un nom au groupe.");
       return;
@@ -584,9 +596,11 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
       toast("Ajoute au moins un collaborateur.");
       return;
     }
+
     const id = crypto.randomUUID();
     const memberIds = [...new Set([myId(), ...selection])];
     const ch = `GRP:${id}`;
+
     const group: ChatGroup = {
       id,
       channel: ch,
@@ -595,13 +609,19 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
       createdBy: myId(),
       createdAt: new Date().toISOString(),
     };
-    const next = [...chatGroups, group];
-    setChatGroups(next);
-    void enregistrerGroupe(group);
-    envoyerMessage(`Groupe « ${name} » créé.`, ch);
+
+    const saved = await enregistrerGroupe(group);
+
+    if (!saved) return;
+
+    setChatGroups([...chatGroups, group]);
+
+    await envoyerMessage(`Groupe « ${name} » créé.`, ch);
+
     setGroupName("");
     setSelection([]);
-    open(ch);
+    await open(ch);
+
     toast(`Groupe « ${name} » créé.`);
   };
 
