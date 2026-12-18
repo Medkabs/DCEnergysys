@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { DATA, commit, useData } from "@/store/data";
+import { canPerformAs } from "@/store/session";
 import { dbUpdate, sb } from "@/lib/db";
 import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { uploadAttachment, PJ, printHtml } from "@/lib/documents";
@@ -360,7 +361,7 @@ export function imprimerFactureClient(ref: string) {
       </div>
     </body></html>`);
 
-  if (!c.factureImprimeeAt) {
+  if (!c.factureImprimeeAt && canPerformAs("comptable")) {
     void (async () => {
       try {
         const { data, error } = await sb.rpc("marquer_facture_client_imprimee", { p_ref: c.ref });

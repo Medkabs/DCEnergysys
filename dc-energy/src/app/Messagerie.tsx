@@ -118,6 +118,16 @@ async function enregistrerGroupe(g: ChatGroup): Promise<boolean> {
   return true;
 }
 
+/** Alertes de circuit, pas un texte saisi dans la messagerie. */
+function estMessageAutomatique(contenu: unknown): boolean {
+  const t = String(contenu || "").trim();
+  if (!t) return false;
+  if (/📌?\s*ORDRE\s+(DG|DGA)\b/i.test(t)) return true;
+  if (/^(📅|📞)\s/.test(t)) return true;
+  if (/^\[[^\]]+\]/.test(t)) return true;
+  return /^(Commande client|Décaissement|Sortie d'argent|Dossier employé|Contrat de travail|Congé |Intention de commande|Autorisation de paiement|Demande d'achat|Fournisseur retenu|Demande de congé|Alertes RH)\b/.test(t);
+}
+
 function canSeeChannel(channel: string, id: string, groups: ChatGroup[]) {
   if (channel === GROUP_CHANNEL) return true;
   if (channel.startsWith("DM:") && channel.includes(id)) return true;
@@ -142,6 +152,7 @@ export async function rafraichirBadgeMessagerie() {
     let count = 0;
     const channels: Record<string, boolean> = {};
     all.forEach((m: any) => {
+      if (estMessageAutomatique(m.contenu)) return;
       if (m.auteur === me()) return;
       if (!canSeeChannel(m.channel, id, groups)) return;
       if (new Date(m.created_at) > new Date(dernierVu(m.channel))) {
@@ -266,33 +277,22 @@ async function deposerPiece(f: MessageFichier): Promise<MessageFichier> {
   return { name: f.name, mime: f.mime, size: f.size, path };
 }
 
-/** Direct message to every active account holding one of the roles. Returns the number of recipients. */
+/** Les alertes de circuit vont dans les notifications, pas dans la messagerie. */
 export async function envoyerAuxRoles(roles: string[], contenu: string): Promise<number> {
+  void contenu;
   const destinataires = (DATA.profilesComptes || []).filter((c: any) =>
     c.actif !== false && roles.includes(c.role) && c.id !== currentProfile()?.id);
-  for (const c of destinataires) await envoyerMessage(contenu, dmChannel(c.id));
   return destinataires.length;
 }
 
-/** Journalise un appel manqué dans le DM partagé (déduplication par salle). */
-export async function posterAppelManque(input: {
+/** L'appel manqué reste dans Appels, pas dans la messagerie. */
+export async function posterAppelManque(_input: {
   de: { id: string; nom: string };
   vers: { id: string; nom: string };
   kind: AppelKind;
   roomId: string;
 }): Promise<void> {
-  const a = input.de?.id;
-  const b = input.vers?.id;
-  if (!a || !b || a === b) return;
-  const cle = `dce_appel_manque_${input.roomId}_${[a, b].sort().join("_")}`;
-  try {
-    if (sessionStorage.getItem(cle)) return;
-    sessionStorage.setItem(cle, "1");
-  } catch { /* private mode */ }
-  const kindLabel = input.kind === "video" ? "vidéo" : "vocal";
-  const contenu = `📞 Appel manqué — ${kindLabel} de ${input.de.nom} vers ${input.vers.nom}`;
-  const channel = "DM:" + [a, b].sort().join("|");
-  await envoyerMessage(contenu, channel);
+  return;
 }
 
 /** DM simple (invitation réunion, etc.). */
@@ -508,7 +508,7 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
   }, [channel]);
 
   const list = (data.messages || [])
-    .filter((m: any) => m.channel === channel)
+    .filter((m: any) => m.channel === channel && !estMessageAutomatique(m.contenu))
     .sort((a: any, b: any) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
 
   useEffect(() => {

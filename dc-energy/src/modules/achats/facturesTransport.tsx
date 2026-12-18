@@ -3,11 +3,39 @@ import { DATA, commit, useData, scoped } from "@/store/data";
 import { currentPerson } from "@/store/session";
 import { dbInsert, nextRefFrais } from "@/lib/db";
 import { Modal, closeModal, openModal, toast } from "@/lib/ui";
-import { PJ } from "@/lib/documents";
-import { fmtGNF, uid } from "@/lib/format";
+import { PJ, printHtml } from "@/lib/documents";
+import { escapeHtml, fmtGNF, fmtGNF2, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
 import { statutLabel } from "@/lib/statuts";
 import { EmptyRow, FileDrop, Panel, TableWrap } from "@/components/kit";
+
+export function imprimerFactureTransport(ref: string) {
+  const f = (DATA.facturesTransport || []).find((x: any) => x.ref === ref);
+  if (!f) return;
+  const e = escapeHtml;
+  printHtml(`
+    <html><head><meta charset="utf-8"><title>${e(f.ref)}</title>
+    <style>
+      body{font-family:Arial,sans-serif;padding:50px;color:#111;}
+      .entete{text-align:center;margin-bottom:30px;}
+      h1{font-size:18px;text-transform:uppercase;}
+      table{width:100%;border-collapse:collapse;margin-top:20px;}
+      td,th{padding:8px;border:1px solid #ccc;font-size:13px;text-align:left;}
+      .total{font-weight:bold;background:#f5f5f5;}
+    </style></head>
+    <body>
+      <div class="entete"><h1>Facture Transport fournisseur — ${e(f.ref)}</h1><div>DC Energy</div><div>Facture fournisseur. Le transport n'est pas facturé au client.</div></div>
+      <table>
+        <tr><td><b>BL correspondant</b></td><td>${e(f.blRef)}</td></tr>
+        <tr><td><b>Client</b></td><td>${e(f.client)}</td></tr>
+        <tr><td><b>Transporteur</b></td><td>${e(f.transporteur)}</td></tr>
+        <tr><td><b>Destination</b></td><td>${e(f.destination || "—")}</td></tr>
+        <tr><td><b>Quantité</b></td><td>${f.quantite ? Number(f.quantite).toLocaleString("fr-FR") + " L" : "—"}</td></tr>
+        <tr><td><b>Prix / litre</b></td><td>${f.prixLitre ? fmtGNF2(f.prixLitre) : "—"}</td></tr>
+        <tr class="total"><td><b>Montant total</b></td><td>${fmtGNF(f.montant)}</td></tr>
+      </table>
+    </body></html>`);
+}
 
 function paiementDeFacture(ref: string) {
   return (DATA.paiements || []).find((p: any) => p.dossierRef === ref);
@@ -115,11 +143,12 @@ export function ViewAchats_facturesTransport() {
                         : <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>En attente de paiement</span>}
                     </td>
                     <td>
+                      <button className="btn ghost sm" onClick={() => imprimerFactureTransport(f.ref)}>Imprimer</button>
                       {!paiement ? (
                         <button className="btn gold sm" onClick={() => openModal(<TransmettrePaiementTransportModal factureRef={f.ref} />)}>
                           Traiter le paiement
                         </button>
-                      ) : paiement.statut === "payee" ? "—" : <span className="rowsub">{paiement.ref}</span>}
+                      ) : paiement.statut === "payee" ? null : <span className="rowsub">{paiement.ref}</span>}
                     </td>
                   </tr>
                 );

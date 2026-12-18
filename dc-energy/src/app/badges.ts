@@ -142,13 +142,60 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
         (direction === "dg" || roleKey === "dg" || roleKey === "dga" || roleKey === "administrateur"))
     )
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .map((notification) => ({
-      id: `notification-${notification.id}`,
-      title: notification.title || "Notification persistante",
-      detail: notification.body || "Dossier à consulter.",
-      view: notification.view || "attente",
-      notification,
-    }));
+    .flatMap((notification) => {
+      const live = status === "active" ? liveOperationsNotification(notification) : {
+        view: notification.view || "attente",
+        detail: notification.body || "Dossier à consulter.",
+      };
+      if (!live) return [];
+      return [{
+        id: `notification-${notification.id}`,
+        title: notification.title || "Notification persistante",
+        detail: live.detail,
+        view: live.view,
+        notification,
+      }];
+    });
+}
+
+/** Recale une notification Opérations sur l'état réel de la commande, pour que le badge « À prendre » suive la liste. */
+function liveOperationsNotification(notification: PersistentNotification): { view: string; detail: string } | null {
+  const storedView = notification.view || "attente";
+  const detail = notification.body || "Dossier à consulter.";
+
+  if (notification.type === "ordre_dg" && storedView === "attente") {
+    const title = `${notification.title || ""} ${notification.body || ""}`;
+    if (/mouvement de stock|stock carburant|dossier gapd/i.test(title)) return { view: "gestion_stock", detail };
+    if (/intention de commande/i.test(title)) return { view: "intentions_commande", detail };
+  }
+
+  if (notification.source_table !== "commandes_clients" || !notification.source_id || storedView !== "attente") {
+    return { view: storedView, detail };
+  }
+
+  const order = (DATA.commandesClients || []).find((c: any) => String(c.id) === String(notification.source_id));
+  if (!order) return { view: storedView, detail };
+  if (order.statut === "attente_operations") {
+    return { view: "attente", detail: "Commande transmise aux Opérations pour prise en charge." };
+  }
+  if (order.statut !== "en_cours") return null;
+
+  const citernes = (order.citernes || []).filter((ct: any) => ct?.quantite);
+  const toLoad = citernes.filter((ct: any) => !["chargee", "en_livraison", "livree"].includes(String(ct.statut || "en_attente")));
+  if (toLoad.length) {
+    return {
+      view: "bons_a_charger",
+      detail: `Commande à traiter par les Opérations — ${toLoad.length} citerne${toLoad.length > 1 ? "s" : ""} à charger.`,
+    };
+  }
+  const delivering = citernes.filter((ct: any) => String(ct.statut || "") === "en_livraison");
+  if (delivering.length) {
+    return {
+      view: "suivi_bl",
+      detail: `${delivering.length} citerne${delivering.length > 1 ? "s" : ""} en cours de livraison.`,
+    };
+  }
+  return { view: "encours", detail: "Commande en cours de traitement." };
 }
 
 const ALERT_SOURCE_PREFIXES: Array<[string, string]> = [

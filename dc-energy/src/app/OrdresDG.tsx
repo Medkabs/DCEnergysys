@@ -2,7 +2,7 @@ import { Megaphone } from "lucide-react";
 import { DATA, commit, useData } from "@/store/data";
 import { SCOPE_KEY } from "@/lib/config";
 import { toast } from "@/lib/ui";
-import { go, useSession } from "@/store/session";
+import { currentRole, go, useSession } from "@/store/session";
 import {
   directionLabelOrdre, listOrdresDG, marquerOrdrePrisEnCompte, marquerOrdreVu, ordreVuPar, ordresPourMoi,
   vueDeOrdre, type OrdreDG,
@@ -30,7 +30,12 @@ function ouvrir(o: OrdreDG, profileId?: string) {
       toast(error instanceof Error ? error.message : "La notification n'a pas pu être marquée comme lue.");
     });
   }
-  go(vueDeOrdre(o), o.ref ? { highlight: o.ref } : null);
+  const view = vueDeOrdre(o);
+  const role = currentRole();
+  const executive = role?.key === "dg" || role?.key === "dga" || role?.key === "administrateur";
+  // DG / DGA ouvrent l'écran de la direction concernée, pas leur propre tableau de bord.
+  const target = executive && o.dir && o.dir !== "dg" ? `${o.dir}:${view}` : view;
+  go(target, o.ref ? { highlight: o.ref } : null);
 }
 
 function notificationsPourOrdre(o: OrdreDG): OrdreDGNotification[] {

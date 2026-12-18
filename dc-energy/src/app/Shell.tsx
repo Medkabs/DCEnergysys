@@ -709,6 +709,8 @@ export function Shell() {
       // Ne pas mélanger les ordres DG (vue ordres_dg) — sinon badge > 0 alors que la liste métier est vide.
       if (dir === "controle") return countAlertsForViews(dir, CI_FILE_VIEWS);
       if (dir === "dg") return countAlertsForViews(dir, DG_DECISIONS_VIEWS);
+      // La file « Commandes à prendre en charge » ne compte que les commandes encore en attente_operations.
+      if (dir === "operations") return badgeCount("badge", dir);
       return Math.max(countAlertsForViews(dir, ["attente"]), it.badge ? badgeCount(it.badge, dir) : 0);
     }
     const fromAlerts = countAlertsForViews(dir, [bare]);
@@ -724,6 +726,7 @@ export function Shell() {
     if (fromAlerts > 0) return fromAlerts;
     // Compteurs menu badge* non entièrement couverts par listAlerts.
     if (tab.id === "anomalies") return badgeCount("badge2", dir);
+    if (tab.id === "attente" && dir === "operations") return badgeCount("badge", dir);
     if (tab.id === "attente" && dir === "controle") return alertCount(dir);
     if (tab.id === "attente" && dir === "comptable") {
       return Math.max(fromAlerts, badgeCount("badge", dir) + badgeCount("badge3", dir) + badgeCount("badge4", dir));

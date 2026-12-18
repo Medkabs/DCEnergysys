@@ -149,7 +149,7 @@ h1, h2, h3, h4 { letter-spacing: -.01em; }
 .logo-live { position: relative; display: inline-block; line-height: 0; vertical-align: middle; }
 
 
-.crm-shell { min-height: 100%; min-height: 100dvh; display: flex; flex-direction: column; }
+.crm-shell { min-height: 100%; min-height: 100dvh; display: flex; flex-direction: column; width: 100%; max-width: 100%; min-width: 0; }
 .crm-header {
   position: sticky; top: 0; z-index: 40;
   background: var(--surface-glass); backdrop-filter: blur(18px) saturate(160%);
@@ -179,10 +179,11 @@ html[data-theme="dark"] .crm-header { border-bottom-color: var(--border-soft); }
   display: none; align-items: center; gap: 2px; padding: 4px; margin-left: 4px;
   border-radius: 999px; background: var(--surface-solid);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
-  flex: none; min-width: 0; max-width: 100%;
-  overflow: visible; scrollbar-width: none;
+  flex: 1 1 auto; min-width: 0; max-width: 100%;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
-.crm-pills::-webkit-scrollbar { display: none; }
+.crm-pills::-webkit-scrollbar { display: block; height: 4px; }
 @media (min-width: 1024px) {
   .crm-pills { display: flex; }
 }
@@ -433,7 +434,7 @@ html[data-theme="dark"] .dropdown.alerts .alert-tabs button.active { background:
 }
 html[data-theme="dark"] .dropdown.alerts .alert-device { border-top-color: #1c2028; }
 
-.crm-main { flex: 1; min-height: 0; overflow: auto; }
+.crm-main { flex: 1; min-height: 0; min-width: 0; max-width: 100%; overflow: auto; }
 .crm-content { padding: 18px 22px 48px; max-width: 1440px; margin: 0 auto; animation: fadein .25s ease; }
 html[data-density="compact"] .crm-content { padding: 12px 16px 36px; }
 html[data-density="compact"] table td,
@@ -715,7 +716,8 @@ tr.empty-row:hover td { background: none; }
     linear-gradient(180deg, rgba(255, 255, 255, .62) 0%, rgba(255, 255, 255, .14) 36%, rgba(255, 255, 255, 0) 37%),
     linear-gradient(180deg, rgba(30, 167, 242, .55), rgba(22, 133, 192, .74));
   color: #fff; font-size: 12.5px; font-weight: 700;
-  padding: 8px 14px; border-radius: 999px; white-space: nowrap; line-height: 1.2; text-decoration: none;
+  padding: 8px 14px; border-radius: 999px; white-space: normal; line-height: 1.25; text-align: center;
+  max-width: 100%; height: auto; overflow-wrap: break-word; text-decoration: none;
   backdrop-filter: blur(18px) saturate(180%);
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   box-shadow:

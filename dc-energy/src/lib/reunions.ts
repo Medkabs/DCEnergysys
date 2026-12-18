@@ -94,21 +94,6 @@ export async function creerReunion(input: {
     return null;
   }
   toast(`Réunion « ${titre} » planifiée.`);
-  try {
-    const { envoyerDm } = await import("@/app/Messagerie");
-    const quand = new Date(debut).toLocaleString("fr-FR", {
-      timeZone: "Africa/Conakry",
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    const corps = `📅 Invitation réunion — « ${titre} » le ${quand} (${input.kind === "video" ? "vidéo" : "audio"}, ${row.dureeMin} min). Organisateur : ${row.createurNom}. Réponds dans Appels → Réunions.`;
-    for (const p of participants) void envoyerDm(p.id, corps);
-  } catch (err) {
-    console.warn("[reunion] invitation DM", err);
-  }
   return row;
 }
 

@@ -299,7 +299,7 @@ export function ViewCommercial_facturesClients() {
         <span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""}</span>
       </div>
       <div className="rowsub" style={{ marginBottom: 10 }}>
-        Les factures attendent ici le paiement du client. Elles portent le produit livré. Le transport n’est pas facturé au client. Déclarez la facture payée et joignez le chèque signé. Le Comptable encaisse ensuite, après rapprochement bancaire, avec le reçu de la Banque.
+        Les factures attendent ici le paiement du client. Vous pouvez imprimer la facture client. Elles portent le produit livré. Le transport n’est pas facturé au client. Déclarez la facture payée et joignez le chèque signé. Le Comptable encaisse ensuite, après rapprochement bancaire, avec le reçu de la Banque.
       </div>
       <TableWrap>
         <table>
@@ -344,10 +344,14 @@ export function ViewCommercial_facturesClients() {
                       </>
                     )}
                   </td>
-                  <td>
-                    {!encaissee && !signale && reste > 0 && (
-                      <button className="btn gold sm" onClick={() => openSignalerPaiementModal(c.ref)}>Déclarer payée</button>
-                    )}
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    <button className="btn ghost sm" onClick={() => imprimerFactureClient(c.ref)}>Imprimer</button>
+                    {!encaissee && !signale && reste > 0 ? (
+                      <>
+                        {" "}
+                        <button className="btn gold sm" onClick={() => openSignalerPaiementModal(c.ref)}>Déclarer payée</button>
+                      </>
+                    ) : null}
                   </td>
                 </tr>
               );
@@ -394,7 +398,10 @@ export function ViewComptable_recouvrement({ consultation = false }: { consultat
                     : <span className="tag tag-neutral">À échoir</span>}
                   {c.statut !== "encaissee" && c.montantEncaisse > 0 ? <div className="rowsub" style={{ marginTop: 4, color: "var(--green-dark)" }}>Déjà encaissé : {fmtGNF(c.montantEncaisse)} — reste {fmtGNF(c.montant - c.montantEncaisse)}</div> : null}
                 </td>
-                <td>{c.historiqueEncaissements?.length ? "Historique disponible" : "—"}</td>
+                <td style={{ whiteSpace: "nowrap" }}>
+                  <button className="btn ghost sm" onClick={() => imprimerFactureClient(c.ref)}>Imprimer</button>
+                  {c.historiqueEncaissements?.length ? <div className="rowsub" style={{ marginTop: 4 }}>Historique disponible</div> : null}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -1,6 +1,6 @@
 /*
  * « Ordre DG » — quand le DG / DGA engage un processus ou prend une décision, la direction concernée
- * est prévenue (bannière + messagerie + alerte) et le dossier est signé « Ordre DG ».
+ * est prévenue (bannière + notification) et le dossier est signé « Ordre DG ».
  * Ainsi, si le rôle concerné est très occupé, il voit que l'action vient de la Direction Générale.
  *
  * Capture automatique : tout enregistrement métier effectué par le DG / DGA passe par
@@ -11,7 +11,6 @@ import { FILIALE, SCOPE_KEY } from "@/lib/config";
 import { statutLabel } from "@/lib/statuts";
 import { DATA, commit, saveSetting } from "@/store/data";
 import { currentProfile, currentRole } from "@/store/session";
-import { envoyerAuxRoles } from "@/app/Messagerie";
 import { creerNotificationsOrdreDG, ordreDGNotificationKey } from "@/store/notifications";
 
 export type OrdreDG = {
@@ -127,7 +126,6 @@ function onWrite(e: WriteEvent) {
   recent.set(key, now);
 
   const { action, detail } = describe(e);
-  const profile = currentProfile();
   const par = currentRole().person;
   const ordre: OrdreDG = {
     id: `odg-${now}-${Math.random().toString(36).slice(2, 7)}`,
@@ -147,18 +145,6 @@ function onWrite(e: WriteEvent) {
     dossier: ref || info.objet, action: `Ordre ${kind} — ${info.objet} ${action}`, motif: detail || null,
     direction: "dg", filiale: FILIALE,
   });
-  void prevenirDirection(ordre, profile?.id);
-}
-
-async function prevenirDirection(o: OrdreDG, selfId?: string) {
-  try {
-    const texte = `📌 ORDRE ${o.parRole} — ${o.par} ${o.action} : ${o.objet}${o.ref ? " " + o.ref : ""}${o.detail ? ` (${o.detail})` : ""}. `
-      + `Cette action émane de la Direction Générale — si vous êtes occupé, elle est déjà engagée.`;
-    void selfId;
-    await envoyerAuxRoles(ROLES_BY_DIRECTION[o.dir] || [], texte);
-  } catch (err) {
-    console.warn("[ordreDG] message", err);
-  }
 }
 
 /** Ordres avec une notification persistante encore active pour le profil courant. */
@@ -219,14 +205,50 @@ export function marquerOrdrePrisEnCompte(id: string) {
   void saveSetting("ordres_dg", d.ordresDG);
 }
 
-/** Écran vers lequel un ordre renvoie (selon la direction concernée). */
+/** Écran de la direction concernée vers lequel « Voir le dossier » doit ouvrir. */
 export function vueDeOrdre(o: OrdreDG): string {
   const map: Record<string, string> = {
-    demandes_achat: "attente", autorisations_paiement: "attente", decaissements: "attente",
-    commandes_clients: "commandes_clients", clients: "profils_clients", marches: "pm_marches", projets_extension: "pm_projets",
-    conges: "rh_conges", employes: "rh_dossiers", demandes_impression: "sg_impressions",
+    demandes_achat: "attente",
+    fournisseurs_autres: "fournisseurs",
+    fournisseurs_transport: "fournisseurs",
+    fournisseurs: "fournisseurs",
+    autorisations_paiement: "attente",
+    decaissements: "decaissement_a_confirmer",
+    creances: "factures_clients",
+    factures_transport: "factures_transport",
+    factures_sonap: "facture_sonap",
+    cheques_fournisseurs: "cheques_fournisseurs",
+    cheques_clients: "cheques_clients",
+    ordres_virement: "ordres_virement",
+    rapprochements_bancaires: "rapprochement_bancaire",
+    anomalies: "anomalies",
+    risques: "cartographie_risques",
+    commandes_clients: "commandes_clients",
+    clients: "profils_clients",
+    opportunites: "attente",
+    contrats: "contrats",
+    intentions_commande: "intentions_commande",
+    gapd_dossiers: "gestion_stock",
+    stock_carburant: "gestion_stock",
+    mouvements_stock: "gestion_stock",
+    decades_douanes: "enlevements",
+    marches: "pm_marches",
+    procedures_ao: "pm_procedure_ao",
+    dossiers_ao: "pm_dossiers_ao",
+    projets_extension: "pm_projets",
+    documents_administratifs: "pm_documents_admin",
+    employes: "rh_dossiers",
+    conges: "rh_conges",
+    contrats_travail: "rh_contrats",
+    candidats: "rh_recrutement",
+    bulletins_paie: "rh_paie",
+    demandes_impression: "sg_impressions",
+    archives: "sg_archives",
+    courrier: "sg_courrier",
+    proces_verbaux: "sg_pv",
+    notes_service: "sg_notes",
   };
-  return map[o.table] || "attente";
+  return map[o.table] || "dashboard";
 }
 
 let installed = false;
