@@ -143,6 +143,7 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
     )
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .flatMap((notification) => {
+      if (status === "active" && notification.view === "controle_gapd" && notification.source_table === "gapd_dossiers") return [];
       const live = status === "active" ? liveOperationsNotification(notification) : {
         view: notification.view || "attente",
         detail: notification.body || "Dossier à consulter.",

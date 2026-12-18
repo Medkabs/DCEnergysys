@@ -77,6 +77,38 @@ html[data-theme="light"] .auth-grain {
   to { opacity: 1; transform: translateX(-50%) scale(1.06); }
 }
 
+/* Écran de chargement : cercle aux couleurs du logo, rouge et bleu. */
+.boot-screen {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+}
+.boot-mark {
+  position: relative; width: 188px; height: 188px;
+  display: grid; place-items: center;
+}
+.boot-mark img {
+  position: relative; z-index: 1; height: 108px; width: auto;
+  filter: var(--logo-shadow);
+}
+.boot-ring {
+  position: absolute; inset: 8px; border-radius: 50%;
+  background: conic-gradient(from 210deg, transparent 0 16%, #d11d24 28%, #f4f5f7 46%, #1685c0 64%, transparent 78%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+  animation: boot-spin 1.7s linear infinite;
+}
+.boot-ring-soft {
+  inset: 0;
+  opacity: .38;
+  filter: blur(7px);
+  animation-duration: 2.8s;
+  animation-direction: reverse;
+}
+.boot-label {
+  margin: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ink-3);
+}
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+
 /* Loading splash */
 .auth-splash { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; }
 .auth-splash img { position: relative; height: 150px; width: auto; animation: splash-pulse 2.4s ease-in-out infinite; }
@@ -465,5 +497,5 @@ html.tv-on #root { animation: tv-on .9s ease-out both; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auth-glow, .auth-card, .auth-splash img, .auth-splash-bar::after { animation: none; }
+  .auth-glow, .auth-card, .auth-splash img, .auth-splash-bar::after, .boot-ring { animation: none; }
 }

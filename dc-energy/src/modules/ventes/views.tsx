@@ -537,7 +537,7 @@ export function ViewCommercial_commandesEnCours() {
   });
   return (
     <Panel title="Commandes en cours" count={`${list.length} commande${pl(list.length)} livrée${pl(list.length)} ou partiellement livrée${pl(list.length)}`}>
-      <div className="rowsub" style={{ marginBottom: 10 }}>Les opérations ont déclaré au moins un BL livré. La facture client attend ici le paiement du client. Elle porte le produit livré. Le transport n’est pas facturé au client. Déclarez la facture payée et joignez le chèque signé, même pour un paiement partiel. La Comptabilité encaisse ensuite, après rapprochement bancaire, avec le reçu de la Banque.</div>
+      <div className="rowsub" style={{ marginBottom: 10 }}>Une fois la livraison déclarée par les Opérations, la commande apparaît ici. Le responsable commercial enregistre le ou les chèques reçus et joint la preuve physique. Le paiement peut être partiel. La Comptabilité valide ensuite l’encaissement après rapprochement bancaire.</div>
       <TableWrap>
         <table>
           <thead><tr><th>Référence</th><th>Client</th><th>Livré</th><th>Factures</th><th></th></tr></thead>
@@ -566,7 +566,7 @@ export function ViewCommercial_commandesEnCours() {
                       return (
                         <div key={cr.ref} style={{ marginBottom: 6 }}>
                           <div className="rowtitle">Facture client {cr.ref} · {fmtGNF(cr.montant)}</div>
-                          <div className="rowsub">{encaissee ? "Encaissée" : cr.paiementSignaleAt ? "Chèque signé déclaré — en attente Comptable" : `Reste ${fmtGNF(reste)}`}</div>
+                          <div className="rowsub">{encaissee ? "Encaissée" : cr.paiementSignaleAt ? `Chèques enregistrés · ${fmtGNF(cr.montantPaiementSignale || 0)} — en attente Comptable` : `Reste ${fmtGNF(reste)}`}</div>
                         </div>
                       );
                     })}
@@ -574,7 +574,7 @@ export function ViewCommercial_commandesEnCours() {
                   <td>
                     {factures.filter((cr: any) => cr.statut !== "encaissee" && !cr.paiementSignaleAt && (Number(cr.montant) || 0) > (Number(cr.montantEncaisse) || 0)).map((cr: any) => (
                       <button key={cr.ref} className="btn gold sm" style={{ marginBottom: 4 }} onClick={() => openSignalerPaiementModal(cr.ref)}>
-                        Déclarer payée
+                        Enregistrer les chèques
                       </button>
                     ))}
                   </td>

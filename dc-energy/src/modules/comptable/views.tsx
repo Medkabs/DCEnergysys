@@ -18,6 +18,7 @@ import {
   imprimerFactureClient,
   openConfirmerEncaissementModal,
   openSignalerPaiementModal,
+  PreuvesCheques,
 } from "./creances";
 import { renderTresoreriePanelInner } from "./tresorerie";
 
@@ -234,7 +235,7 @@ export function ViewComptable_facturesClients() {
   return (
     <div className="panel">
       <div className="panel-head"><h3>Factures clients</h3><span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""} à suivre</span></div>
-      <div className="rowsub" style={{ marginBottom: 10 }}>La facture client attend le chèque signé chez le Commercial. L’encaissement reste verrouillé jusqu’à cette déclaration, puis se fait après rapprochement bancaire avec le reçu de la Banque. Le transport n’est pas facturé au client : la facture transport est une facture fournisseur, suivie dans les Achats et visible par le Comptable.</div>
+      <div className="rowsub" style={{ marginBottom: 10 }}>Le responsable commercial enregistre le ou les chèques et joint la preuve physique. Le paiement peut être partiel. L’encaissement reste verrouillé jusqu’à cette déclaration, puis se valide après rapprochement bancaire avec le reçu de la Banque. Le transport n’est pas facturé au client.</div>
       <button className="btn ghost sm" style={{ marginBottom: 12 }} onClick={() => rattraperFacturationLivraisons()}><RefreshCw size={14} /> Générer les factures manquantes (livraisons déjà effectuées)</button>
       <TableWrap>
         <table>
@@ -258,7 +259,7 @@ export function ViewComptable_facturesClients() {
                         Paiement signalé · {fmtGNF(c.montantPaiementSignale || 0)}
                       </span>
                       <div className="rowsub" style={{ marginTop: 4 }}>
-                        <PJ value={c.preuvePaiementSignalee} label="Voir le chèque signé" />
+                        <PreuvesCheques value={c.preuvePaiementSignalee} />
                       </div>
                     </>
                   ) : c.statut === "a_facturer" ? (
@@ -276,7 +277,7 @@ export function ViewComptable_facturesClients() {
                   {c.paiementSignaleAt ? (
                     <button className="btn gold sm" onClick={() => openConfirmerEncaissementModal(c.ref)}>Encaisser</button>
                   ) : c.statut !== "encaissee" ? (
-                    <span className="rowsub">Encaissement verrouillé — le Commercial n’a pas déclaré la facture payée</span>
+                    <span className="rowsub">Encaissement verrouillé — le responsable commercial n’a pas enregistré les chèques</span>
                   ) : null}
                 </td>
               </tr>
@@ -299,7 +300,7 @@ export function ViewCommercial_facturesClients() {
         <span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""}</span>
       </div>
       <div className="rowsub" style={{ marginBottom: 10 }}>
-        Les factures attendent ici le paiement du client. Vous pouvez imprimer la facture client. Elles portent le produit livré. Le transport n’est pas facturé au client. Déclarez la facture payée et joignez le chèque signé. Le Comptable encaisse ensuite, après rapprochement bancaire, avec le reçu de la Banque.
+        Après livraison, le responsable commercial enregistre ici le ou les chèques reçus et joint la preuve physique. Le paiement peut être partiel. La Comptabilité valide ensuite l’encaissement après rapprochement bancaire.
       </div>
       <TableWrap>
         <table>
@@ -333,7 +334,8 @@ export function ViewCommercial_facturesClients() {
                           Paiement signalé · {fmtGNF(c.montantPaiementSignale || 0)}
                         </span>
                         <div className="rowsub" style={{ marginTop: 4 }}>
-                          En attente d’encaissement Comptable · <PJ value={c.preuvePaiementSignalee} label="Voir le chèque signé" />
+                          En attente d’encaissement Comptable
+                          <PreuvesCheques value={c.preuvePaiementSignalee} />
                         </div>
                       </>
                     ) : (
@@ -349,7 +351,7 @@ export function ViewCommercial_facturesClients() {
                     {!encaissee && !signale && reste > 0 ? (
                       <>
                         {" "}
-                        <button className="btn gold sm" onClick={() => openSignalerPaiementModal(c.ref)}>Déclarer payée</button>
+                        <button className="btn gold sm" onClick={() => openSignalerPaiementModal(c.ref)}>Enregistrer les chèques</button>
                       </>
                     ) : null}
                   </td>
@@ -371,8 +373,8 @@ export function ViewComptable_recouvrement({ consultation = false }: { consultat
       <div className="panel-head"><h3>{consultation ? "Encaissements & recouvrement — consultation" : "Recouvrement"}</h3><span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""}</span></div>
       <div className="rowsub" style={{ marginBottom: 10 }}>
         {consultation
-          ? "Historique en consultation. Le Comptable encaisse les factures déclarées payées par le Commercial, après rapprochement bancaire et reçu de la Banque."
-          : "Le Commercial déclare la facture payée avec le chèque signé. La Comptabilité encaisse après rapprochement bancaire et joint le reçu de la Banque."}
+          ? "Historique en consultation. La Comptabilité valide l’encaissement des chèques enregistrés par le responsable commercial, après rapprochement bancaire et reçu de la Banque."
+          : "Le responsable commercial enregistre le ou les chèques, y compris un paiement partiel. La Comptabilité valide l’encaissement après rapprochement bancaire et joint le reçu de la Banque."}
       </div>
       <TableWrap>
         <table>
@@ -390,7 +392,7 @@ export function ViewComptable_recouvrement({ consultation = false }: { consultat
                   {c.statut === "encaissee" ? (
                     <>
                       <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Encaissée {c.dateEncaissement || ""}</span>
-                      {c.pieceJointePaiement ? <div className="rowsub" style={{ marginTop: 4 }}>Chèque signé · <PJ value={c.pieceJointePaiement} /></div> : null}
+                      {c.pieceJointePaiement ? <div className="rowsub" style={{ marginTop: 4 }}>Chèques · <PreuvesCheques value={c.pieceJointePaiement} /></div> : null}
                       {c.recuBanque ? <div className="rowsub" style={{ marginTop: 4 }}>Reçu de la Banque · <PJ value={c.recuBanque} /></div> : null}
                     </>
                   ) : c.retard > 0

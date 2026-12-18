@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CircleHelp, ChevronLeft, ChevronRight, BookOpen, X, CheckCircle2 } from "lucide-react";
 import { loadUserPrefs, saveUserPrefs } from "@/store/appConfig";
 import { useSession, go, currentRole } from "@/store/session";
-import { tutorialForRole, type RoleTutorial, type TutorialStep } from "./tutorials";
+import { TUTORIAL_VERSION, tutorialForRole, type RoleTutorial, type TutorialStep } from "./tutorials";
 
 type TourProps = {
   open: boolean;
@@ -168,8 +168,9 @@ export function useRoleTutorial() {
   useEffect(() => {
     const prefs = loadUserPrefs(profileId);
     setCompletedStepIds(prefs.tutorialChecklist?.[tutorial.roleKey] || []);
-    // Auto-start tour once per role if not done
-    if (!prefs.tutorialTourDone?.[tutorial.roleKey]) {
+    // Auto-start once per role, and once more when the guide content version changes.
+    const outdated = (prefs.tutorialTourVersion || 0) < TUTORIAL_VERSION;
+    if (outdated || !prefs.tutorialTourDone?.[tutorial.roleKey]) {
       const t = window.setTimeout(() => setTourOpen(true), 600);
       return () => window.clearTimeout(t);
     }
@@ -197,7 +198,7 @@ export function useRoleTutorial() {
       checklist = { ...checklist, [tutorial.roleKey]: tutorial.steps.map((s) => s.id) };
       setCompletedStepIds(tutorial.steps.map((s) => s.id));
     }
-    saveUserPrefs(profileId, { ...prefs, tutorialTourDone, tutorialChecklist: checklist });
+    saveUserPrefs(profileId, { ...prefs, tutorialTourDone, tutorialChecklist: checklist, tutorialTourVersion: TUTORIAL_VERSION });
   };
 
   const toggleStep = (id: string) => {

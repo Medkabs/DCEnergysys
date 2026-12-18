@@ -117,21 +117,6 @@ export function collectCiInbox(): CiInboxItem[] {
       });
     }
   }
-  for (const g of DATA.gapd || []) {
-    if (g.lettreStatut !== "signee" || g.controleStatut !== "attente") continue;
-    const ref = String(g.ref || g.id || "GAPD");
-    push({
-      id: `gapd-${String(g.id || g.ref)}`,
-      ref,
-      type: "GAPD",
-      titre: `Dossier GAPD ${ref}`,
-      detail: `Garantie signée par ${g.dgSignePar || "le DG"} — validation du Contrôle Interne requise`,
-      view: "controle_gapd",
-      montant: g.montant,
-      jours: ageJours(g.dgSigneLe || g.dateEnvoiDG),
-      openRef: ref,
-    });
-  }
   for (const d of scoped<any>(DATA.demandes || [])) {
     if (d.statut === "attente_validation_fournisseur") {
       push({

@@ -169,6 +169,8 @@ export type UserPrefs = {
   tutorialTourDone?: Record<string, boolean>;
   /** roleKey → completed checklist step ids */
   tutorialChecklist?: Record<string, string[]>;
+  /** Last guide version the account has seen. A newer version reopens the tour once. */
+  tutorialTourVersion?: number;
 };
 
 const prefsKey = (profileId: string) => `dce_user_prefs__${profileId || "anon"}`;
@@ -182,9 +184,10 @@ export function loadUserPrefs(profileId: string): UserPrefs {
       densiteTableau: raw.densiteTableau === "compact" ? "compact" : "confortable",
       tutorialTourDone: raw.tutorialTourDone && typeof raw.tutorialTourDone === "object" ? raw.tutorialTourDone : {},
       tutorialChecklist: raw.tutorialChecklist && typeof raw.tutorialChecklist === "object" ? raw.tutorialChecklist : {},
+      tutorialTourVersion: typeof raw.tutorialTourVersion === "number" ? raw.tutorialTourVersion : 0,
     };
   } catch {
-    return { notifDecisions: true, notifMessagerie: true, densiteTableau: "confortable", tutorialTourDone: {}, tutorialChecklist: {} };
+    return { notifDecisions: true, notifMessagerie: true, densiteTableau: "confortable", tutorialTourDone: {}, tutorialChecklist: {}, tutorialTourVersion: 0 };
   }
 }
 

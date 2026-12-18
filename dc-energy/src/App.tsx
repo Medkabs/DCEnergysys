@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Intro } from "@/app/Intro";
 import { OUVERT_PAR_LIEN_RECUPERATION } from "@/lib/supabase";
-import { publicAssetUrl } from "@/lib/config";
 import { Login } from "@/app/Login";
+import { LoadingScreen } from "@/app/LoadingScreen";
 import { ThemeChoice } from "@/app/ThemeChoice";
 import { Shell } from "@/app/Shell";
 import { SupabaseTest } from "@/pages/SupabaseTest";
@@ -36,6 +36,7 @@ export default function App() {
     if (OUVERT_PAR_LIEN_RECUPERATION || accueilDejaVu()) return null;
     return "theme";
   });
+  const [donneesPretes, setDonneesPretes] = useState(false);
 
   useEffect(() => {
     const onHash = () => setHash(location.hash);
@@ -57,8 +58,10 @@ export default function App() {
     if (status !== "authenticated") {
       stopRealtime();
       prepareNotificationsForProfile(null);
+      setDonneesPretes(false);
       return;
     }
+    setDonneesPretes(false);
     prepareNotificationsForProfile(profile?.id || null);
     let cancelled = false;
     (async () => {
@@ -72,7 +75,10 @@ export default function App() {
       } catch (error) {
         console.error("[initial data load]", error);
       } finally {
-        if (!cancelled) finishRealtimeBootstrap();
+        if (!cancelled) {
+          finishRealtimeBootstrap();
+          setDonneesPretes(true);
+        }
       }
       if (cancelled) return;
       if (!loaded) toast("Certaines données essentielles ou les profils n'ont pas pu être chargés depuis Supabase. Vérifiez la connexion et les droits d'accès.");
@@ -116,14 +122,8 @@ export default function App() {
     );
   }
 
-  if (status === "loading") {
-    return (
-      <div className="auth-stage auth-splash">
-        <div className="auth-glow" aria-hidden="true" />
-        <img src={publicAssetUrl("dc-energy-logo-clear.png")} alt="DC Energy" />
-        <span className="auth-splash-bar" aria-label="Chargement" />
-      </div>
-    );
+  if (status === "loading" || (status === "authenticated" && !donneesPretes)) {
+    return <LoadingScreen label={status === "authenticated" ? "Chargement des données" : "Chargement"} />;
   }
 
   return (

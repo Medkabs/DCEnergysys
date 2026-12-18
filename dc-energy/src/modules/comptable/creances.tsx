@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DATA, commit, useData } from "@/store/data";
-import { canPerformAs } from "@/store/session";
+import { canPerformAs, currentRole } from "@/store/session";
+import { currentIsDirector } from "@/store/positionAccess";
 import { dbUpdate, sb } from "@/lib/db";
 import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { uploadAttachment, PJ, printHtml } from "@/lib/documents";
@@ -72,25 +73,73 @@ export async function recalculerEncoursClients() {
   );
 }
 
+type ChequeDeclare = { numero: string; montant: string; banque: string; preuve: string | null };
+
+export function chequesDeclares(preuve: string | null | undefined): { numero?: string; montant?: number; banque?: string; preuve: string }[] {
+  if (!preuve) return [];
+  try {
+    const parsed = JSON.parse(preuve);
+    if (Array.isArray(parsed)) {
+      return parsed.map((item: any) => ({
+        numero: item?.numero || "",
+        montant: Number(item?.montant) || 0,
+        banque: item?.banque || "",
+        preuve: typeof item?.preuve === "string" ? item.preuve : JSON.stringify(item?.preuve || item),
+      }));
+    }
+  } catch { /* preuve unique, format historique */ }
+  return [{ preuve }];
+}
+
+export function PreuvesCheques({ value }: { value: string | null | undefined }) {
+  const cheques = chequesDeclares(value);
+  if (!cheques.length) return null;
+  return (
+    <span>
+      {cheques.map((cheque, index) => (
+        <span key={`${cheque.preuve}-${index}`} className="rowsub" style={{ display: "block", marginTop: 2 }}>
+          {cheque.numero ? `Chèque ${cheque.numero}` : `Chèque ${index + 1}`}
+          {cheque.montant ? ` · ${fmtGNF(cheque.montant)}` : ""}
+          {cheque.banque ? ` · ${cheque.banque}` : ""}
+          {" · "}
+          <PJ value={cheque.preuve} label="Voir la preuve" />
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function EncaisserModal({ creanceRef }: { creanceRef: string }) {
   useData();
   const c = DATA.creances.find((x: any) => x.ref === creanceRef);
   const reste = c ? Math.max(0, Math.round((c.montant || 0) - (c.montantEncaisse || 0))) : 0;
-  const [montantTxt, setMontantTxt] = useState(String(reste));
-  const [preuve, setPreuve] = useState<string | null>(null);
+  const [cheques, setCheques] = useState<ChequeDeclare[]>([{ numero: "", montant: String(reste), banque: "", preuve: null }]);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   if (!c) return null;
+  const total = cheques.reduce((sum, cheque) => sum + (parseInt((cheque.montant || "").replace(/\D/g, ""), 10) || 0), 0);
+  const setCheque = (index: number, patch: Partial<ChequeDeclare>) => {
+    setCheques((prev) => prev.map((cheque, i) => (i === index ? { ...cheque, ...patch } : cheque)));
+  };
   const confirmer = async () => {
-    const montant = parseInt((montantTxt || "").replace(/\D/g, ""), 10) || 0;
-    if (montant <= 0) { toast("Le montant du paiement signalé est obligatoire."); return; }
-    if (montant > reste) { toast(`Le montant dépasse le reste à payer (${fmtGNF(reste)}).`); return; }
-    if (!preuve) { toast("Le chèque signé est obligatoire."); return; }
+    if (cheques.some((cheque) => !cheque.numero.trim() || !cheque.preuve)) {
+      toast("Chaque chèque doit avoir un numéro et sa preuve physique.");
+      return;
+    }
+    if (total <= 0) { toast("Le montant des chèques est obligatoire."); return; }
+    if (total > reste) { toast(`Le total des chèques dépasse le reste à payer (${fmtGNF(reste)}).`); return; }
+    const payload = cheques.map((cheque) => ({
+      numero: cheque.numero.trim(),
+      montant: parseInt((cheque.montant || "").replace(/\D/g, ""), 10) || 0,
+      banque: cheque.banque.trim(),
+      preuve: cheque.preuve,
+    }));
+    const preuve = JSON.stringify(payload);
     setSaving(true);
     try {
       const { data, error } = await sb.rpc("signaler_paiement_creance", {
         p_ref: creanceRef,
-        p_montant: montant,
+        p_montant: total,
         p_preuve: preuve,
       });
       if (error) throw new Error(error.message);
@@ -110,7 +159,7 @@ function EncaisserModal({ creanceRef }: { creanceRef: string }) {
       c.preuvePaiementSignalee = result.preuve_paiement_signalee;
       commit();
       closeModal();
-      toast(`${c.ref} — chèque signé déclaré, en attente d’encaissement Comptable.`);
+      toast(`${c.ref} — ${payload.length > 1 ? "chèques enregistrés" : "chèque enregistré"}, en attente d’encaissement Comptable.`);
     } catch (error) {
       console.error("[creance payment report]", error);
       toast(error instanceof Error ? error.message : "Le paiement n'a pas pu être signalé.");
@@ -120,44 +169,68 @@ function EncaisserModal({ creanceRef }: { creanceRef: string }) {
   };
   return (
     <Modal
-      title={`Déclarer la facture payée — ${c.ref}`}
-      sub={`${c.client} · Facture ${fmtGNF(c.montant)}${c.montantEncaisse > 0 ? ` · Déjà encaissé ${fmtGNF(c.montantEncaisse)} · Reste à payer ${fmtGNF(reste)}` : ""}`}
+      title={`Enregistrer les chèques — ${c.ref}`}
+      sub={`${c.client} · Facture ${fmtGNF(c.montant)} · Reste à payer ${fmtGNF(reste)}`}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <button className="btn gold" disabled={uploading || saving || !preuve} onClick={() => void confirmer()}>
-          {saving ? "Enregistrement..." : "Déclarer payée"}
+        <button className="btn gold" disabled={uploading || saving} onClick={() => void confirmer()}>
+          {saving ? "Enregistrement..." : "Enregistrer les chèques"}
         </button>
       </>}
     >
-      <label className="field-label" style={{ marginTop: 10, display: "block" }}>Montant payé (GNF) <span style={{ color: "var(--red)" }}>*</span></label>
-      <input type="text" inputMode="numeric" className="field-input" value={montantTxt} onChange={(e) => setMontantTxt(e.target.value)} />
-      <div className="rowsub" style={{ marginTop: 2 }}>Un paiement partiel est possible; le solde restera à payer après confirmation Comptable.</div>
-      <label className="field-label" style={{ marginTop: 14, display: "block" }}>Chèque signé <span style={{ color: "var(--red)" }}>*</span></label>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0 16px", flexWrap: "wrap" }}>
-        <PickFile
-          className="btn ghost sm"
-          style={{ margin: 0 }}
-          accept="image/*,.pdf"
-          label={preuve ? "Remplacer le chèque signé" : "Joindre le chèque signé"}
-          onFile={async (file) => {
-            setUploading(true);
-            try {
-              const stored = await uploadAttachment(file, "preuves-paiement-clients");
-              if (stored) setPreuve(stored);
-            } catch (error) {
-              console.error("[creance payment proof upload]", error);
-              toast(error instanceof Error ? error.message : "Le chèque signé n'a pas pu être chargé.");
-            } finally {
-              setUploading(false);
-            }
-          }}
-        />
-        {preuve ? <span className="rowsub"><PJ value={preuve} /></span> : <span className="rowsub">Aucun chèque signé joint</span>}
+      <div className="rowsub" style={{ marginTop: 10 }}>
+        Un ou plusieurs chèques. Le total peut être inférieur au reste à payer. Le solde reste dû après l’encaissement Comptable.
       </div>
+      {cheques.map((cheque, index) => (
+        <div key={index} style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--gray-100)" }}>
+          <div className="rowtitle">Chèque {index + 1}</div>
+          <label className="field-label" style={{ marginTop: 8, display: "block" }}>Numéro <span style={{ color: "var(--red)" }}>*</span></label>
+          <input type="text" className="field-input" value={cheque.numero} onChange={(e) => setCheque(index, { numero: e.target.value })} />
+          <label className="field-label" style={{ marginTop: 8, display: "block" }}>Montant (GNF) <span style={{ color: "var(--red)" }}>*</span></label>
+          <input type="text" inputMode="numeric" className="field-input" value={cheque.montant} onChange={(e) => setCheque(index, { montant: e.target.value })} />
+          <label className="field-label" style={{ marginTop: 8, display: "block" }}>Banque</label>
+          <input type="text" className="field-input" value={cheque.banque} onChange={(e) => setCheque(index, { banque: e.target.value })} />
+          <label className="field-label" style={{ marginTop: 8, display: "block" }}>Preuve physique <span style={{ color: "var(--red)" }}>*</span></label>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0", flexWrap: "wrap" }}>
+            <PickFile
+              className="btn ghost sm"
+              style={{ margin: 0 }}
+              accept="image/*,.pdf"
+              label={cheque.preuve ? "Remplacer la preuve" : "Joindre la preuve physique"}
+              onFile={async (file) => {
+                setUploading(true);
+                try {
+                  const stored = await uploadAttachment(file, "preuves-paiement-clients");
+                  if (stored) setCheque(index, { preuve: stored });
+                } catch (error) {
+                  console.error("[creance payment proof upload]", error);
+                  toast(error instanceof Error ? error.message : "La preuve du chèque n'a pas pu être chargée.");
+                } finally {
+                  setUploading(false);
+                }
+              }}
+            />
+            {cheque.preuve ? <span className="rowsub"><PJ value={cheque.preuve} /></span> : <span className="rowsub">Aucune preuve jointe</span>}
+            {cheques.length > 1 ? (
+              <button type="button" className="btn ghost sm" onClick={() => setCheques((prev) => prev.filter((_, i) => i !== index))}>Retirer</button>
+            ) : null}
+          </div>
+        </div>
+      ))}
+      <button type="button" className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => setCheques((prev) => [...prev, { numero: "", montant: "", banque: "", preuve: null }])}>
+        Ajouter un chèque
+      </button>
+      <div className="rowsub" style={{ marginTop: 10 }}>Total déclaré : {fmtGNF(total)} · Solde après ce paiement : {fmtGNF(Math.max(0, reste - total))}</div>
     </Modal>
   );
 }
 export function openSignalerPaiementModal(ref: string) {
+  const role = currentRole();
+  const responsable = currentIsDirector() || role?.key === "administrateur" || role?.key === "dg" || role?.key === "dga";
+  if (!responsable) {
+    toast("L'enregistrement des chèques est réservé au responsable commercial.");
+    return;
+  }
   const c = DATA.creances.find((x: any) => x.ref === ref);
   if (!c || c.statut === "encaissee" || c.paiementSignaleAt) return;
   openModal(<EncaisserModal creanceRef={ref} />);
@@ -239,7 +312,7 @@ function ConfirmerEncaissementModal({ creanceRef }: { creanceRef: string }) {
       </>}
     >
       <div className="rowsub" style={{ marginTop: 10 }}>
-        Chèque signé fourni par le Commercial : <PJ value={c.preuvePaiementSignalee} label="Voir le chèque signé" />
+        Chèques fournis par le Commercial : <PreuvesCheques value={c.preuvePaiementSignalee} />
       </div>
       <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
         <input type="checkbox" checked={rapproche} onChange={(e) => setRapproche(e.target.checked)} />

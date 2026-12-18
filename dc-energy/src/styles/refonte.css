@@ -851,11 +851,15 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
   padding: 20px;
 }
 .tuto-card {
-  width: min(520px, 100%);
-  background: var(--panel, #fff);
-  color: var(--text);
+  width: min(640px, 100%);
+  max-height: min(88vh, 760px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-solid);
+  color: var(--text-1);
   border-radius: 22px;
-  border: 1px solid var(--gray-100);
+  border: 1px solid var(--border-soft, var(--gray-100));
   box-shadow: 0 24px 60px rgba(0,0,0,0.25);
   padding: 22px 22px 18px;
 }
@@ -865,7 +869,7 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
   text-transform: uppercase; color: var(--text-2); margin-bottom: 4px;
 }
 .tuto-card h2, .aide-drawer-head h2 {
-  margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700;
+  margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700; color: var(--text-1);
 }
 .tuto-tagline { margin: 6px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.4; }
 .tuto-progress {
@@ -876,8 +880,9 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
   height: 100%; border-radius: 99px; background: var(--accent, #c9a227);
   transition: width 0.25s ease;
 }
-.tuto-step h3 { margin: 0 0 8px; font-size: 16px; }
-.tuto-step p { margin: 0 0 12px; color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.tuto-step { overflow: auto; min-height: 0; padding-right: 4px; }
+.tuto-step h3 { margin: 0 0 8px; font-size: 16px; color: var(--text-1); }
+.tuto-step p { margin: 0 0 12px; color: var(--text-2); font-size: 14px; line-height: 1.5; }
 .tuto-actions {
   display: flex; justify-content: space-between; align-items: center;
   gap: 10px; margin-top: 8px; flex-wrap: wrap;
@@ -885,9 +890,10 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
 
 .aide-drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 70;
-  width: min(400px, 100%);
-  background: var(--panel, #fff);
-  border-left: 1px solid var(--gray-100);
+  width: min(460px, 100%);
+  background: var(--surface-solid);
+  color: var(--text-1);
+  border-left: 1px solid var(--border-soft, var(--gray-100));
   box-shadow: -12px 0 40px rgba(0,0,0,0.12);
   display: flex; flex-direction: column;
 }
@@ -910,7 +916,7 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
 .aide-checklist li.done .aide-check { color: var(--green-dark, #1b7a3d); }
 .aide-step-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .aide-step-text strong { font-size: 13.5px; }
-.aide-step-text span { font-size: 12.5px; color: var(--text-2); line-height: 1.4; }
+.aide-step-text span { font-size: 12.5px; color: var(--text-2); line-height: 1.45; }
 .aide-tips {
   margin-top: 18px; padding: 12px 14px; border-radius: 14px;
   background: var(--gray-50, #f5f6f8); border: 1px solid var(--gray-100);
