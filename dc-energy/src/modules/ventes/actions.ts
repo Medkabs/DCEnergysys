@@ -134,20 +134,38 @@ export function comptableConfirmerCommandeClient(id: string) {
   const c = findCommande(id);
   const controle = controleSeuilsCommande(c);
 
-  if (controle.depasse) {
-    toast(`${c.ref} — dépassement détecté. Transmission obligatoire au Contrôle Interne.`);
-    comptableTransmettreDepassementSeuil(id);
-    return;
-  }
+  const prev = {
+    statut: c.statut,
+    jours: c.jours,
+    comptableSeuilValidePar: c.comptableSeuilValidePar,
+    comptableSeuilValideLe: c.comptableSeuilValideLe,
+  };
 
-  const prev = { statut: c.statut, jours: c.jours, comptableSeuilValidePar: c.comptableSeuilValidePar, comptableSeuilValideLe: c.comptableSeuilValideLe };
-  c.statut = "attente_dg_final"; c.jours = 0;
-  c.comptableSeuilValidePar = currentPerson(); c.comptableSeuilValideLe = todayISOGuinee();
-  toast(`${c.ref} confirmée — transmise au DG/DGA pour validation finale.`);
+  c.statut = "attente_dg_final";
+  c.jours = 0;
+  c.comptableSeuilValidePar = currentPerson();
+  c.comptableSeuilValideLe = todayISOGuinee();
+
+  toast(
+    controle.depasse
+      ? `${c.ref} validée malgré le dépassement du seuil — transmise au DG/DGA.`
+      : `${c.ref} confirmée — transmise au DG/DGA pour validation finale.`
+  );
+
   closeModal();
   commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, jours: c.jours, comptable_seuil_valide_par: c.comptableSeuilValidePar, comptable_seuil_valide_le: c.comptableSeuilValideLe }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — la confirmation de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
+
+  dbUpdate("commandes_clients", c.ref, {
+    statut: c.statut,
+    jours: c.jours,
+    comptable_seuil_valide_par: c.comptableSeuilValidePar,
+    comptable_seuil_valide_le: c.comptableSeuilValideLe,
+  }).then((ok) => {
+    if (!ok) {
+      Object.assign(c, prev);
+      toast(`Échec — la confirmation de ${c.ref} n'a pas été enregistrée, réessaie.`);
+      commit();
+    }
   });
 }
 /** Dépassement de seuil : le Comptable transmet au Contrôle Interne (il ne peut plus passer outre seul). */

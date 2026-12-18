@@ -298,15 +298,32 @@ export async function loadAll(): Promise<boolean> {
   if (deletionRequests) DATA.deletionRequests = deletionRequests;
   DATA.clients = mapClients(cl);
 
+  const canLoadTransportTariffs = [
+    "administrateur",
+    "dg",
+    "dga",
+    "achats",
+    "comptabilite",
+    "operations",
+    "directeur_operations",
+  ].includes(role);
+
   const [g, ch, ft, tt, fc, ct, frt] = await Promise.all([
-    load("gapd_dossiers"), load("charges_financieres"), load("factures_transport"),
-    load("tarifs_transport", "depot_origine"), load("forfaits_categories", "categorie"),
-    load("contrats"), load("fournisseurs_transport"),
+    load("gapd_dossiers"),
+    load("charges_financieres"),
+    load("factures_transport"),
+    canLoadTransportTariffs
+      ? load("tarifs_transport", "depot_origine")
+      : Promise.resolve(null),
+    load("forfaits_categories", "categorie"),
+    load("contrats"),
+    load("fournisseurs_transport"),
   ]);
   DATA.gapd = (g || []).map(M.fromDbGapd);
   DATA.chargesFinancieres = onlyDCE(ch);
   DATA.facturesTransport = onlyDCE(ft).map(M.fromDbFactureTransport);
   if (tt) DATA.tarifsTransport = tt.map(M.fromDbTarif);
+  else DATA.tarifsTransport = [];
   if (fc) DATA.forfaitsCategories = fc.map(M.fromDbForfait);
   DATA.contrats = strictDCE(ct).map(M.fromDbContrat);
   DATA.fournisseursTransport = (frt || []).map(M.fromDbFournisseurTransport);
@@ -466,20 +483,44 @@ export async function loadAll(): Promise<boolean> {
   const audit = await dbSelect("audit_log", { order: "modifie_le", ascending: false, limit: 300 });
   DATA.auditLog = audit.error ? [] : (audit.data || []).filter((l: any) => !l.filiale || l.filiale === FILIALE);
 
-  const approvals = await dbSelect("workflow_approvals", { order: "created_at", ascending: false, limit: 300 });
-  if (!approvals.error) {
-    DATA.workflowApprovals = (approvals.data || []).map((r: any) => ({
-      id: r.id,
-      table: r.table_name,
-      recordId: r.record_id,
-      dossier: r.record_ref,
-      stage: r.stage,
-      decision: r.decision,
-      motif: r.comment || "",
-      qui: r.decided_by_name,
-      role: r.decided_by_role,
-      quand: r.created_at,
-    }));
+  const canLoadWorkflowApprovals = [
+    "administrateur",
+    "dg",
+    "dga",
+    "achats",
+    "comptabilite",
+    "controle",
+    "operations",
+    "directeur_operations",
+    "commercial",
+    "projets_marches",
+  ].includes(role);
+
+  if (canLoadWorkflowApprovals) {
+    const approvals = await dbSelect("workflow_approvals", {
+      order: "created_at",
+      ascending: false,
+      limit: 300,
+    });
+
+    if (!approvals.error) {
+      DATA.workflowApprovals = (approvals.data || []).map((r: any) => ({
+        id: r.id,
+        table: r.table_name,
+        recordId: r.record_id,
+        dossier: r.record_ref,
+        stage: r.stage,
+        decision: r.decision,
+        motif: r.comment || "",
+        qui: r.decided_by_name,
+        role: r.decided_by_role,
+        quand: r.created_at,
+      }));
+    } else {
+      DATA.workflowApprovals = [];
+    }
+  } else {
+    DATA.workflowApprovals = [];
   }
 
   const profileId = authData.user.id;
