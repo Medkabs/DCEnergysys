@@ -19,7 +19,9 @@ import {
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const plural = (n: number, s = "s") => (n > 1 ? s : "");
-const isCarburant = (c: any) => String(c.objet || "").toLowerCase().includes("carburant");
+const isCarburant = (c: any) =>
+  String(c.objet || "").toLowerCase().includes("carburant") ||
+  ["gasoil", "essence"].includes(String(c.produitCarburant || "").toLowerCase());
 const ctQte = (ct: any) => parseInt(ct.quantite, 10) || 0;
 
 function AlertItem({ ok, title, desc }: { ok?: boolean; title: ReactNode; desc?: ReactNode }) {
@@ -135,8 +137,21 @@ export function ViewOperations_encours() {
                 <td>{c.equipe || "—"}</td>
                 <td className="amount">{fmtGNF(c.montant)}</td>
                 <td>
-                  {isCarburant(c) ? <><button className="btn ghost sm" onClick={() => openBLModal(c.id)}>Gérer les BL</button>{" "}</> : null}
-                  <button className="btn gold sm" onClick={() => operationsLivrer(c.id)}>Marquer livrée</button>
+                  {isCarburant(c) ? (
+                    <button
+                      className="btn ghost sm"
+                      onClick={() => openBLModal(c.id)}
+                    >
+                      Gérer les BL
+                    </button>
+                  ) : (
+                    <button
+                      className="btn gold sm"
+                      onClick={() => operationsLivrer(c.id)}
+                    >
+                      Marquer livrée
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

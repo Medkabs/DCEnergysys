@@ -313,12 +313,13 @@ function DestinationLivraisonModal({ commandeId, idx }: { commandeId: string; id
   const [sel, setSel] = useState(destinationInitiale);
   const [autre, setAutre] = useState("");
   const [fichier, setFichier] = useState<string | null>(ct?.blSigneUrl || null);
+  const [quantiteLivree, setQuantiteLivree] = useState(String(ct?.quantiteLivree || ""));
   if (!c || !ct) return null;
   const confirmer = () => {
     if (!fichier) { toast("Le scan du BL signé est obligatoire pour déclarer la livraison."); return; }
     const destinationReelle = sel === "__autre__" ? autre.trim() : sel;
     if (!destinationReelle) { toast("Merci de préciser la destination réelle."); return; }
-    blToggleLivre(commandeId, idx, destinationReelle, fichier);
+    blToggleLivre(commandeId, idx, destinationReelle, fichier, quantiteLivree);
   };
   return (
     <Modal
@@ -327,6 +328,16 @@ function DestinationLivraisonModal({ commandeId, idx }: { commandeId: string; id
       footer={<><button className="btn ghost" onClick={closeModal}>Annuler</button><button className="btn gold" disabled={!fichier} onClick={confirmer}>Confirmer la livraison</button></>}
     >
       <div className="stat-row"><span>Destination initiale (bon de commande)</span><span className="v">{destinationInitiale}</span></div>
+      <label style={labelStyle}>Quantité réellement livrée (L) — obligatoire</label>
+      <input
+        type="text"
+        inputMode="decimal"
+        className="field-input"
+        style={{ marginTop: 4, marginBottom: 10 }}
+        placeholder={`Quantité prévue : ${ct.quantite || "—"} L`}
+        value={quantiteLivree}
+        onChange={(e) => setQuantiteLivree(e.target.value)}
+      />
       <label style={{ ...labelStyle, color: undefined }}>Destination réelle de livraison</label>
       <select className="field-input" style={{ marginTop: 4, marginBottom: 6 }} value={sel} onChange={(e) => setSel(e.target.value)}>
         <option value={destinationInitiale}>{destinationInitiale} (conforme à la destination initiale)</option>

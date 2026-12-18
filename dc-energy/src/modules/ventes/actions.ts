@@ -1,5 +1,5 @@
 import { getAppConfig } from "@/store/appConfig";
-import { DATA, commit } from "@/store/data";
+import { DATA, commit, loadAll } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
 import { dbDelete, dbInsert, dbUpdate, sb } from "@/lib/db";
 import { toast, closeModal, confirmerSuppression, isModalOpen } from "@/lib/ui";
@@ -347,15 +347,43 @@ export async function dgRejeterCommandeClient(id: string, motif?: string) {
 }
 export function operationsLivrer(id: string) {
   const c = findCommande(id);
+
+  const estCarburant =
+    (c.objet || "").toLowerCase().includes("carburant") ||
+    ["gasoil", "essence"].includes(
+      (c.produitCarburant || "").toLowerCase()
+    );
+
+  if (estCarburant) {
+    toast(
+      `${c.ref} : livraison directe interdite. ` +
+      `Crée les citernes et traite les BL individuellement.`
+    );
+    return;
+  }
+
+  if (c.statut !== "en_cours") {
+    toast("Cette commande n'est pas en cours d'exécution.");
+    return;
+  }
+
   const prevStatutLivraison = c.statut;
+
   c.statut = "livree";
-  // Fuel orders are invoiced BL by BL (genererFactureClientPourBL), everything else on delivery.
-  const estCarburant = (c.objet || "").toLowerCase().includes("carburant");
-  if (!estCarburant) genererFactureClientPourCommande(c);
-  toast(`${c.ref} livrée / réalisée${estCarburant ? " — facturation transport gérée via les BL." : " — facture générée automatiquement, transmise à la Comptabilité."}`);
+  genererFactureClientPourCommande(c);
+
+  toast(
+    `${c.ref} livrée / réalisée — facture générée automatiquement.`
+  );
+
   commit();
+
   dbUpdate("commandes_clients", c.ref, { statut: c.statut }).then((ok) => {
-    if (!ok) { c.statut = prevStatutLivraison; toast(`Échec — la livraison de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
+    if (!ok) {
+      c.statut = prevStatutLivraison;
+      toast(`Échec — la livraison de ${c.ref} n'a pas été enregistrée, réessaie.`);
+      commit();
+    }
   });
 }
 
@@ -465,16 +493,34 @@ export function blToggleLivreClick(commandeId: string, idx: number) {
   if (ct.statut !== "chargee") { toast("Le BL doit d'abord être marqué chargé avant de pouvoir être marqué livré."); return; }
   openDestinationLivraisonModal(commandeId, idx);
 }
-export function blToggleLivre(commandeId: string, idx: number, destinationReelle?: string, blSigneUrl?: string | null) {
+function parseLitresPrecise(value: any): number | null {
+  const normalized = String(value ?? "").replace(/\s/g, "").replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return null;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+export function blToggleLivre(
+  commandeId: string,
+  idx: number,
+  destinationReelle: string,
+  blSigneUrl: string,
+  quantiteLivree: string
+) {
   const c = findCommande(commandeId);
   const ct = c.citernes[idx];
   if (!blSigneUrl && !ct.blSigneUrl) { toast("Le scan du BL signé est obligatoire pour déclarer la livraison."); return; }
-  const prevCt = { statut: ct.statut, livre: ct.livre, dateLivraison: ct.dateLivraison, destinationLivree: ct.destinationLivree, destinationConforme: ct.destinationConforme, blSigneUrl: ct.blSigneUrl };
+  const quantiteLivreeValidee = parseLitresPrecise(quantiteLivree);
+  if (quantiteLivreeValidee == null || quantiteLivreeValidee <= 0 || quantiteLivreeValidee > 40000) {
+    toast("La quantité réellement livrée doit être comprise entre 1 et 40 000 litres.");
+    return;
+  }
+  const prevCt = { statut: ct.statut, livre: ct.livre, dateLivraison: ct.dateLivraison, destinationLivree: ct.destinationLivree, destinationConforme: ct.destinationConforme, blSigneUrl: ct.blSigneUrl, quantiteLivree: ct.quantiteLivree };
   const prevC = { statut: c.statut };
   ct.statut = "livree";
   ct.livre = true;
   ct.dateLivraison = DATA.today;
   ct.blSigneUrl = blSigneUrl || ct.blSigneUrl;
+  ct.quantiteLivree = String(quantiteLivreeValidee);
   if (destinationReelle) {
     ct.destinationLivree = destinationReelle;
     ct.destinationConforme = destinationReelle === (c.destination || "");
@@ -487,18 +533,26 @@ export function blToggleLivre(commandeId: string, idx: number, destinationReelle
   }
 
   commit();
-  dbUpdate("commandes_clients", c.ref, { citernes: c.citernes, statut: c.statut }).then((ok) => {
+  dbUpdate("commandes_clients", c.ref, { citernes: c.citernes, statut: c.statut }).then(async (ok) => {
     if (!ok) {
       Object.assign(ct, prevCt);
       Object.assign(c, prevC);
       toast(`Échec de l'enregistrement de la livraison de ${ct.ref} — rien n'a été sauvegardé, réessaie.`);
       commit();
+      return;
     }
+
+    if (isModalOpen()) closeModal();
+    await genererFactureClientPourBL(c, ct);
+
+    const alerteDestination =
+      ct.destinationLivree && !ct.destinationConforme
+        ? ` ⚠ Destination réelle (${ct.destinationLivree}) différente de la destination initiale (${c.destination || "—"}) — la facturation transport utilisera la destination réelle.`
+        : "";
+    toast(
+      `${ct.ref} déclaré livré — facture transport disponible côté Comptabilité.${commandeCompletee ? ` ${c.ref} entièrement livrée — commande clôturée.` : ""}${alerteDestination}`
+    );
   });
-  if (isModalOpen()) closeModal();
-  const alerteDestination = ct.destinationLivree && !ct.destinationConforme ? ` ⚠ Destination réelle (${ct.destinationLivree}) différente de la destination initiale (${c.destination || "—"}) — la facturation transport utilisera la destination réelle.` : "";
-  toast(`${ct.ref} déclaré livré — facture client générée automatiquement, facture transport disponible côté Comptabilité.${commandeCompletee ? ` ${c.ref} entièrement livrée — commande clôturée.` : ""}${alerteDestination}`);
-  genererFactureClientPourBL(c, ct);
 }
 /** Entièrement livrée = tous les BL livrés et quantité livrée ≥ quantité commandée. */
 export function commandeCarburantEstComplete(c: any): boolean {
@@ -506,8 +560,12 @@ export function commandeCarburantEstComplete(c: any): boolean {
   if (citernes.length === 0) return false;
   const toutesLivrees = citernes.every((ct: any) => ct.statut === "livree" || ct.livre);
   if (!toutesLivrees) return false;
-  const totalCommande = parseLitres(c.quantite) || 0;
-  const totalLivre = citernes.reduce((s: number, ct: any) => s + (parseInt(ct.quantite, 10) || 0), 0);
+  const totalCommande = parseLitresPrecise(c.quantite) || 0;
+  const totalLivre = citernes.reduce(
+    (s: number, ct: any) =>
+      s + (parseLitresPrecise(ct.quantiteLivree ?? ct.quantite) || 0),
+    0
+  );
   return totalCommande <= 0 || totalLivre >= totalCommande;
 }
 /** The referenced invoice must really exist in creances (a failed insert can leave a "ghost" ref). */
@@ -519,49 +577,38 @@ function delaiPaiementClient(client: string): number {
   const clientProfil = DATA.clients[client];
   return contrat ? contrat.delaiPaiementJours : (clientProfil ? clientProfil.echeanceJours : getAppConfig().echeanceClientJours || 30);
 }
-/** Facture client automatique au prorata de la quantité livrée sur ce BL. */
-export function genererFactureClientPourBL(c: any, ct: any) {
-  if (factureClientExiste(ct.factureClientRef)) return;
-  const totalCommande = parseLitres(c.quantite) || 1;
-  const quantiteBL = parseInt(ct.quantite, 10) || 0;
-  const montantFacture = Math.round((c.montant || 0) * (quantiteBL / totalCommande));
-  if (montantFacture <= 0) return;
-
-  const clientId = DATA.clients?.[c.client]?.id;
-  if (!clientId) {
-    toast(`Facturation impossible : client « ${c.client} » introuvable.`);
+/** Facture client d'un BL : PostgreSQL génère la référence, le client et la date. */
+export async function genererFactureClientPourBL(c: any, ct: any) {
+  if (!c?.id || !ct?.ref) {
+    toast("Commande ou référence BL manquante.");
     return;
   }
 
-  const delaiJours = delaiPaiementClient(c.client);
-  const ref = nextRef("FC-2026-", DATA.creances);
-  const prixUnitaire = quantiteBL > 0 ? Math.round(montantFacture / quantiteBL) : null;
-  const dateFacturation = DATA.today;
-  // "a_facturer": waits to be printed by Comptabilité. The official BL number is the one typed from the paper BL.
-  const blRefOfficiel = ct.numeroBLReel || ct.ref;
-  const newCreance: any = {
-    ref, client: c.client, clientId, filiale: c.filiale, dateFacturation, echeance: calculerEcheance(delaiJours), montant: montantFacture, retard: 0, statut: "a_facturer",
-    produit: c.produitCarburant || null, quantite: quantiteBL || null, prixUnitaire, destination: ct.destinationLivree || c.destination || null, blRef: blRefOfficiel,
-  };
-  DATA.creances.push(newCreance);
-  ct.factureClientRef = ref;
-  commit();
-  dbInsert("creances", {
-    ref, client: c.client, client_id: clientId, filiale: c.filiale, date_facturation: dateFacturation, echeance: newCreance.echeance, montant: montantFacture, retard: 0, statut: "a_facturer",
-    produit: newCreance.produit, quantite: newCreance.quantite, prix_unitaire: prixUnitaire, destination: newCreance.destination, bl_ref: blRefOfficiel,
-  }).then((inserted) => {
-    if (inserted) {
-      newCreance.id = inserted.id;
-      ajusterEncoursClientLocal(c.client, montantFacture);
+  const { data, error } = await sb.rpc(
+    "dce_generer_facture_client_bl",
+    {
+      p_commande_id: c.id,
+      p_bl_interne_ref: ct.ref,
     }
-    else {
-      DATA.creances = (DATA.creances || []).filter((x: any) => x !== newCreance);
-      ct.factureClientRef = null;
-      toast(`Échec de l'enregistrement de la facture ${ref} — réessaie de générer la facture pour ${ct.ref}.`);
-      commit();
-    }
-  });
-  dbUpdate("commandes_clients", c.ref, { citernes: c.citernes });
+  );
+
+  if (error) {
+    toast(`Échec de facturation du BL ${ct.ref} : ${error.message}`);
+    return;
+  }
+
+  if (!data?.success || !data?.facture_ref) {
+    toast(`La facture du BL ${ct.ref} n'a pas été confirmée.`);
+    return;
+  }
+
+  await loadAll();
+
+  toast(
+    data.already_exists
+      ? `Le BL ${ct.ref} possède déjà la facture ${data.facture_ref}.`
+      : `Facture ${data.facture_ref} créée avec succès.`
+  );
 }
 /** Facture client automatique pour une commande hors carburant, à la livraison. */
 export function genererFactureClientPourCommande(c: any) {
