@@ -246,15 +246,31 @@ export async function comptableRefuserCommandeClient(
 export function operationsPriseEnCharge(id: string, equipe: string) {
   const c = findCommande(id);
   const prev = { statut: c.statut, equipe: c.equipe, jours: c.jours };
-  c.equipe = equipe; c.jours = 0;
-  // Circuit carburant : Comptable (seuil) → Opérations (prise en charge) → DG/DGA (validation finale + stock) → Opérations (livraison).
-  c.statut = "attente_dg_final";
-  toast(`${c.ref} prise en charge par ${equipe} — transmise au DG/DGA pour validation finale.`);
-  prevenirDG(`Commande client ${c.ref} — ${c.client || ""} prise en charge, validation DG requise.`);
+
+  c.equipe = equipe;
+  c.jours = 0;
+
+  // Le DG/DGA a déjà validé la commande.
+  // La prise en charge ne nécessite aucune deuxième validation.
+  c.statut = "attente_operations";
+
   closeModal();
   commit();
-  dbUpdate("commandes_clients", c.ref, { statut: c.statut, equipe: c.equipe, jours: c.jours }).then((ok) => {
-    if (!ok) { Object.assign(c, prev); toast(`Échec — la prise en charge de ${c.ref} n'a pas été enregistrée, réessaie.`); commit(); }
+
+  dbUpdate("commandes_clients", c.ref, {
+    statut: c.statut,
+    equipe: c.equipe,
+    jours: c.jours,
+  }).then((ok) => {
+    if (!ok) {
+      Object.assign(c, prev);
+      toast(`Échec — la prise en charge de ${c.ref} n'a pas été enregistrée, réessaie.`);
+      commit();
+      return;
+    }
+
+    toast(`${c.ref} prise en charge par ${equipe} — transmise aux Opérations pour exécution.`);
+    commit();
   });
 }
 /* ---- Commandes clients : Contrôle Interne (anciens dossiers en attente de son avis) ---- */
