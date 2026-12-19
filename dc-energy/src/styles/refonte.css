@@ -48,8 +48,10 @@
   --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .055 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
   --page-bg:
     var(--grain),
-    radial-gradient(80vw 58vh at 50% 108%, rgba(64, 130, 240, .4), rgba(120, 170, 250, .2) 46%, transparent 72%),
-    radial-gradient(45vw 36vh at 18% 104%, rgba(227, 38, 45, .11), transparent 70%),
+    radial-gradient(80vw 80vh at 50% -8%, rgba(64, 130, 240, .32), rgba(120, 170, 250, .16) 46%, transparent 72%),
+    radial-gradient(45vw 70vh at 18% -8%, rgba(227, 38, 45, .09), transparent 70%),
+    radial-gradient(80vw 80vh at 50% 108%, rgba(64, 130, 240, .4), rgba(120, 170, 250, .2) 46%, transparent 72%),
+    radial-gradient(45vw 70vh at 18% 108%, rgba(227, 38, 45, .11), transparent 70%),
     #f3f4f7;
 }
 
@@ -95,8 +97,10 @@ html[data-theme="dark"] {
   --row-hover: rgba(255, 255, 255, .04);
   --page-bg:
     var(--grain),
-    radial-gradient(80vw 58vh at 50% 108%, rgba(44, 104, 220, .6), rgba(24, 62, 150, .28) 46%, transparent 72%),
-    radial-gradient(45vw 36vh at 18% 104%, rgba(209, 29, 36, .2), transparent 70%),
+    radial-gradient(80vw 80vh at 50% -8%, rgba(44, 104, 220, .48), rgba(24, 62, 150, .22) 46%, transparent 72%),
+    radial-gradient(45vw 70vh at 18% -8%, rgba(209, 29, 36, .16), transparent 70%),
+    radial-gradient(80vw 80vh at 50% 108%, rgba(44, 104, 220, .6), rgba(24, 62, 150, .28) 46%, transparent 72%),
+    radial-gradient(45vw 70vh at 18% 108%, rgba(209, 29, 36, .2), transparent 70%),
     #0b0c0f;
 }
 
@@ -507,6 +511,10 @@ html[data-theme] .btn {
 html[data-theme] .btn.gold, html[data-theme] .btn.ghost,
 html[data-theme] .btn:not(.ghost) {
   background: var(--b-bg); color: var(--b-fg); border-color: var(--b-bd); box-shadow: var(--b-sh); text-shadow: none;
+}
+html[data-theme] .btn:not(.gold):not(.danger):not(.danger-solid) {
+  --b-bg-h: #0000ff; --b-fg-h: #fff; --b-bd-h: #0000ff;
+  --b-sh-h: 0 8px 22px rgba(0, 0, 255, .48);
 }
 html[data-theme] .btn:hover:not(:disabled) {
   background: var(--b-bg-h); color: var(--b-fg-h); border-color: var(--b-bd-h); box-shadow: var(--b-sh-h);
