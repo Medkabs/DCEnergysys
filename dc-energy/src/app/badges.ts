@@ -6,7 +6,7 @@ import { countBy } from "@/lib/format";
 import { stageLabel, statutCommandeLabel, statutLabel } from "@/lib/statuts";
 import type { BadgeKey } from "@/store/roles";
 import { collectCiInbox } from "@/modules/controle/ciHub";
-import { currentProfile, currentRole } from "@/store/session";
+import { currentPersonIdentity, currentProfile, currentRole } from "@/store/session";
 import type { PersistentNotification } from "@/store/notifications";
 import { sortiesPourControle, sortiesPourDG } from "@/store/sortiesArgent";
 
@@ -81,6 +81,24 @@ const COUNTERS: Record<BadgeKey, (dir: string) => number> = {
     dir === "achats"
       ? scoped(DATA.facturesTransport || []).filter((f: any) => !(DATA.paiements || []).some((p: any) => p.dossierRef === f.ref)).length
       : 0,
+  badge12: () => {
+    const role = currentRole()?.key;
+    const profileId = currentProfile()?.id;
+    const person = currentPersonIdentity().trim().toLowerCase();
+    const requests = scoped<any>(DATA.demandesDecaissement || []);
+    const isMine = (request: any) => profileId && request.createdByProfileId
+      ? request.createdByProfileId === profileId
+      : !!person && String(request.creePar || "").trim().toLowerCase() === person;
+    if (role === "comptable") {
+      return requests.filter((request) =>
+        !isMine(request) && ["attente_comptable", "attente_decaissement"].includes(request.statut)
+      ).length;
+    }
+    if (role === "controle") return requests.filter((request) => request.statut === "attente_controle").length;
+    if (role === "dg" || role === "dga") return requests.filter((request) => request.statut === "attente_dg").length;
+    if (role === "administrateur") return 0;
+    return requests.filter((request) => isMine(request) && !["decaisse", "refusee"].includes(request.statut)).length;
+  },
 };
 
 export function badgeCount(key: BadgeKey | undefined, direction: string): number {

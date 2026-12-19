@@ -6,7 +6,7 @@ import { filterMenuForPosition } from "@/store/positionAccess";
  * DC Energy roles & navigation — the DC Energy variant of every direction menu of the original tool.
  * Badge keys map to the counters in app/badges.ts.
  */
-export type BadgeKey = "badge" | "badge2" | "badge3" | "badge4" | "badge5" | "badge6" | "badge7" | "badge10" | "badge11";
+export type BadgeKey = "badge" | "badge2" | "badge3" | "badge4" | "badge5" | "badge6" | "badge7" | "badge10" | "badge11" | "badge12";
 export interface MenuItem {
   id: string; label: string; badge?: BadgeKey;
   /** DG/DGA only — direction whose screen this item opens (id is then "<dir>:<view>"). */
@@ -477,6 +477,13 @@ function normalizedRole(roleBase: string) {
   return roleBase;
 }
 
+function withDemandeDecaissement(menu: MenuGroup[]): MenuGroup[] {
+  return [
+    ...menu,
+    { group: "Urgences", items: [{ id: "demande_decaissement", label: "Demande de décaissement", badge: "badge12" }] },
+  ];
+}
+
 export function buildRole(
   roleBase: string,
   person?: string | null,
@@ -498,7 +505,7 @@ export function buildRole(
   const department = (rawDepartment === "transitaire" ? "operations" : rawDepartment) as Department | null;
   const menu = key === "administrateur" ? administrateurMenu() : def.menu();
   const executive = key === "dg" || key === "dga" || key === "administrateur";
-  const finalMenu = withOrdresDG(withMonRh(menuForPosition(menu, positionLevel, department)), key);
+  const finalMenu = withDemandeDecaissement(withOrdresDG(withMonRh(menuForPosition(menu, positionLevel, department)), key));
   return {
     key,
     roleBase: key,

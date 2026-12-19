@@ -1,0 +1,364 @@
+import { useState } from "react";
+import { Check, Paperclip, X } from "lucide-react";
+import { EmptyRow, Panel, TableWrap } from "@/components/kit";
+import { DATA, commit, currentFiliale, scoped, useData } from "@/store/data";
+import { currentPerson, currentPersonIdentity, currentProfile, currentRole } from "@/store/session";
+import { dbUpdate, insertAvecRefUnique } from "@/lib/db";
+import { ACCEPT_DOCUMENTS, PJ, uploadAttachment } from "@/lib/documents";
+import { fmtGNF, todayISOGuinee, uid } from "@/lib/format";
+import { Modal, closeModal, openModal, promptDialog, toast } from "@/lib/ui";
+import { fromDbDemandeDecaissement } from "@/store/mappers";
+
+const ROLES_VOIR_TOUT = new Set(["comptable", "dg", "dga", "controle", "administrateur"]);
+const STATUTS: Record<string, string> = {
+  attente_comptable: "À valider — Comptabilité",
+  attente_controle: "À valider — Contrôle Interne",
+  attente_dg: "À valider — DG/DGA",
+  attente_decaissement: "À décaisser — Comptabilité",
+  decaisse: "Décaissée",
+  refusee: "Refusée",
+};
+
+function estMaDemande(d: any): boolean {
+  const myId = currentProfile()?.id;
+  if (myId && d.createdByProfileId) return d.createdByProfileId === myId;
+  const me = currentPersonIdentity().trim().toLowerCase();
+  return !!me && String(d.creePar || "").trim().toLowerCase() === me;
+}
+
+async function changerStatut(d: any, statut: string, patch: Record<string, any>, localPatch: Record<string, any>, message: string) {
+  const ok = await dbUpdate("demandes_decaissement", d.ref, { statut, ...patch });
+  if (!ok) return false;
+  Object.assign(d, { statut, ...localPatch });
+  commit();
+  toast(message);
+  return true;
+}
+
+async function validerEtape(d: any) {
+  const role = currentRole()?.key;
+  const today = todayISOGuinee();
+  const actor = currentPerson();
+  if (estMaDemande(d)) {
+    toast("Vous ne pouvez pas valider votre propre demande.");
+    return;
+  }
+  if (role === "comptable" && d.statut === "attente_comptable") {
+    await changerStatut(d, "attente_controle", {}, { comptableValidePar: actor, comptableValideLe: today }, `${d.ref} validée par la Comptabilité — transmise au Contrôle Interne.`);
+  } else if (role === "controle" && d.statut === "attente_controle") {
+    await changerStatut(d, "attente_dg", {}, { controleValidePar: actor, controleValideLe: today }, `${d.ref} validée par le Contrôle Interne — transmise au DG/DGA.`);
+  } else if ((role === "dg" || role === "dga") && d.statut === "attente_dg") {
+    await changerStatut(d, "attente_decaissement", {}, { dgValidePar: actor, dgValideLe: today }, `${d.ref} validée par la Direction — renvoyée à la Comptabilité pour décaissement.`);
+  }
+}
+
+async function refuserDemande(d: any) {
+  const role = currentRole()?.key;
+  const isAssignedStage =
+    (role === "comptable" && d.statut === "attente_comptable") ||
+    (role === "controle" && d.statut === "attente_controle") ||
+    ((role === "dg" || role === "dga") && d.statut === "attente_dg");
+  if (!isAssignedStage || estMaDemande(d)) {
+    toast("Vous ne pouvez pas refuser cette demande.");
+    return;
+  }
+  const motif = await promptDialog({
+    title: `Refuser — ${d.ref}`,
+    label: "Motif du refus (visible par le demandeur) :",
+    multiline: true,
+    confirmLabel: "Refuser",
+    danger: true,
+  });
+  if (motif === null) return;
+  if (!motif.trim()) {
+    toast("Le refus exige un motif.");
+    return;
+  }
+  const refusePar = currentPerson();
+  const refuseLe = todayISOGuinee();
+  await changerStatut(
+    d,
+    "refusee",
+    { motif_refus: motif.trim() },
+    { motifRefus: motif.trim(), refusePar, refuseLe },
+    `${d.ref} refusée — le demandeur pourra consulter le motif.`,
+  );
+}
+
+async function marquerDecaissee(id: string, preuve: string) {
+  const d = (DATA.demandesDecaissement || []).find((item: any) => item.id === id);
+  if (!d || d.statut !== "attente_decaissement" || currentRole()?.key !== "comptable" || estMaDemande(d)) {
+    toast("Cette demande ne peut pas être marquée comme décaissée.");
+    return;
+  }
+  if (!preuve) {
+    toast("Joignez une preuve du décaissement.");
+    return;
+  }
+  const decaissePar = currentPerson();
+  const decaisseLe = todayISOGuinee();
+  const ok = await changerStatut(
+    d,
+    "decaisse",
+    { preuve_decaissement: preuve },
+    { preuveDecaissement: preuve, decaissePar, decaisseLe },
+    `${d.ref} marqué comme décaissé.`,
+  );
+  if (ok) closeModal();
+}
+
+function PreuveDecaissementModal({ id }: { id: string }) {
+  const [preuve, setPreuve] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const d = (DATA.demandesDecaissement || []).find((item: any) => item.id === id);
+  if (!d) return null;
+  return (
+    <Modal title={`Confirmer le décaissement — ${d.ref}`} sub={`${d.raison} · ${fmtGNF(d.montant)}`} width={540}
+      footer={<>
+        <button className="btn ghost" onClick={closeModal}>Annuler</button>
+        <button className="btn gold" disabled={!preuve || uploading} onClick={() => void marquerDecaissee(id, preuve)}>Marquer comme décaissée</button>
+      </>}>
+      <div className="field-label" style={{ marginTop: 10 }}>Preuve du décaissement <span style={{ color: "var(--red)" }}>*</span></div>
+      <label className="file-drop" style={{ marginBottom: 10 }}>
+        <input type="file" accept={ACCEPT_DOCUMENTS} style={{ display: "none" }} disabled={uploading} onChange={async (event) => {
+          const input = event.currentTarget;
+          const file = input.files?.[0];
+          input.value = "";
+          if (!file) return;
+          setUploading(true);
+          try {
+            const stored = await uploadAttachment(file, "preuves-decaissement-urgence");
+            if (!stored) {
+              toast("La preuve du décaissement n'a pas pu être téléversée.");
+              return;
+            }
+            setPreuve(stored);
+          } catch (error) {
+            console.error("[preuve décaissement urgence]", error);
+            toast("La preuve du décaissement n'a pas pu être téléversée.");
+          } finally {
+            setUploading(false);
+          }
+        }} />
+        <Paperclip size={16} />
+        <span>{uploading ? "Téléversement en cours..." : preuve ? "Remplacer la preuve" : "Joindre le reçu, bordereau ou preuve de paiement"}</span>
+      </label>
+      <div className="rowsub" style={{ marginBottom: 8 }}>
+        Joignez un justificatif du paiement effectué : confirmation de virement ou Mobile Money, reçu de caisse signé
+        pour un paiement en espèces, ou reçu signé / preuve de remise pour un chèque. Le document doit permettre de
+        vérifier le montant et le bénéficiaire. Un devis ou une demande de paiement ne constitue pas une preuve.
+      </div>
+      {preuve ? <PJ value={preuve} /> : null}
+    </Modal>
+  );
+}
+
+function ActionsDemande({ demande }: { demande: any }) {
+  const role = currentRole()?.key;
+  const own = estMaDemande(demande);
+  const isComptable = role === "comptable" && !own;
+  const canApprove =
+    !own && (
+      (role === "comptable" && demande.statut === "attente_comptable") ||
+      (role === "controle" && demande.statut === "attente_controle") ||
+      ((role === "dg" || role === "dga") && demande.statut === "attente_dg")
+    );
+  const canPay = isComptable && demande.statut === "attente_decaissement";
+  if (!canApprove && !canPay) return <span className="rowsub">—</span>;
+  return (
+    <>
+      {canApprove ? <button className="btn gold sm" onClick={() => void validerEtape(demande)}>Valider</button> : null}{" "}
+      {canApprove ? <button className="btn danger sm" onClick={() => void refuserDemande(demande)}>Refuser</button> : null}
+      {canPay ? <button className="btn gold sm" onClick={() => openModal(<PreuveDecaissementModal id={demande.id} />)}>Décaisser</button> : null}
+    </>
+  );
+}
+
+export function ViewDemandeDecaissement() {
+  const data = useData();
+  const [nom, setNom] = useState(currentPersonIdentity());
+  const [raison, setRaison] = useState("");
+  const [montant, setMontant] = useState("");
+  const [pieces, setPieces] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [success, setSuccess] = useState("");
+  const [errors, setErrors] = useState<Record<string, boolean>>({});
+
+  const submit = async () => {
+    const nomVal = nom.trim();
+    const raisonVal = raison.trim();
+    const montantVal = Number(montant.trim().replace(/\s/g, "").replace(",", "."));
+    const nextErrors = {
+      nom: !nomVal,
+      raison: !raisonVal,
+      montant: !Number.isFinite(montantVal) || montantVal <= 0,
+    };
+    if (Object.values(nextErrors).some(Boolean)) {
+      setErrors(nextErrors);
+      toast("Renseignez le nom, la raison et un montant supérieur à zéro.");
+      return;
+    }
+
+    setSubmitting(true);
+    const filiale = currentFiliale() || "DC Energy";
+    const service = currentRole()?.label || "";
+    const creePar = currentPerson();
+    const dateCreation = todayISOGuinee();
+    try {
+      const { ref, data: inserted } = await insertAvecRefUnique(
+        "demandes_decaissement",
+        `DDU-${new Date().getFullYear()}-`,
+        DATA.demandesDecaissement || [],
+        (uniqueRef) => ({
+          ref: uniqueRef,
+          filiale,
+          nom: nomVal,
+          raison: raisonVal,
+          montant: montantVal,
+          pieces_jointes: pieces,
+          statut: "attente_comptable",
+          cree_par: creePar,
+          service,
+          date_creation: dateCreation,
+        }),
+      );
+      if (!ref) return;
+      const row = inserted
+        ? fromDbDemandeDecaissement(inserted)
+        : {
+            id: uid("dde"), ref, filiale, nom: nomVal, raison: raisonVal, montant: montantVal,
+            piecesJointes: pieces, statut: "attente_comptable", creePar, service, dateCreation,
+            createdByProfileId: currentProfile()?.id || null,
+          };
+      DATA.demandesDecaissement = DATA.demandesDecaissement || [];
+      DATA.demandesDecaissement.push(row);
+      commit();
+      setSuccess(ref);
+      setRaison("");
+      setMontant("");
+      setPieces([]);
+      setErrors({});
+    } catch (error) {
+      console.error("[demande de décaissement]", error);
+      toast("La demande de décaissement n'a pas pu être enregistrée.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (success) {
+    return (
+      <div className="panel" style={{ maxWidth: 560 }}>
+        <div style={{ textAlign: "center", padding: "14px 10px" }}>
+          <div style={{ width: 52, height: 52, borderRadius: "50%", background: "var(--green-bg)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 14px", color: "var(--green-dark)" }}><Check size={24} /></div>
+          <div className="rowsub" style={{ marginBottom: 6 }}>Demande transmise à la Comptabilité</div>
+          <h3 style={{ margin: "0 0 16px" }}>{success}</h3>
+          <button className="btn gold" onClick={() => setSuccess("")}>Nouvelle demande de décaissement</button>
+        </div>
+      </div>
+    );
+  }
+
+  const canSeeAll = ROLES_VOIR_TOUT.has(currentRole()?.key || "");
+  const demandes = scoped(data.demandesDecaissement || [])
+    .filter((d: any) => canSeeAll || estMaDemande(d))
+    .slice()
+    .sort((a: any, b: any) => (b.dateCreation || "").localeCompare(a.dateCreation || ""));
+
+  return (
+    <>
+      <div className="panel" style={{ maxWidth: 640 }}>
+        <div className="panel-head"><h3>Demande de décaissement</h3></div>
+        <div className="rowsub" style={{ marginBottom: 16 }}>
+          Pour les besoins urgents. La demande suit le circuit Comptabilité, Contrôle Interne, DG/DGA, puis revient à la Comptabilité pour le décaissement.
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <div className="field-label">Nom du demandeur *</div>
+          <input className="field-input" value={nom} onChange={(event) => { setNom(event.target.value); setErrors((previous) => ({ ...previous, nom: false })); }} style={errors.nom ? { borderColor: "var(--red)" } : undefined} placeholder="Nom et prénom" />
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <div className="field-label">Montant demandé (GNF) *</div>
+          <input className="field-input" type="text" inputMode="decimal" value={montant} onChange={(event) => { setMontant(event.target.value); setErrors((previous) => ({ ...previous, montant: false })); }} style={errors.montant ? { borderColor: "var(--red)" } : undefined} placeholder="Ex. 1 500 000" />
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <div className="field-label">Raison de la demande *</div>
+          <textarea className="field-input" rows={4} value={raison} onChange={(event) => { setRaison(event.target.value); setErrors((previous) => ({ ...previous, raison: false })); }} style={{ ...(errors.raison ? { borderColor: "var(--red)" } : {}), resize: "vertical" }} placeholder="Expliquez le besoin urgent et la raison du décaissement." />
+        </div>
+        <div style={{ marginBottom: 16 }}>
+          <div className="field-label">Documents justificatifs <span className="rowsub">(optionnels, plusieurs fichiers possibles)</span></div>
+          <label className="file-drop" style={{ marginBottom: 8 }}>
+            <input type="file" multiple accept={ACCEPT_DOCUMENTS} style={{ display: "none" }} disabled={uploading} onChange={async (event) => {
+              const input = event.currentTarget;
+              const files = Array.from(input.files || []);
+              input.value = "";
+              if (!files.length) return;
+              setUploading(true);
+              try {
+                const uploaded = await Promise.all(files.map(async (file) => {
+                  try {
+                    const stored = await uploadAttachment(file, "demandes-decaissement-urgence");
+                    if (!stored) throw new Error("Téléversement sans fichier enregistré.");
+                    return stored;
+                  } catch (error) {
+                    console.error("[document demande de décaissement]", { file: file.name, error });
+                    toast(`Le fichier « ${file.name} » n'a pas pu être joint.`);
+                    return null;
+                  }
+                }));
+                setPieces((previous) => [...previous, ...uploaded.filter((value): value is string => !!value)]);
+              } finally {
+                setUploading(false);
+              }
+            }} />
+            <Paperclip size={16} />
+            <span>{uploading ? "Téléversement en cours..." : "Joindre un ou plusieurs documents"}</span>
+          </label>
+          {pieces.map((piece, index) => (
+            <div key={`${index}-${piece}`} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+              <PJ value={piece} />
+              <button type="button" className="btn ghost sm" onClick={() => setPieces((previous) => previous.filter((_, i) => i !== index))}><X size={14} /> Retirer</button>
+            </div>
+          ))}
+        </div>
+        <button className="btn gold" disabled={submitting || uploading} onClick={() => void submit()}>
+          {submitting ? "Envoi en cours..." : "Soumettre la demande"}
+        </button>
+      </div>
+
+      <Panel title={canSeeAll ? "Suivi des demandes de décaissement" : "Mes demandes de décaissement"} count={`${demandes.length} demande${demandes.length === 1 ? "" : "s"}`} style={{ maxWidth: 980 }}
+        sub={canSeeAll ? "Demandes de votre filiale — vos propres demandes et celles des autres utilisateurs." : "Suivi des demandes créées par votre compte."}>
+        <TableWrap>
+          <table>
+            <thead><tr><th>Référence</th><th>Demandeur / raison</th><th>Montant</th><th>Documents</th><th>Statut</th><th></th></tr></thead>
+            <tbody>
+              {demandes.length === 0 ? <EmptyRow cols={6}>Aucune demande de décaissement pour l'instant.</EmptyRow> : null}
+              {demandes.map((d: any) => (
+                <tr key={d.id}>
+                  <td className="ref">{d.ref}<div className="rowsub">{d.dateCreation || "—"}</div></td>
+                  <td>
+                    <div className="rowtitle">{d.nom || "—"}</div>
+                    <div className="rowsub">{d.service || ""} · Créée par {d.creePar || "—"}</div>
+                    <div className="rowsub" style={{ whiteSpace: "pre-wrap" }}>{d.raison}</div>
+                    {d.motifRefus ? <div className="rowsub" style={{ color: "var(--red-dark)" }}>Motif du refus : {d.motifRefus}</div> : null}
+                  </td>
+                  <td className="amount">{fmtGNF(d.montant)}</td>
+                  <td>{(d.piecesJointes || []).length ? (d.piecesJointes as string[]).map((piece, index) => <div key={`${d.id}-pj-${index}`}><PJ value={piece} /></div>) : <span className="rowsub">Aucun</span>}</td>
+                  <td>
+                    <span className={`tag ${d.statut === "refusee" ? "tag-danger" : d.statut === "decaisse" ? "tag-marchandises" : "tag-transport"}`}>{STATUTS[d.statut] || d.statut}</span>
+                    {d.comptableValidePar ? <div className="rowsub">Comptabilité : {d.comptableValidePar}</div> : null}
+                    {d.controleValidePar ? <div className="rowsub">Contrôle : {d.controleValidePar}</div> : null}
+                    {d.dgValidePar ? <div className="rowsub">DG/DGA : {d.dgValidePar}</div> : null}
+                    {d.decaissePar ? <div className="rowsub">Décaissée par : {d.decaissePar}</div> : null}
+                    {d.preuveDecaissement ? <div><PJ value={d.preuveDecaissement} /></div> : null}
+                  </td>
+                  <td><ActionsDemande demande={d} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Panel>
+    </>
+  );
+}

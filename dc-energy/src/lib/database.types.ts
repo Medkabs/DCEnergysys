@@ -1187,6 +1187,96 @@ export type Database = {
         }
         Relationships: []
       }
+      demandes_decaissement: {
+        Row: {
+          comptable_valide_le: string | null
+          comptable_valide_par: string | null
+          controle_valide_le: string | null
+          controle_valide_par: string | null
+          created_at: string
+          created_by_profile_id: string | null
+          cree_par: string
+          date_creation: string
+          decaisse_le: string | null
+          decaisse_par: string | null
+          dg_valide_le: string | null
+          dg_valide_par: string | null
+          filiale: string
+          id: string
+          last_action_by_profile_id: string | null
+          montant: number
+          motif_refus: string | null
+          nom: string
+          pieces_jointes: Json
+          preuve_decaissement: string | null
+          raison: string
+          ref: string
+          refuse_le: string | null
+          refuse_par: string | null
+          service: string
+          statut: string
+          updated_at: string
+        }
+        Insert: {
+          comptable_valide_le?: string | null
+          comptable_valide_par?: string | null
+          controle_valide_le?: string | null
+          controle_valide_par?: string | null
+          created_at?: string
+          created_by_profile_id?: string | null
+          cree_par: string
+          date_creation?: string
+          decaisse_le?: string | null
+          decaisse_par?: string | null
+          dg_valide_le?: string | null
+          dg_valide_par?: string | null
+          filiale: string
+          id?: string
+          last_action_by_profile_id?: string | null
+          montant: number
+          motif_refus?: string | null
+          nom: string
+          pieces_jointes?: Json
+          preuve_decaissement?: string | null
+          raison: string
+          ref: string
+          refuse_le?: string | null
+          refuse_par?: string | null
+          service: string
+          statut?: string
+          updated_at?: string
+        }
+        Update: {
+          comptable_valide_le?: string | null
+          comptable_valide_par?: string | null
+          controle_valide_le?: string | null
+          controle_valide_par?: string | null
+          created_at?: string
+          created_by_profile_id?: string | null
+          cree_par?: string
+          date_creation?: string
+          decaisse_le?: string | null
+          decaisse_par?: string | null
+          dg_valide_le?: string | null
+          dg_valide_par?: string | null
+          filiale?: string
+          id?: string
+          last_action_by_profile_id?: string | null
+          montant?: number
+          motif_refus?: string | null
+          nom?: string
+          pieces_jointes?: Json
+          preuve_decaissement?: string | null
+          raison?: string
+          ref?: string
+          refuse_le?: string | null
+          refuse_par?: string | null
+          service?: string
+          statut?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       decaissements_supprimes: {
         Row: {
           categorie: string | null

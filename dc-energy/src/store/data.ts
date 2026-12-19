@@ -27,6 +27,7 @@ export function seedData(): any {
     parametresRH: { tauxDeductionRetardPct: 0.2, documentsObligatoires: ["CNI", "Contrat signé", "RIB"] as string[] },
     anomalies: [], risques: [],
     demandes: [],
+    demandesDecaissement: [],
     paiements: [],
     opportunites: [],
     creances: [],
@@ -357,9 +358,10 @@ export async function loadAll(): Promise<boolean> {
   DATA.dossiersAO = (dao || []).map(M.fromDbDossierAO).filter((x) => !x.activiteConcernee || x.activiteConcernee === FILIALE);
   DATA.documentsAdministratifs = (doc || []).map(M.fromDbDocumentAdmin);
 
-  const [frn, frnA, dom, catDc, dc, dcs] = await Promise.all([
+  const [frn, frnA, dom, catDc, dc, dcs, demandesDecaissement] = await Promise.all([
     load("fournisseurs"), load("fournisseurs_autres"), load("domaines_achats_personnalises"),
     load("categories_decaissement_personnalisees"), load("decaissements"), load("decaissements_supprimes"),
+    load("demandes_decaissement"),
   ]);
   DATA.fournisseurs = onlyDCE(frn).map(M.fromDbFournisseur);
   DATA.fournisseursAutres = strictDCE(frnA).map(M.fromDbFournisseurAutre);
@@ -367,6 +369,7 @@ export async function loadAll(): Promise<boolean> {
   DATA.categoriesDecaissementPerso = (catDc || []).map(M.fromDbCategorieDecaissement);
   DATA.decaissements = strictDCE(dc).map(M.fromDbDecaissement);
   DATA.decaissementsSupprimes = strictDCE(dcs).map(M.fromDbDecaissementSupprime);
+  DATA.demandesDecaissement = strictDCE(demandesDecaissement).map(M.fromDbDemandeDecaissement);
 
   const [arc, cour, pv, imp, ns] = await Promise.all([
     load("archives"), load("courrier"), load("proces_verbaux"), load("demandes_impression"), load("notes_service"),
@@ -785,6 +788,7 @@ const REALTIME_SYNC_TABLES = [
   { table: "demandes_achat", dataKey: "demandes", mapper: M.fromDbDemande },
   { table: "autorisations_paiement", dataKey: "paiements", mapper: M.fromDbPaiement },
   { table: "decaissements", dataKey: "decaissements", mapper: M.fromDbDecaissement },
+  { table: "demandes_decaissement", dataKey: "demandesDecaissement", mapper: M.fromDbDemandeDecaissement },
   { table: "commandes_clients", dataKey: "commandesClients", mapper: M.fromDbCommandeClient },
   { table: "employes", dataKey: "employes", mapper: M.fromDbEmploye },
   { table: "contrats_travail", dataKey: "contratsTravail", mapper: M.fromDbContratTravail },

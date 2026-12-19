@@ -146,6 +146,34 @@ export function fromDbDecaissement(r: any) {
     decaisseLe: r.decaisse_le || null, decaissePar: r.decaisse_par || null, pieceJointe: r.piece_jointe || null, projetRef: r.projet_ref || null,
   };
 }
+export function fromDbDemandeDecaissement(r: any) {
+  return {
+    id: r.id,
+    ref: r.ref,
+    filiale: r.filiale,
+    nom: r.nom,
+    raison: r.raison,
+    montant: r.montant == null ? null : Number(r.montant),
+    piecesJointes: parseJsonArray(r.pieces_jointes),
+    statut: r.statut,
+    creePar: r.cree_par || null,
+    service: r.service || null,
+    dateCreation: r.date_creation || null,
+    createdByProfileId: r.created_by_profile_id || null,
+    motifRefus: r.motif_refus || null,
+    refusePar: r.refuse_par || null,
+    refuseLe: r.refuse_le || null,
+    comptableValidePar: r.comptable_valide_par || null,
+    comptableValideLe: r.comptable_valide_le || null,
+    controleValidePar: r.controle_valide_par || null,
+    controleValideLe: r.controle_valide_le || null,
+    dgValidePar: r.dg_valide_par || null,
+    dgValideLe: r.dg_valide_le || null,
+    decaissePar: r.decaisse_par || null,
+    decaisseLe: r.decaisse_le || null,
+    preuveDecaissement: r.preuve_decaissement || null,
+  };
+}
 export function fromDbDecaissementSupprime(r: any) {
   return {
     id: r.id, ref: r.ref, objet: r.objet, categorie: r.categorie, montant: r.montant == null ? null : Number(r.montant), filiale: r.filiale,
