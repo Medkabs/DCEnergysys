@@ -184,7 +184,7 @@ function ActionsDemande({ demande }: { demande: any }) {
   );
 }
 
-export function ViewDemandeDecaissement() {
+function ViewDemandeDecaissement({ mode }: { mode: "new" | "others" }) {
   const data = useData();
   const [nom, setNom] = useState(currentPersonIdentity());
   const [raison, setRaison] = useState("");
@@ -257,7 +257,7 @@ export function ViewDemandeDecaissement() {
     }
   };
 
-  if (success) {
+  if (mode === "new" && success) {
     return (
       <div className="panel" style={{ maxWidth: 560 }}>
         <div style={{ textAlign: "center", padding: "14px 10px" }}>
@@ -270,14 +270,17 @@ export function ViewDemandeDecaissement() {
     );
   }
 
-  const canSeeAll = ROLES_VOIR_TOUT.has(currentRole()?.key || "");
+  const canSeeOthers = mode === "others" && ROLES_VOIR_TOUT.has(currentRole()?.key || "");
   const demandes = scoped(data.demandesDecaissement || [])
-    .filter((d: any) => canSeeAll || estMaDemande(d))
+    .filter((d: any) => mode === "new"
+      ? estMaDemande(d)
+      : canSeeOthers && !estMaDemande(d))
     .slice()
     .sort((a: any, b: any) => (b.dateCreation || "").localeCompare(a.dateCreation || ""));
 
   return (
     <>
+      {mode === "new" ? (
       <div className="panel" style={{ maxWidth: 640 }}>
         <div className="panel-head"><h3>Demande de décaissement</h3></div>
         <div className="rowsub" style={{ marginBottom: 16 }}>
@@ -335,9 +338,10 @@ export function ViewDemandeDecaissement() {
           {submitting ? "Envoi en cours..." : "Soumettre la demande"}
         </button>
       </div>
+      ) : null}
 
-      <Panel title={canSeeAll ? "Suivi des demandes de décaissement" : "Mes demandes de décaissement"} count={`${demandes.length} demande${demandes.length === 1 ? "" : "s"}`} style={{ maxWidth: 980 }}
-        sub={canSeeAll ? "Demandes de votre filiale — vos propres demandes et celles des autres utilisateurs." : "Suivi des demandes créées par votre compte."}>
+      <Panel title={canSeeOthers ? "Suivi des demandes des autres" : "Mes demandes de décaissement"} count={`${demandes.length} demande${demandes.length === 1 ? "" : "s"}`} style={{ maxWidth: 980 }}
+        sub={canSeeOthers ? "Demandes créées par les autres utilisateurs de votre filiale." : "Suivi des demandes créées par votre compte."}>
         <TableWrap>
           <table>
             <thead><tr><th>Référence</th><th>Demandeur / raison</th><th>Montant</th><th>Documents</th><th>Statut</th><th></th></tr></thead>
@@ -371,4 +375,12 @@ export function ViewDemandeDecaissement() {
       </Panel>
     </>
   );
+}
+
+export function ViewNouvelleDemandeDecaissement() {
+  return <ViewDemandeDecaissement mode="new" />;
+}
+
+export function ViewSuiviDemandesDecaissement() {
+  return <ViewDemandeDecaissement mode="others" />;
 }

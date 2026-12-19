@@ -477,10 +477,15 @@ function normalizedRole(roleBase: string) {
   return roleBase;
 }
 
-function withDemandeDecaissement(menu: MenuGroup[]): MenuGroup[] {
+function withDemandeDecaissement(menu: MenuGroup[], role: string): MenuGroup[] {
+  const canFollowOthers = new Set(["comptable", "controle", "dg", "dga", "administrateur"]).has(role);
+  const items: MenuItem[] = [{ id: "demande_decaissement", label: "Demande de décaissement" }];
+  if (canFollowOthers) {
+    items.push({ id: "suivi_demandes_decaissement", label: "Suivi des demandes des autres", badge: "badge12" });
+  }
   return [
     ...menu,
-    { group: "Urgences", items: [{ id: "demande_decaissement", label: "Demande de décaissement", badge: "badge12" }] },
+    { group: "Urgences", items },
   ];
 }
 
@@ -505,7 +510,7 @@ export function buildRole(
   const department = (rawDepartment === "transitaire" ? "operations" : rawDepartment) as Department | null;
   const menu = key === "administrateur" ? administrateurMenu() : def.menu();
   const executive = key === "dg" || key === "dga" || key === "administrateur";
-  const finalMenu = withDemandeDecaissement(withOrdresDG(withMonRh(menuForPosition(menu, positionLevel, department)), key));
+  const finalMenu = withDemandeDecaissement(withOrdresDG(withMonRh(menuForPosition(menu, positionLevel, department)), key), key);
   return {
     key,
     roleBase: key,

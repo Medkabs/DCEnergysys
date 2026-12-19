@@ -29,7 +29,8 @@ const ExpressionBesoinSansSuivi = () => <shared.ViewExpressionBesoin showTrackin
 
 export const VIEW_MAP: Record<string, ViewTable> = {
   dg: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
+    suivi_demandes_decaissement: shared.ViewSuiviDemandesDecaissement,
     dashboard: dg.ViewDG_dashboard,
     attente: dg.ViewDG_dashboardActivite,
     da_confirmer: dg.ViewDG_daConfirmer,
@@ -93,7 +94,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     situation_caisse: manuel.ViewSituationCaisse,
   },
   achats: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
     dashboard: boards.ViewAchatsBoard,
     attente: achats.ViewAchats_dashboard,
     indicateurs: achats.ViewAchats_dashboard,
@@ -121,7 +122,8 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     export: shared.ViewExport_generic,
   },
   comptable: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
+    suivi_demandes_decaissement: shared.ViewSuiviDemandesDecaissement,
     dashboard: boards.ViewComptableBoard,
     pilotage_equipe: shared.ViewComptable_equipe,
     attente: comptable.ViewComptable_dashboard,
@@ -171,7 +173,8 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     recouvrement_consult: RecouvrementConsult,
   },
   controle: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
+    suivi_demandes_decaissement: shared.ViewSuiviDemandesDecaissement,
     dashboard: boards.ViewControleBoard,
     attente: ciHub.ViewControle_fileUnique,
     indicateurs: boards.ViewControleBoard,
@@ -224,7 +227,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     intl_suppressions: ciIntl.ViewIntlSuppressions,
   },
   commercial: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
     dashboard: boards.ViewCommercialBoard,
     attente: commercial.ViewCommercial_dashboard,
     indicateurs: commercial.ViewCommercial_dashboard,
@@ -251,7 +254,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     bc_charges: manuel.ViewBCCharges,
   },
   operations: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
     dashboard: boards.ViewOperationsBoard,
     attente: operations.ViewOperations_dashboard,
     indicateurs: operations.ViewOperations_dashboard,
@@ -273,7 +276,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     parametres: dg.ViewSettings,
   },
   projets_marches: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
     dashboard: boards.ViewProjetsBoard,
     pilotage_equipe: shared.ViewProjets_equipe,
     indicateurs: projets.ViewProjetsMarches_dashboard,
@@ -297,7 +300,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     parametres: dg.ViewSettings,
   },
   secretariat_general: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
     dashboard: boards.ViewSGBoard,
     pilotage_equipe: shared.ViewSG_equipe,
     indicateurs: sgrh.ViewSG_dashboard,
@@ -316,7 +319,7 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     parametres: dg.ViewSettings,
   },
   rh: {
-    demande_decaissement: shared.ViewDemandeDecaissement,
+    demande_decaissement: shared.ViewNouvelleDemandeDecaissement,
     dashboard: boards.ViewRHBoard,
     indicateurs: sgrh.ViewRH_dashboard,
     mon_rh: sgrh.ViewMonRH,
