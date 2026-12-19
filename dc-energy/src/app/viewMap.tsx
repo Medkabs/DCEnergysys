@@ -25,6 +25,7 @@ const ApprosDecision = () => <manuel.ViewApprosCaisse decide />;
 const AchatsLocaux = () => <achats.ViewAchats_filtreType type="local" />;
 const AchatsInternationaux = () => <achats.ViewAchats_filtreType type="international" />;
 const PaiementsExecutes = () => <comptable.ViewComptable_filtre statut="payee" />;
+const ExpressionBesoinSansSuivi = () => <shared.ViewExpressionBesoin showTracking={false} />;
 
 export const VIEW_MAP: Record<string, ViewTable> = {
   dg: {
@@ -43,7 +44,9 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     nouvelle_commande_client: ventes.ViewCommercial_nouvelleCommande,
     intentions_commande: operations.ViewOperations_intentionsCommande,
     achats_admin: achats.ViewAchats_dashboard,
-    expression_besoin: shared.ViewExpressionBesoin,
+    expression_besoin: ExpressionBesoinSansSuivi,
+    mes_expressions_besoin: shared.ViewMesExpressionsBesoin,
+    suivi_expressions_besoin: shared.ViewAutresExpressionsBesoin,
     mon_rh: sgrh.ViewMonRH,
     decaissement: shared.ViewDecaissement,
     contrats_signature: commercial.ViewDG_contratsSignature,
@@ -105,7 +108,9 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     factures_transport: achats.ViewAchats_facturesTransport,
     historique: achats.ViewAchats_historique,
     fournisseurs: achats.ViewAchats_fournisseurs,
-    expression_besoin: shared.ViewExpressionBesoin,
+    expression_besoin: ExpressionBesoinSansSuivi,
+    mes_expressions_besoin: shared.ViewMesExpressionsBesoin,
+    suivi_expressions_besoin: shared.ViewAutresExpressionsBesoin,
     decaissement: shared.ViewDecaissement,
     contrats_fournisseurs: commercial.ViewAchats_contratsFournisseurs,
     demande_impression: sgrh.ViewDirection_demandeImpression,
@@ -124,7 +129,9 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     factures_clients: comptable.ViewComptable_facturesClients,
     recouvrement: comptable.ViewComptable_recouvrement,
     commandes_clients_seuil: ventes.ViewComptable_commandesClientsSeuil,
-    expression_besoin: shared.ViewExpressionBesoin,
+    expression_besoin: ExpressionBesoinSansSuivi,
+    mes_expressions_besoin: shared.ViewMesExpressionsBesoin,
+    suivi_expressions_besoin: shared.ViewAutresExpressionsBesoin,
     decaissement: shared.ViewDecaissement,
     decaissement_a_confirmer: shared.ViewComptable_decaissementsAConfirmer,
     decaissement_a_executer: shared.ViewComptable_decaissementsAExecuter,

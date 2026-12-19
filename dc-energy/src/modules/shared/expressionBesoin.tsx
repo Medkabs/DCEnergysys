@@ -1,7 +1,7 @@
 import { Check, Plus, Printer, X } from "lucide-react";
 import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit, currentFiliale, scoped, useData } from "@/store/data";
-import { canPerformAs, currentPerson, currentRole } from "@/store/session";
+import { canPerformAs, currentPerson, currentPersonIdentity, currentProfile, currentRole } from "@/store/session";
 import { dbInsert, dbUpdate, insertAvecRefUnique, nextRefFrais } from "@/lib/db";
 import { promptDialog, toast } from "@/lib/ui";
 import { printHtml } from "@/lib/documents";
@@ -86,6 +86,7 @@ export async function ebSubmit() {
   const transitaire = isIntl ? (ebDraft.transitaire.trim() || null) : null;
   // date_creation is a real "date" column for this table: Postgres rejects the French long date.
   const dateCreation = todayISOGuinee(), creePar = currentPerson();
+  const createdByProfileId = currentProfile()?.id || null;
 
   const projetRef = ebDraft.projetRef || null;
   const piecesJointes = (ebDraft.piecesJointes || []).filter(Boolean);
@@ -106,7 +107,7 @@ export async function ebSubmit() {
     categorie, montant, montantDevise, statut, jours: 0, offreRetenue: null,
     typeAchat, pays: paysVal, incoterm, devise, tauxChange, delaiDouaneEstime, transitaire,
     receptionStatut: null, receptionDate: null, receptionCommentaire: null, economieRealisee: null,
-    dateCreation, creePar, projetRef, piecesJointes: piecesJointes.length ? piecesJointes : null,
+    dateCreation, creePar, createdByProfileId, projetRef, piecesJointes: piecesJointes.length ? piecesJointes : null,
   };
   DATA.demandes.push(newDemande);
 
@@ -183,7 +184,7 @@ export function ViewComptable_ebProjetsMarches() {
 const req = (on: any) => (on ? <span style={{ color: "var(--red)" }}>*</span> : null);
 const errStyle = (on: any) => (on ? { borderColor: "var(--red)" } : undefined);
 
-export function ViewExpressionBesoin() {
+export function ViewExpressionBesoin({ showTracking = true }: { showTracking?: boolean } = {}) {
   useData();
   ebStore.use();
 
@@ -209,6 +210,9 @@ export function ViewExpressionBesoin() {
   // "divers" only exists to categorise suppliers, not purchase requests.
   const cats = Object.keys(CATEGORIES).filter((k) => k !== "divers" && (!CATEGORIES_RESERVEES_ROLE[k] || CATEGORIES_RESERVEES_ROLE[k] === direction));
   const err = ebDraft.errors || {};
+  const suiviMode: ExpressionTrackingMode = ["comptable", "dg", "dga", "administrateur", "achats"].includes(currentRole()?.key || "")
+    ? "all"
+    : "mine";
   const tauxPreview = Number(String(ebDraft.tauxChange ?? "").trim().replace(/\s/g, "").replace(",", "."));
   const tauxPreviewValide =
     !!ebDraft.devise?.trim() &&
@@ -471,27 +475,69 @@ export function ViewExpressionBesoin() {
 
         <button className="btn gold" disabled={ebDraft.submitting} onClick={ebSubmit}>{ebDraft.submitting ? "Envoi en cours..." : "Soumettre la demande"}</button>
       </div>
-      {suiviExpressionBesoinPanel()}
+      {showTracking ? suiviExpressionBesoinPanel(suiviMode) : null}
     </>
   );
 }
 
-export function suiviExpressionBesoinPanel() {
-  const list = scoped(DATA.demandes || []).slice().sort((a: any, b: any) => (b.dateCreation || "").localeCompare(a.dateCreation || "")).slice(0, 25);
+export function ViewSuiviExpressionBesoin() {
+  useData();
+  return suiviExpressionBesoinPanel();
+}
+
+export function ViewMesExpressionsBesoin() {
+  useData();
+  return suiviExpressionBesoinPanel("mine");
+}
+
+export function ViewAutresExpressionsBesoin() {
+  useData();
+  return suiviExpressionBesoinPanel("others");
+}
+
+type ExpressionTrackingMode = "all" | "mine" | "others";
+
+export function suiviExpressionBesoinPanel(mode: ExpressionTrackingMode = "all") {
+  const profileId = currentProfile()?.id || "";
+  const person = currentPersonIdentity().trim().toLowerCase();
+  const list = scoped(DATA.demandes || [])
+    .filter((d: any) => {
+      if (mode === "all") return true;
+      const mine = Boolean(
+        profileId && d.createdByProfileId
+          ? d.createdByProfileId === profileId
+          : person && String(d.creePar || "").trim().toLowerCase() === person
+      );
+      return mode === "mine" ? mine : !mine;
+    })
+    .slice()
+    .sort((a: any, b: any) => (b.dateCreation || "").localeCompare(a.dateCreation || ""))
+    .slice(0, 25);
+  const title = mode === "mine" ? "Mes expressions de besoin" : "Suivi des expressions de besoin";
+  const subtitle = mode === "mine"
+    ? "Traçabilité des demandes créées par votre compte."
+    : mode === "others"
+      ? "Suivi des demandes créées par les autres demandeurs."
+      : "Traçabilité des demandes émises — référence, date d'émission et filiale d'origine.";
+  const emptyMessage = mode === "mine"
+    ? "Vous n'avez pas encore créé d'expression de besoin."
+    : mode === "others"
+      ? "Aucune expression de besoin créée par un autre demandeur."
+      : "Aucune expression de besoin pour l'instant.";
   return (
-    <Panel title="Suivi des expressions de besoin" count={`${list.length} récentes`} style={{ maxWidth: 640 }}
-      sub="Traçabilité des demandes émises — référence, date d'émission et filiale d'origine.">
+    <Panel title={title} count={`${list.length} récentes`} style={{ maxWidth: 640 }} sub={subtitle}>
       <TableWrap>
         <table>
           <thead><tr><th>Référence</th><th>Objet</th><th>Filiale</th><th>Date d'émission</th><th>Statut</th><th></th></tr></thead>
           <tbody>
-            {list.length === 0 ? <EmptyRow cols={6}>Aucune expression de besoin pour l'instant.</EmptyRow> : null}
+            {list.length === 0 ? <EmptyRow cols={6}>{emptyMessage}</EmptyRow> : null}
             {list.map((d: any) => (
               <tr key={d.id}>
                 <td className="ref">{d.ref}</td>
                 <td>
                   <div className="rowtitle">{d.titre}</div>
                   <div className="rowsub">{d.service} — {d.demandeur || ""}</div>
+                  {mode === "others" ? <div className="rowsub">Créée par : {d.creePar || "—"}</div> : null}
                   {(d.piecesJointes || []).length > 0 ? (
                     <div className="rowsub" style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 6 }}>
                       {(d.piecesJointes as string[]).map((piece, i) => <PJ key={`${d.id}-pj-${i}`} value={piece} />)}

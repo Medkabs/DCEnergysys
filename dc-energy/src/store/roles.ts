@@ -91,7 +91,12 @@ function dgMenu(): MenuGroup[] {
       { id: "appros_caisse", label: "Approvisionnements de caisse" },
       { id: "situation_caisse", label: "Situation de caisse" },
     ] },
-    { group: "Achats", items: [{ id: "expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" }] },
+    { group: "Achats", items: [
+      { id: "expression_besoin", label: "Expression de besoin" },
+      { id: "mes_expressions_besoin", label: "Mes expressions de besoin" },
+      { id: "suivi_expressions_besoin", label: "Suivi des expressions de besoin" },
+      { id: "decaissement", label: "Décaissement" },
+    ] },
     { group: "Clients", items: [{ id: "contrats_signature", label: "Contrats à signer" }, { id: "gapd_signature", label: "Demandes GAPD à signer" }] },
     { group: "Ressources Humaines", items: [
       { id: "rh_effectifs", label: "Effectifs par direction" },
@@ -149,7 +154,10 @@ function achatsMenu(): MenuGroup[] {
       { id: "export", label: "Export Excel complet" },
     ] },
     { group: "Achats", items: [
-      { id: "expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" },
+      { id: "expression_besoin", label: "Expression de besoin" },
+      { id: "mes_expressions_besoin", label: "Mes expressions de besoin" },
+      { id: "suivi_expressions_besoin", label: "Suivi des expressions de besoin" },
+      { id: "decaissement", label: "Décaissement" },
       { id: "locaux", label: "Achats locaux" }, { id: "internationaux", label: "Achats internationaux" }, { id: "bc", label: "Bons de commande" },
       { id: "paiements_justificatif", label: "Factures à fournir (retour Comptabilité)", badge: "badge10" },
       { id: "factures_transport", label: "Factures transport fournisseurs", badge: "badge11" },
@@ -180,7 +188,10 @@ function comptableMenu(): MenuGroup[] {
     historiqueMenu(),
     stockConsultMenu(),
     { group: "Achats", items: [
-      { id: "expression_besoin", label: "Expression de besoin" }, { id: "decaissement", label: "Décaissement" },
+      { id: "expression_besoin", label: "Expression de besoin" },
+      { id: "mes_expressions_besoin", label: "Mes expressions de besoin" },
+      { id: "suivi_expressions_besoin", label: "Suivi des expressions de besoin" },
+      { id: "decaissement", label: "Décaissement" },
       { id: "decaissement_a_confirmer", label: "Décaissements à confirmer" }, { id: "decaissement_a_executer", label: "Décaissements à exécuter" },
       { id: "decaissements_supprimes", label: "Demandes supprimées" },
     ] },

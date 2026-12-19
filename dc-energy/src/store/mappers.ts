@@ -23,6 +23,7 @@ export function fromDbDemande(r: any) {
     receptionBlFichier: r.reception_bl_fichier || null,
     economieRealisee: r.economie_realisee != null ? Number(r.economie_realisee) : null, bcFichier: r.bc_fichier || null,
     dateCreation: r.date_creation || null, creePar: r.cree_par || null,
+    createdByProfileId: r.created_by_profile_id || null,
     achatsValidePar: r.achats_valide_par || null, achatsValideLe: r.achats_valide_le || null,
     dgConfirmePar: r.dg_confirme_par || null, dgConfirmeLe: r.dg_confirme_le || null,
     bcEmisPar: r.bc_emis_par || null, bcEmisLe: r.bc_emis_le || null,
