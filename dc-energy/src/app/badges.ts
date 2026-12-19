@@ -522,7 +522,9 @@ function listAlertsBase(direction: string): AppAlert[] {
 
 /** Number of files awaiting the current direction (bell icon and device alerts). */
 export function alertCount(direction: string): number {
-  return listAlerts(direction).length;
+  return listAlerts(direction).filter(
+    (item) => !item.notification?.read_at
+  ).length;
 }
 
 /** Compte les alertes dont la vue cible est dans la liste (onglet / entrée de menu). */
