@@ -27,6 +27,10 @@ export type AlertTarget = {
   detail?: string;
 };
 
+const ROLES_SUIVI_DEMANDES_DECAISSEMENT = new Set([
+  "comptable", "controle", "dg", "dga", "administrateur",
+]);
+
 /** One listAlerts build per direction per DATA version (Shell calls this many times / render). */
 let alertsCacheVersion = -1;
 const alertsByDir = new Map<string, AppAlert[]>();
@@ -190,8 +194,11 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
         view: live.view,
         target: {
           sourceTable: notification.source_table || undefined,
-          sourceId: notification.source_id || undefined,
-          ref: notification.title || undefined,
+          sourceId: notification.source_id
+            || (notification.source_table === "dce_ordres_dg" && notification.dedupe_key?.startsWith("ordre-dg:")
+              ? notification.dedupe_key.slice("ordre-dg:".length)
+              : undefined),
+          ref: notification.source_table === "dce_ordres_dg" ? undefined : notification.title || undefined,
           title: notification.title || "Notification persistante",
           detail: live.detail,
         },
@@ -204,6 +211,29 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
 function liveOperationsNotification(notification: PersistentNotification): { view: string; detail: string } | null {
   const storedView = notification.view || "attente";
   const detail = notification.body || "Dossier à consulter.";
+  if (notification.source_table === "demandes_decaissement") {
+    const roleKey = currentRole()?.key;
+    const canFollowOthers = ROLES_SUIVI_DEMANDES_DECAISSEMENT.has(roleKey || "");
+    return {
+      view: canFollowOthers ? "suivi_demandes_decaissement" : "demande_decaissement",
+      detail,
+    };
+  }
+
+  if (notification.source_table === "demandes_achat" && notification.source_id) {
+    const demande = (DATA.demandes || []).find((d: any) => String(d.id) === String(notification.source_id));
+    const roleKey = currentRole()?.key;
+    if (
+      demande
+      && ["dg", "dga", "administrateur"].includes(roleKey || "")
+      && ["attente_achats", "consultation_fournisseurs"].includes(demande.statut)
+    ) {
+      return {
+        view: "achats:attente",
+        detail: "La demande est actuellement à traiter par la Direction des Achats.",
+      };
+    }
+  }
 
   if (notification.type === "ordre_dg" && storedView === "attente") {
     const title = `${notification.title || ""} ${notification.body || ""}`;

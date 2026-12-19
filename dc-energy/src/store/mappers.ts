@@ -245,7 +245,10 @@ export function fromDbDecadeDouane(r: any) {
   };
 }
 export function fromDbMouvementStock(r: any) {
-  return { id: r.id, type: r.type, produit: r.produit, quantite: Number(r.quantite), date: r.date, reference: r.reference, motif: r.reference, filiale: r.filiale || null };
+  return {
+    id: r.id, type: r.type, produit: r.produit, quantite: Number(r.quantite), date: r.date,
+    reference: r.reference, motif: r.reference, filiale: r.filiale || null, createdAt: r.created_at || null,
+  };
 }
 export function fromDbRapprochementStock(r: any) {
   return {

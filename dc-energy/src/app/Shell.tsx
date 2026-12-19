@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { closeModal, Modal, openModal, toast } from "@/lib/ui";
 import { statutCommandeLabel, statutLabel } from "@/lib/statuts";
-import { DATA, commit, scoped, useData } from "@/store/data";
+import { DATA, commit, getDataVersion, scoped, useData } from "@/store/data";
 import { DIRECTION_LABELS, EXECUTIVE_DIRECTIONS, POSITION_LABELS, executiveDirectionLabel, type MenuItem } from "@/store/roles";
 import { loadUserPrefs } from "@/store/appConfig";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,11 +28,15 @@ import { toggleTheme, useTheme } from "./theme";
 import { BrandLogo } from "./Logo";
 import { resolveView } from "./viewMap";
 import { OrdreDGBanner } from "./OrdresDG";
+import { mouvementStockPourOrdre, vueDeOrdre } from "@/store/ordresDG";
 import { AideDrawer, AideNavButton, TutorialTour, useRoleTutorial } from "./Tutorial";
 
 type NavTab = { id: string; label: string; match?: string[] };
 
 const ALERT_TARGET_DATA_KEYS: Record<string, string> = {
+  demandes_decaissement: "demandesDecaissement",
+  dce_ordres_dg: "ordresDG",
+  mouvements_stock: "mouvementsStock",
   demandes_achat: "demandes",
   autorisations_paiement: "paiements",
   commandes_clients: "commandesClients",
@@ -76,19 +80,39 @@ function dossierAlerteCible(target: AppAlert["target"]): any | null {
     ? scoped<any>(DATA[ALERT_TARGET_DATA_KEYS[target.sourceTable]] || [])
     : [];
   const rows = scoped<any>(dossierRows(DATA));
-  return preferred.find(matchesId)
+  const match = preferred.find(matchesId)
     || rows.find(matchesId)
     || preferred.find(matchesRef)
     || rows.find(matchesRef)
     || null;
+  if (target.sourceTable === "dce_ordres_dg" && match?.table) {
+    const sourceKey = ALERT_TARGET_DATA_KEYS[match.table];
+    const source = sourceKey && match.ref ? scoped<any>(DATA[sourceKey] || []).find((row) =>
+      [row.id, row.ref, row.reference].some((value) => String(value || "") === String(match.ref))
+    ) : null;
+    const resolved = source || (match.table === "mouvements_stock" ? mouvementStockPourOrdre(match) : null);
+    if (resolved) {
+      return {
+        ...resolved,
+        table: match.table,
+        ref: resolved.ref || resolved.reference || match.ref,
+        sourceResolved: true,
+        objet: match.objet,
+        action: match.action,
+        detail: match.detail,
+      };
+    }
+  }
+  return match;
 }
 
 function AlertDossierTarget({ target, onClose }: { target: AppAlert["target"]; onClose: () => void }) {
   if (!target) return null;
   const dossier = dossierAlerteCible(target);
-  const reference = dossier?.ref || target.ref || target.sourceId || "Dossier";
+  const isOrdreDG = target.sourceTable === "dce_ordres_dg";
+  const reference = dossier?.ref || dossier?.reference || (isOrdreDG ? dossier?.objet : target.ref) || target.ref || target.sourceId || "Dossier";
   const summary = dossier && [
-    dossier.titre, dossier.objet, dossier.raison, dossier.description, dossier.fournisseur,
+    dossier.titre, dossier.objet, dossier.action, dossier.detail, dossier.raison, dossier.description, dossier.nom, dossier.fournisseur,
     dossier.client, dossier.employeNom,
   ].find((value) => typeof value === "string" && value.trim());
   const status = dossier?.statut || dossier?.status || dossier?.etape;
@@ -103,11 +127,103 @@ function AlertDossierTarget({ target, onClose }: { target: AppAlert["target"]; o
         <button type="button" className="btn ghost sm" aria-label="Fermer le dossier ciblé" onClick={onClose}><X size={14} /></button>
       </div>
       {summary ? <div style={{ marginTop: 8 }}>{summary}</div> : null}
+      {isOrdreDG && dossier?.table === "mouvements_stock" && dossier.sourceResolved ? (
+        <div className="rowsub" style={{ marginTop: 6 }}>
+          {[dossier.type === "entree" ? "Entrée" : "Sortie", dossier.produit, dossier.quantite != null ? `${Number(dossier.quantite).toLocaleString("fr-FR")} L` : null, dossier.date].filter(Boolean).join(" · ")}
+        </div>
+      ) : null}
       {status ? <div className="rowsub" style={{ marginTop: 4 }}>Statut : {status}</div> : null}
       {typeof amount === "number" ? <div className="rowsub">Montant : {amount.toLocaleString("fr-FR")} GNF</div> : null}
+      {isOrdreDG && dossier?.table === "mouvements_stock" && !dossier?.sourceResolved
+        ? <div className="rowsub" style={{ marginTop: 6 }}>L’ordre est chargé, mais sa référence de mouvement n’a pas été enregistrée.</div>
+        : null}
       {!dossier ? <div className="rowsub" style={{ marginTop: 6 }}>La vue de traitement est ouverte, mais le dossier n’est pas chargé dans les données locales.</div> : null}
     </div>
   );
+}
+
+function targetRecordElement(root: HTMLElement, identifiers: string[]): HTMLElement | null {
+  const exactNodes = Array.from(root.querySelectorAll<HTMLElement>("td, .ref, .rowtitle, a, [data-ref], [data-record-id], h1, h2, h3"));
+  const exact = exactNodes.find((node) => identifiers.includes((node.textContent || "").trim()));
+  const match = exact || Array.from(root.querySelectorAll<HTMLElement>(
+    "tr, [role='row'], [data-record-id], [data-ref], article, .card, .alert-item, .dossier-card, .record-card",
+  )).find((node) => {
+    const text = (node.textContent || "").trim();
+    return identifiers.some((identifier) => {
+      const escaped = identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, "iu").test(text);
+    });
+  });
+  if (!match) return null;
+  const record = match.closest<HTMLElement>(
+    "tr, [role='row'], [data-record-id], [data-ref], article, .card, .alert-item, .dossier-card, .record-card",
+  );
+  if (record) return record;
+  let node = match;
+  while (node.parentElement && node.parentElement !== root) {
+    const parent = node.parentElement;
+    const className = node.getAttribute("class");
+    const repeated = Array.from(parent.children).filter((sibling) =>
+      sibling.tagName === node.tagName && sibling.getAttribute("class") === className,
+    );
+    if (repeated.length > 1) return node;
+    node = parent;
+  }
+  return match;
+}
+
+function DossierTargetView({
+  target, highlight, viewKey, requestKey, dataVersion, children,
+}: {
+  target: AppAlert["target"];
+  highlight?: string;
+  viewKey: string;
+  requestKey: unknown;
+  dataVersion: number;
+  children: ReactNode;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusedRef = useRef<HTMLElement | null>(null);
+  const lastRequestRef = useRef<unknown>(null);
+  const dossier = dossierAlerteCible(target);
+  const identifiers = [
+    highlight,
+    target?.ref,
+    dossier?.ref,
+    dossier?.reference,
+    dossier?.numero,
+    dossier?.code,
+    dossier?.nom,
+    dossier?.titre,
+    dossier?.employeNom,
+    target?.title,
+    target?.sourceId,
+  ].filter((value): value is string => typeof value === "string" && value.trim().length >= 3)
+    .map((value) => value.trim());
+  const identifierKey = [...new Set(identifiers)].join("\u001f");
+
+  useEffect(() => {
+    if (!identifierKey) {
+      focusedRef.current?.classList.remove("notification-target-focus");
+      focusedRef.current = null;
+      lastRequestRef.current = requestKey;
+      return;
+    }
+    if (lastRequestRef.current === requestKey && focusedRef.current?.isConnected) return;
+    const frame = requestAnimationFrame(() => {
+      const root = rootRef.current;
+      const element = root && targetRecordElement(root, [...new Set(identifiers)]);
+      if (!element) return;
+      focusedRef.current?.classList.remove("notification-target-focus");
+      element.classList.add("notification-target-focus");
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      focusedRef.current = element;
+      lastRequestRef.current = requestKey;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [identifierKey, viewKey, requestKey, dataVersion]);
+
+  return <div ref={rootRef} style={{ display: "contents" }}>{children}</div>;
 }
 
 const BOARD: NavTab = { id: "dashboard", label: "Tableau de bord" };
@@ -468,6 +584,7 @@ const APP_ROLE_LABEL: Record<AppRole, string> = {
 
 function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: boolean }) {
   useData();
+  const { role } = useSession();
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -482,7 +599,17 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
 
   const ouvrirAlerte = (item: AppAlert) => {
     setOpen(false);
-    go(item.view, item.target ? { notificationTarget: item.target } : null);
+    const ordre = item.target?.sourceTable === "dce_ordres_dg"
+      ? (DATA.ordresDG || []).find((row: any) => String(row.id) === String(item.target?.sourceId))
+      : null;
+    const executive = role?.key === "dg" || role?.key === "dga" || role?.key === "administrateur";
+    const view = ordre
+      ? vueDeOrdre(ordre)
+      : item.target?.sourceTable === "commandes_clients" && role?.direction === "commercial"
+        ? "commandes_clients"
+        : item.view;
+    const targetView = executive && ordre?.dir && ordre.dir !== "dg" ? `${ordre.dir}:${view}` : view;
+    go(targetView, item.target ? { notificationTarget: item.target } : null);
     if (!item.notification) return;
     void marquerNotificationLue(item.notification).then((readAt) => {
       const current = (DATA.notifications || []).find((notification: any) => notification.id === item.notification?.id);
@@ -639,6 +766,7 @@ let recuperationOuverte = false;
 export function Shell() {
   const { role, view, profile, params } = useSession();
   useData();
+  const dataVersion = getDataVersion();
   useNavSeenTick();
   const unread = useMessagerieUnread();
   const theme = useTheme();
@@ -1156,9 +1284,17 @@ export function Shell() {
             target={params?.notificationTarget}
             onClose={() => go(view)}
           />
-          <ViewBoundary viewKey={view}>
-            {View ? <View /> : <div className="notfound">Écran introuvable.</div>}
-          </ViewBoundary>
+          <DossierTargetView
+            target={params?.notificationTarget}
+            highlight={params?.highlight}
+            viewKey={view}
+            requestKey={params}
+            dataVersion={dataVersion}
+          >
+            <ViewBoundary viewKey={view}>
+              {View ? <View /> : <div className="notfound">Écran introuvable.</div>}
+            </ViewBoundary>
+          </DossierTargetView>
         </main>
       </div>
       <MessagerieHost />

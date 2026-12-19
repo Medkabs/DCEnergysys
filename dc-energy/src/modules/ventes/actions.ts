@@ -406,11 +406,25 @@ export function operationsLivrer(id: string) {
 }
 
 /* ---- Bons de livraison (BL) — 1 citerne = 1 BL ---- */
+function codeCommandePourBL(ref: string): string | null {
+  const segments = String(ref || "").split("-").filter(Boolean);
+  return segments.length >= 3 ? segments[2] : segments[segments.length - 1] || null;
+}
+
+function referenceInterneBL(codeCommande: string, numero: number): string {
+  return `BL-2026-${codeCommande}-${numero}`;
+}
+
 export function blAjouterCiterne(commandeId: string) {
   const c = findCommande(commandeId);
+  const codeCommande = codeCommandePourBL(c.ref);
+  if (!codeCommande) {
+    toast(`Impossible de créer un BL : référence de commande invalide (${c.ref || "vide"}).`);
+    return;
+  }
   const prevCiternes = c.citernes.map((ct: any) => ({ ...ct }));
   const n = c.citernes.length + 1;
-  c.citernes.push({ numero: n, ref: `BL-2026-${c.ref.split("-")[2]}-${n}`, quantite: "", statut: "en_attente", livre: false, dateLiquidation: null, dateChargement: null, dateLivraison: null, factureTransportRef: null });
+  c.citernes.push({ numero: n, ref: referenceInterneBL(codeCommande, n), quantite: "", statut: "en_attente", livre: false, dateLiquidation: null, dateChargement: null, dateLivraison: null, factureTransportRef: null });
   commit();
   dbUpdate("commandes_clients", c.ref, { citernes: c.citernes }).then((ok) => {
     if (!ok) { c.citernes = prevCiternes; toast(`Échec de l'ajout du BL pour ${c.ref} — rien n'a été enregistré, réessaie.`); commit(); }
@@ -771,9 +785,14 @@ export function rattraperFacturationLivraisons() {
 }
 export function blSupprimerCiterne(commandeId: string, idx: number) {
   const c = findCommande(commandeId);
+  const codeCommande = codeCommandePourBL(c.ref);
+  if (!codeCommande) {
+    toast(`Impossible de renuméroter les BL : référence de commande invalide (${c.ref || "vide"}).`);
+    return;
+  }
   const prevCiternes = c.citernes.map((ct: any) => ({ ...ct }));
   c.citernes.splice(idx, 1);
-  c.citernes.forEach((ct: any, i: number) => { ct.numero = i + 1; ct.ref = `BL-2026-${c.ref.split("-")[2]}-${i + 1}`; });
+  c.citernes.forEach((ct: any, i: number) => { ct.numero = i + 1; ct.ref = referenceInterneBL(codeCommande, i + 1); });
   commit();
   dbUpdate("commandes_clients", c.ref, { citernes: c.citernes }).then((ok) => {
     if (!ok) { c.citernes = prevCiternes; toast(`Échec de la suppression du BL pour ${c.ref} — rien n'a été enregistré, réessaie.`); commit(); }

@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useData, scoped } from "@/store/data";
+import { useSession } from "@/store/session";
+import { mouvementStockPourOrdre } from "@/store/ordresDG";
 import { getAppConfig } from "@/store/appConfig";
 import { currentPerson } from "@/store/session";
 import { PJ } from "@/lib/documents";
@@ -23,6 +25,24 @@ const isCarburant = (c: any) =>
   String(c.objet || "").toLowerCase().includes("carburant") ||
   ["gasoil", "essence"].includes(String(c.produitCarburant || "").toLowerCase());
 const ctQte = (ct: any) => parseInt(ct.quantite, 10) || 0;
+
+function referenceMouvementStockAffichee(reference: any, commandes: any[]): string {
+  const value = String(reference || "");
+  const prefix = "Liquidation ";
+  const separator = " — ";
+  const separatorIndex = value.indexOf(separator, prefix.length);
+  if (!value.startsWith(prefix) || separatorIndex < 0) return value;
+
+  const internalRef = value.slice(prefix.length, separatorIndex);
+  const client = value.slice(separatorIndex + separator.length);
+  const matches = commandes.flatMap((commande) =>
+    (commande.citernes || [])
+      .filter((citerne: any) => commande.client === client && citerne.ref === internalRef && citerne.numeroBLReel)
+      .map((citerne: any) => citerne.numeroBLReel)
+  );
+  if (matches.length !== 1) return value;
+  return `${prefix}${matches[0]}${value.slice(separatorIndex)}`;
+}
 
 function AlertItem({ ok, title, desc }: { ok?: boolean; title: ReactNode; desc?: ReactNode }) {
   return (
@@ -72,7 +92,7 @@ export function ViewOperations_dashboard() {
         <Kpi label="En attente Contrôle Interne" value={pad2(attenteControle.length)} />
         <Kpi label="En attente DG/DGA" value={pad2(attenteDgDga.length)} />
         <Kpi label="En cours de traitement" value={pad2(enCours.length)} />
-        <Kpi label="Livrées / réalisées — août" value={pad2(livrees.length)} />
+        <Kpi label="Livrées / réalisées" value={pad2(livrees.length)} />
       </KpiGrid>
       <div className="layout2">
         <div>
@@ -256,25 +276,26 @@ export function ViewOperations_suiviBL() {
 /* ---------------------------------------------------------------------- */
 export function ViewOperations_gestionStock() {
   const data = useData();
+  const { params } = useSession();
+  const commandesClients = scoped<any>(data.commandesClients || []);
+  const mouvementPanelRef = useRef<HTMLDivElement>(null);
+  const mouvementSelectionneRef = useRef<HTMLTableRowElement>(null);
+  const notificationTarget = params?.notificationTarget;
+  const ordreSelectionne = notificationTarget?.sourceTable === "dce_ordres_dg"
+    ? (data.ordresDG || []).find((ordre: any) => ordre.id === notificationTarget.sourceId)
+    : null;
+  const mouvementSelectionne = ordreSelectionne?.table === "mouvements_stock"
+    ? mouvementStockPourOrdre(ordreSelectionne)
+    : null;
+  useEffect(() => {
+    if (!ordreSelectionne) return;
+    (mouvementSelectionneRef.current || mouvementPanelRef.current)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [ordreSelectionne?.id, mouvementSelectionne?.id]);
   const stock = data.stockCarburant;
   const enAttente = stockEnAttentePar();
   const cfg = getAppConfig();
   const alerteGasoil = (stock.Gasoil || 0) < cfg.stockAlerteGasoil;
   const alerteEssence = (stock.Essence || 0) < cfg.stockAlerteEssence;
-  console.log("[GAPD DEBUG] DATA.gapd :", data.gapd);
-
-  console.table(
-    (data.gapd || []).map((g: any) => ({
-      ref: g.ref,
-      lettreStatut: g.lettreStatut,
-      quantiteLitres: g.quantiteLitres,
-      quantiteMiseADispositionCumulee:
-        g.quantiteMiseADispositionCumulee,
-      soldeRestant:
-        Number(g.quantiteLitres || 0) -
-        Number(g.quantiteMiseADispositionCumulee || 0),
-    }))
-  );
   const gapdOuverts = (data.gapd || []).filter(
     (g: any) =>
       g.lettreStatut === "signee" &&
@@ -328,37 +349,46 @@ export function ViewOperations_gestionStock() {
         </TableWrap>
       </Panel>
 
-      <Panel
-        title="Mouvements de stock"
-        count={`${mouvements.length} mouvement${plural(mouvements.length)}`}
-        sub="Les entrées ci-dessous proviennent des mises à disposition SONAP déclarées ; les sorties, des BL déclarés livrés. En cas d'écart constaté (inventaire), un ajustement manuel reste possible."
-      >
-        <div className="toolbar-row">
-          <button className="btn ghost sm" onClick={() => openMouvementStockModal("entree")}>+ Ajustement — entrée exceptionnelle</button>
-          <button className="btn ghost sm" onClick={() => openMouvementStockModal("sortie")}>− Ajustement — sortie exceptionnelle</button>
-        </div>
-        <TableWrap>
-          <table>
-            <thead><tr><th>Date</th><th>Type</th><th>Produit</th><th>Quantité</th><th>Référence</th></tr></thead>
-            <tbody>
-              {mouvements.length === 0 ? <EmptyRow cols={5}>Aucun mouvement enregistré.</EmptyRow> : null}
-              {mouvements.map((m: any, i: number) => (
-                <tr key={m.id || i}>
-                  <td className="rowsub">{m.date}</td>
-                  <td>
-                    {m.type === "entree"
-                      ? <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Entrée</span>
-                      : <span className="tag" style={{ color: "var(--red-dark)", background: "var(--red-bg)" }}>Sortie</span>}
-                  </td>
-                  <td>{m.produit}</td>
-                  <td className="amount">{fmtLitres(m.quantite)}</td>
-                  <td className="rowsub">{m.reference}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
-      </Panel>
+      <div ref={mouvementPanelRef}>
+        <Panel
+          title="Mouvements de stock"
+          count={`${mouvements.length} mouvement${plural(mouvements.length)}`}
+          sub="Les entrées ci-dessous proviennent des mises à disposition SONAP déclarées ; les sorties, des BL déclarés livrés. En cas d'écart constaté (inventaire), un ajustement manuel reste possible."
+        >
+          <div className="toolbar-row">
+            <button className="btn ghost sm" onClick={() => openMouvementStockModal("entree")}>+ Ajustement — entrée exceptionnelle</button>
+            <button className="btn ghost sm" onClick={() => openMouvementStockModal("sortie")}>− Ajustement — sortie exceptionnelle</button>
+          </div>
+          <TableWrap>
+            <table>
+              <thead><tr><th>Date</th><th>Type</th><th>Produit</th><th>Quantité</th><th>Référence</th></tr></thead>
+              <tbody>
+                {mouvements.length === 0 ? <EmptyRow cols={5}>Aucun mouvement enregistré.</EmptyRow> : null}
+                {mouvements.map((m: any, i: number) => {
+                  const selected = mouvementSelectionne?.id === m.id;
+                  return (
+                    <tr
+                      key={m.id || i}
+                      ref={selected ? mouvementSelectionneRef : undefined}
+                      style={selected ? { background: "var(--blue-bg)", outline: "2px solid var(--blue)" } : undefined}
+                    >
+                      <td className="rowsub">{m.date}</td>
+                      <td>
+                        {m.type === "entree"
+                          ? <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Entrée</span>
+                          : <span className="tag" style={{ color: "var(--red-dark)", background: "var(--red-bg)" }}>Sortie</span>}
+                      </td>
+                      <td>{m.produit}</td>
+                      <td className="amount">{fmtLitres(m.quantite)}</td>
+                      <td className="rowsub">{referenceMouvementStockAffichee(m.reference, commandesClients)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        </Panel>
+      </div>
     </>
   );
 }
@@ -402,7 +432,7 @@ export function ViewControle_auditFraudeCarburant() {
               {a.documentsJointsApresCoup.length === 0 ? <EmptyRow cols={9}>Aucun document détecté comme joint après l'opération qu'il couvre.</EmptyRow> : null}
               {a.documentsJointsApresCoup.map((x: any, i: number) => (
                 <tr key={i}>
-                  <td className="ref">{x.ct.ref}</td>
+                  <td className="ref">{x.ct.numeroBLReel || x.ct.ref}</td>
                   <td className="ref">{x.c.ref}</td>
                   <td>{x.c.client}</td>
                   <td>{x.type}</td>
@@ -437,7 +467,7 @@ export function ViewControle_auditFraudeCarburant() {
               {a.citernesSansAucunBC.length === 0 ? <EmptyRow cols={8}>Aucune — chaque sortie de stock est au moins couverte par un bon de commande joint (même si pas encore tous visés).</EmptyRow> : null}
               {a.citernesSansAucunBC.map(({ c, ct }, i) => (
                 <tr key={i} style={a.blManquantRefs.has(ct.ref) ? { background: "var(--red-bg)" } : undefined}>
-                  <td className="ref">{ct.ref}</td>
+                  <td className="ref">{ct.numeroBLReel || ct.ref}</td>
                   <td className="ref">{c.ref}</td>
                   <td>{c.client}</td>
                   <td className="amount">{fmtLitres(ctQte(ct))}</td>
@@ -464,7 +494,7 @@ export function ViewControle_auditFraudeCarburant() {
               {a.citernesSansVisa.length === 0 ? <EmptyRow cols={7}>Aucune — toutes les sorties de stock sont couvertes par un bon de commande visé.</EmptyRow> : null}
               {a.citernesSansVisa.map(({ c, ct }, i) => (
                 <tr key={i}>
-                  <td className="ref">{ct.ref}</td>
+                  <td className="ref">{ct.numeroBLReel || ct.ref}</td>
                   <td className="ref">{c.ref}</td>
                   <td>{c.client}</td>
                   <td className="amount">{fmtLitres(ctQte(ct))}</td>
@@ -490,7 +520,7 @@ export function ViewControle_auditFraudeCarburant() {
               {a.citernesSansBL.length === 0 ? <EmptyRow cols={5}>Aucune — toutes les citernes livrées ont un BL signé joint.</EmptyRow> : null}
               {a.citernesSansBL.map(({ c, ct }, i) => (
                 <tr key={i}>
-                  <td className="ref">{ct.ref}</td>
+                  <td className="ref">{ct.numeroBLReel || ct.ref}</td>
                   <td className="ref">{c.ref}</td>
                   <td>{c.client}</td>
                   <td className="amount">{fmtLitres(ctQte(ct))}</td>
@@ -547,7 +577,7 @@ export function ViewControle_auditFraudeCarburant() {
               {a.registreComplet.length === 0 ? <EmptyRow cols={10}>Aucune citerne carburant enregistrée.</EmptyRow> : null}
               {a.registreComplet.map(({ c, ct }, i) => (
                 <tr key={i}>
-                  <td className="ref">{ct.ref}</td>
+                  <td className="ref">{ct.numeroBLReel || ct.ref}</td>
                   <td className="ref">{c.ref}</td>
                   <td>{c.client}</td>
                   <td className="amount">{fmtLitres(ctQte(ct))}</td>

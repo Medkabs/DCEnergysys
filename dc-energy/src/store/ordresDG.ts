@@ -9,7 +9,7 @@
 import { setWriteObserver, dbInsert, type WriteEvent } from "@/lib/db";
 import { FILIALE, SCOPE_KEY } from "@/lib/config";
 import { statutLabel } from "@/lib/statuts";
-import { DATA, commit, saveSetting } from "@/store/data";
+import { DATA, commit, saveSetting, scoped } from "@/store/data";
 import { currentProfile, currentRole } from "@/store/session";
 import { creerNotificationsOrdreDG, ordreDGNotificationKey } from "@/store/notifications";
 
@@ -93,6 +93,24 @@ const recent = new Map<string, number>();
 
 export function listOrdresDG(): OrdreDG[] {
   return ((DATA as any).ordresDG || []) as OrdreDG[];
+}
+
+export function mouvementStockPourOrdre(ordre: Pick<OrdreDG, "ref" | "ts">): any | null {
+  const mouvements = scoped<any>(DATA.mouvementsStock || []);
+  if (ordre.ref) {
+    const parReference = mouvements.find((row) =>
+      [row.id, row.ref, row.reference].some((value) => String(value || "") === String(ordre.ref))
+    );
+    if (parReference) return parReference;
+  }
+
+  const ordreTs = Date.parse(ordre.ts);
+  if (!Number.isFinite(ordreTs)) return null;
+  const proches = mouvements.filter((row) => {
+    const mouvementTs = Date.parse(row.createdAt || "");
+    return Number.isFinite(mouvementTs) && Math.abs(mouvementTs - ordreTs) <= 60_000;
+  });
+  return proches.length === 1 ? proches[0] : null;
 }
 
 function actorKind(): "DG" | "DGA" | null {

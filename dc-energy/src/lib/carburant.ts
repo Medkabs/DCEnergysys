@@ -178,7 +178,7 @@ export function sortiesJournalieres(jour?: string) {
       lignes.push({
         date: dateSortie,
         commandeRef: c.ref,
-        blRef: ct.ref,
+        blRef: ct.numeroBLReel || ct.ref,
         citerneIdx: idx,
         client: c.client,
         clientPredestine: ct.clientPredestine || c.client,

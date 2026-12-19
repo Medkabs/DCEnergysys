@@ -35,7 +35,16 @@ function ouvrir(o: OrdreDG, profileId?: string) {
   const executive = role?.key === "dg" || role?.key === "dga" || role?.key === "administrateur";
   // DG / DGA ouvrent l'écran de la direction concernée, pas leur propre tableau de bord.
   const target = executive && o.dir && o.dir !== "dg" ? `${o.dir}:${view}` : view;
-  go(target, o.ref ? { highlight: o.ref } : null);
+  go(target, {
+    ...(o.ref ? { highlight: o.ref } : {}),
+    notificationTarget: {
+      sourceTable: "dce_ordres_dg",
+      sourceId: o.id,
+      ref: o.ref || undefined,
+      title: `Ordre ${o.parRole} — ${o.objet}`,
+      detail: [o.par, o.action, o.detail].filter(Boolean).join(" "),
+    },
+  });
 }
 
 function notificationsPourOrdre(o: OrdreDG): OrdreDGNotification[] {

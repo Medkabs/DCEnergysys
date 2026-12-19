@@ -183,16 +183,24 @@ export function prepareNotificationsForProfile(profileId: string | null) {
 /* Scoping — everything in this system belongs to DC Energy                */
 /* ---------------------------------------------------------------------- */
 export function currentFiliale(): string { return FILIALE; }
-/** Rows of another subsidiary are never shown. Rows without `filiale` (group-level) are kept. */
+const normalizeFiliale = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+function appartientADCE(row: any): boolean {
+  if (!row) return false;
+  if (row.filiale == null) return true;
+  if (typeof row.filiale !== "string") return false;
+  const filiale = row.filiale.trim();
+  if (!filiale) return true;
+  return normalizeFiliale(filiale) === normalizeFiliale(FILIALE);
+}
+/** Queries are RLS-scoped; blank-filiale rows may still be assigned to this profile's workflow. */
 export function scoped<T = any>(arr: T[]): T[] {
-  return (arr || []).filter((x: any) => x && (x.filiale == null || x.filiale === "" || x.filiale === FILIALE));
+  return (arr || []).filter(appartientADCE);
 }
 function onlyDCE(rows: any[] | null | undefined): any[] {
-  return (rows || []).filter((r) => r && (r.filiale == null || r.filiale === "" || r.filiale === FILIALE));
+  return (rows || []).filter(appartientADCE);
 }
-/** Strict variant for core business tables where every row must carry filiale = DC Energy. */
 function strictDCE(rows: any[] | null | undefined): any[] {
-  return (rows || []).filter((r) => r && r.filiale === FILIALE);
+  return (rows || []).filter(appartientADCE);
 }
 
 function mapClients(rows: any[] | null | undefined): Record<string, any> {
@@ -238,6 +246,7 @@ export let dbStatus: "connecting" | "ok" | "error" = "connecting";
 let notificationsLoadSequence = 0;
 
 const CORE_REQUIRED_TABLES = new Set(["demandes_achat", "autorisations_paiement", "commandes_clients"]);
+const ROLES_COMPTABILITE = ["comptable", "comptabilite", "daf"];
 
 async function load(table: string, order = "created_at", ascending = true) {
   const r = await dbSelect(table, { order, ascending });
@@ -304,10 +313,10 @@ export async function loadAll(): Promise<boolean> {
     "dg",
     "dga",
     "achats",
-    "comptabilite",
     "operations",
     "directeur_operations",
     "commercial",
+    ...ROLES_COMPTABILITE,
   ].includes(role);
 
   const [g, ch, ft, tt, fc, ct, frt] = await Promise.all([
@@ -492,12 +501,13 @@ export async function loadAll(): Promise<boolean> {
     "dg",
     "dga",
     "achats",
-    "comptabilite",
     "controle",
     "operations",
     "directeur_operations",
     "commercial",
     "projets_marches",
+    "rh",
+    ...ROLES_COMPTABILITE,
   ].includes(role);
 
   if (canLoadWorkflowApprovals) {

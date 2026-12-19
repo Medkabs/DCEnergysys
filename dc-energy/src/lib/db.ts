@@ -108,7 +108,12 @@ export async function dbInsert(table: string, row: Row): Promise<Row | null> {
     toast(`Enregistrement impossible (${table}) — ${error.message || "vérifiez la connexion à la base"}.`);
     return null;
   }
-  notifyWrite({ table, op: "insert", ref: (data as any)?.ref ?? (row as any)?.ref, patch: row });
+  notifyWrite({
+    table,
+    op: "insert",
+    ref: (data as any)?.ref ?? (data as any)?.reference ?? (row as any)?.ref ?? (row as any)?.reference,
+    patch: row,
+  });
   return data;
 }
 

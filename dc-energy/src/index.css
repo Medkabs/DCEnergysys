@@ -439,6 +439,7 @@ html[data-theme="dark"] .dropdown.alerts .alert-device { border-top-color: #1c20
 
 .crm-main { flex: 1; min-height: 0; min-width: 0; max-width: 100%; overflow: auto; }
 .crm-content { padding: 18px 22px 48px; max-width: 1440px; margin: 0 auto; animation: fadein .25s ease; }
+.notification-target-focus { background: var(--blue-bg) !important; outline: 2px solid var(--blue) !important; outline-offset: -2px; scroll-margin-block: 72px; }
 html[data-density="compact"] .crm-content { padding: 12px 16px 36px; }
 html[data-density="compact"] table td,
 html[data-density="compact"] table th { padding-top: 6px; padding-bottom: 6px; font-size: 12.5px; }

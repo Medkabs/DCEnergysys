@@ -27,6 +27,12 @@ const STATUTS: Record<string, string> = {
   refusee: "Refusée",
 };
 
+function isComptabiliteRole(): boolean {
+  const role = currentRole();
+  const profileRole = currentProfile()?.role?.toLowerCase();
+  return role?.key === "comptable" && ["comptable", "comptabilite"].includes(profileRole || "");
+}
+
 function estMaDemande(d: any): boolean {
   const myId = currentProfile()?.id;
   if (myId && d.createdByProfileId) return d.createdByProfileId === myId;
@@ -55,13 +61,14 @@ async function changerStatut(d: any, statut: string, patch: Record<string, any>,
 
 async function validerEtape(d: any) {
   const role = currentRole()?.key;
+  const isComptabilite = isComptabiliteRole();
   const today = todayISOGuinee();
   const actor = currentPerson();
   if (estMaDemande(d)) {
     toast("Vous ne pouvez pas valider votre propre demande.");
     return;
   }
-  if (role === "comptable" && d.statut === "attente_comptable") {
+  if (isComptabilite && d.statut === "attente_comptable") {
     await changerStatut(d, "attente_controle", {}, { comptableValidePar: actor, comptableValideLe: today }, `${d.ref} validée par la Comptabilité — transmise au Contrôle Interne.`);
   } else if (role === "controle" && d.statut === "attente_controle") {
     await changerStatut(d, "attente_dg", {}, { controleValidePar: actor, controleValideLe: today }, `${d.ref} validée par le Contrôle Interne — transmise au DG/DGA.`);
@@ -73,7 +80,7 @@ async function validerEtape(d: any) {
 async function refuserDemande(d: any) {
   const role = currentRole()?.key;
   const isAssignedStage =
-    (role === "comptable" && d.statut === "attente_comptable") ||
+    (isComptabiliteRole() && d.statut === "attente_comptable") ||
     (role === "controle" && d.statut === "attente_controle") ||
     ((role === "dg" || role === "dga") && d.statut === "attente_dg");
   if (!isAssignedStage || estMaDemande(d)) {
@@ -105,7 +112,7 @@ async function refuserDemande(d: any) {
 
 async function marquerDecaissee(id: string, preuve: string) {
   const d = (DATA.demandesDecaissement || []).find((item: any) => item.id === id);
-  if (!d || d.statut !== "attente_decaissement" || currentRole()?.key !== "comptable" || estMaDemande(d)) {
+  if (!d || d.statut !== "attente_decaissement" || !isComptabiliteRole() || estMaDemande(d)) {
     toast("Cette demande ne peut pas être marquée comme décaissée.");
     return;
   }
@@ -174,10 +181,10 @@ function PreuveDecaissementModal({ id }: { id: string }) {
 function ActionsDemande({ demande }: { demande: any }) {
   const role = currentRole()?.key;
   const own = estMaDemande(demande);
-  const isComptable = role === "comptable" && !own;
+  const isComptable = isComptabiliteRole() && !own;
   const canApprove =
     !own && (
-      (role === "comptable" && demande.statut === "attente_comptable") ||
+      (isComptabiliteRole() && demande.statut === "attente_comptable") ||
       (role === "controle" && demande.statut === "attente_controle") ||
       ((role === "dg" || role === "dga") && demande.statut === "attente_dg")
     );
