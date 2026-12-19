@@ -9,7 +9,15 @@ import { fmtGNF, todayISOGuinee, uid } from "@/lib/format";
 import { Modal, closeModal, openModal, promptDialog, toast } from "@/lib/ui";
 import { fromDbDemandeDecaissement } from "@/store/mappers";
 
-const ROLES_VOIR_TOUT = new Set(["comptable", "dg", "dga", "controle", "administrateur"]);
+const ROLES_VOIR_TOUT = new Set([
+  "comptable",
+  "comptabilite",
+  "daf",
+  "dg",
+  "dga",
+  "controle",
+  "administrateur",
+]);
 const STATUTS: Record<string, string> = {
   attente_comptable: "À valider — Comptabilité",
   attente_controle: "À valider — Contrôle Interne",
