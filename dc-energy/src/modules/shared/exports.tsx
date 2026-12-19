@@ -4,11 +4,10 @@ import { DATA, scoped, useData } from "@/store/data";
 import { currentDirection } from "@/store/session";
 import { sb } from "@/lib/db";
 import { exportToExcel } from "@/lib/documents";
-import { fmtGNF } from "@/lib/format";
 import { CATEGORIES, CatTag, statutCommandeLabel } from "@/lib/statuts";
 import { EmptyRow, Panel, TableWrap } from "@/components/kit";
 
-export interface SimpleTableRow { ref: string; titre: ReactNode; sub?: ReactNode; cat?: string; date?: string; montant: any; action?: ReactNode }
+export interface SimpleTableRow { ref: string; titre: ReactNode; sub?: ReactNode; cat?: string; date?: string; montant: ReactNode; action?: ReactNode }
 
 export function simpleTablePanel(title: ReactNode, rows: SimpleTableRow[]) {
   const hasDate = rows.some((r) => r.date);
@@ -26,7 +25,7 @@ export function simpleTablePanel(title: ReactNode, rows: SimpleTableRow[]) {
                 <td><div className="rowtitle">{r.titre}</div><div className="rowsub">{r.sub}</div></td>
                 {hasCat ? <td>{r.cat ? <CatTag cat={r.cat} /> : null}</td> : null}
                 {hasDate ? <td className="rowsub">{r.date || "—"}</td> : null}
-                <td className="amount">{fmtGNF(r.montant)}</td>
+                <td>{r.montant}</td>
                 <td>{r.action || null}</td>
               </tr>
             ))}

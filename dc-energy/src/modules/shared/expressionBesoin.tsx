@@ -18,7 +18,7 @@ function freshEbDraft(): any {
   return {
     categorie: "", typeAchat: "local", urgence: "normal", filiale: "", objet: "", demandeur: "",
     lignes: [{ designation: "", quantite: "" }], dateBesoin: "", pays: "", incoterm: "", devise: "",
-    tauxChange: "", delaiDouaneEstime: "", transitaire: "", projetRef: "",
+    tauxChange: "", montantDevise: "", delaiDouaneEstime: "", transitaire: "", projetRef: "",
     piecesJointes: [] as string[],
     submitting: false, errors: {}, success: null,
   };
@@ -43,9 +43,13 @@ export async function ebSubmit() {
   const dateBesoin = ebDraft.dateBesoin;
   const pays = ebDraft.pays.trim();
   const isIntl = ebDraft.typeAchat === "international";
-  const deviseSaisie = (ebDraft.devise || "").trim().toUpperCase();
-  const tauxChangeRaw = String(ebDraft.tauxChange ?? "").trim();
-  const tauxChangeNumerique = Number(tauxChangeRaw.replace(",", "."));
+  const montantRaw = String(ebDraft.montantDevise ?? "").trim();
+  const montantSaisi = Number(montantRaw.replace(/\s/g, "").replace(",", "."));
+  const deviseSaisie = isIntl ? String(ebDraft.devise || "").trim().toUpperCase() : "GNF";
+  const tauxChangeSaisi = isIntl
+    ? Number(String(ebDraft.tauxChange ?? "").trim().replace(/\s/g, "").replace(",", "."))
+    : 1;
+  const montantGNF = montantSaisi * tauxChangeSaisi;
 
   const errors: any = {};
   if (!objet) errors.objet = true;
@@ -56,17 +60,10 @@ export async function ebSubmit() {
   const filiale = currentFiliale() || ebDraft.filiale;
   if (!filiale) errors.filiale = true;
   if (isIntl && !pays) errors.pays = true;
+  if (!montantRaw || !Number.isFinite(montantSaisi) || montantSaisi <= 0) errors.montantDevise = true;
   if (isIntl && !deviseSaisie) errors.devise = true;
-  if (
-    isIntl &&
-    (
-      !tauxChangeRaw ||
-      !Number.isFinite(tauxChangeNumerique) ||
-      tauxChangeNumerique <= 0
-    )
-  ) {
-    errors.tauxChange = true;
-  }
+  if (isIntl && (!Number.isFinite(tauxChangeSaisi) || tauxChangeSaisi <= 0)) errors.tauxChange = true;
+  if (!Number.isFinite(montantGNF) || montantGNF <= 0) errors.montantDevise = true;
 
   if (Object.keys(errors).length) {
     ebDraft.errors = errors;
@@ -79,10 +76,12 @@ export async function ebSubmit() {
   const titre = objet, service = currentRole().label, urgence = ebDraft.urgence, categorie = ebDraft.categorie;
   const statut = directComptable ? "attente_comptable_pm" : "attente_achats";
   const typeAchat = ebDraft.typeAchat;
+  const montant = montantGNF;
+  const montantDevise = isIntl ? montantSaisi : null;
   const paysVal = isIntl ? pays : null;
   const incoterm = isIntl ? (ebDraft.incoterm || null) : null;
   const devise = isIntl ? deviseSaisie : null;
-  const tauxChange = isIntl ? tauxChangeNumerique : null;
+  const tauxChange = isIntl ? tauxChangeSaisi : null;
   const delaiDouaneEstime = isIntl ? (ebDraft.delaiDouaneEstime.trim() || `${getAppConfig().delaiDouaneJours || 15} jours`) : null;
   const transitaire = isIntl ? (ebDraft.transitaire.trim() || null) : null;
   // date_creation is a real "date" column for this table: Postgres rejects the French long date.
@@ -92,7 +91,7 @@ export async function ebSubmit() {
   const piecesJointes = (ebDraft.piecesJointes || []).filter(Boolean);
   const { ref, data } = await insertAvecRefUnique("demandes_achat", "DA-2026-", DATA.demandes, (ref) => ({
     ref, titre, service, filiale, demandeur, lignes, date_besoin: dateBesoin, urgence,
-    categorie, montant: null, statut, jours: 0,
+    categorie, montant, montant_devise: montantDevise, statut, jours: 0,
     type_achat: typeAchat, pays_fournisseur: paysVal,
     incoterm, devise, taux_change: tauxChange,
     delai_douane_estime: delaiDouaneEstime, transitaire,
@@ -104,7 +103,7 @@ export async function ebSubmit() {
 
   const newDemande = {
     id: data ? data.id : uid("d"), ref, titre, service, filiale, demandeur, lignes, dateBesoin, urgence,
-    categorie, montant: null, statut, jours: 0, offreRetenue: null,
+    categorie, montant, montantDevise, statut, jours: 0, offreRetenue: null,
     typeAchat, pays: paysVal, incoterm, devise, tauxChange, delaiDouaneEstime, transitaire,
     receptionStatut: null, receptionDate: null, receptionCommentaire: null, economieRealisee: null,
     dateCreation, creePar, projetRef, piecesJointes: piecesJointes.length ? piecesJointes : null,
@@ -210,11 +209,19 @@ export function ViewExpressionBesoin() {
   // "divers" only exists to categorise suppliers, not purchase requests.
   const cats = Object.keys(CATEGORIES).filter((k) => k !== "divers" && (!CATEGORIES_RESERVEES_ROLE[k] || CATEGORIES_RESERVEES_ROLE[k] === direction));
   const err = ebDraft.errors || {};
-  const tauxPreview = Number(String(ebDraft.tauxChange ?? "").trim().replace(",", "."));
+  const tauxPreview = Number(String(ebDraft.tauxChange ?? "").trim().replace(/\s/g, "").replace(",", "."));
   const tauxPreviewValide =
     !!ebDraft.devise?.trim() &&
     Number.isFinite(tauxPreview) &&
     tauxPreview > 0;
+  const montantDevisePreview = Number(String(ebDraft.montantDevise ?? "").trim().replace(/\s/g, "").replace(",", "."));
+  const montantGnfPreview = montantDevisePreview * tauxPreview;
+  const montantGnfPreviewValide =
+    Number.isFinite(montantDevisePreview) &&
+    montantDevisePreview > 0 &&
+    tauxPreviewValide &&
+    Number.isFinite(montantGnfPreview) &&
+    montantGnfPreview > 0;
 
   return (
     <>
@@ -266,11 +273,11 @@ export function ViewExpressionBesoin() {
               <input type="text" className="field-input" style={errStyle(err.pays)} placeholder="Ex : Chine" value={ebDraft.pays || ""} onChange={(e) => ebInput("pays", e.target.value)} />
             </div>
             <div style={{ marginBottom: 14 }}>
-                <div className="field-label">Incoterm</div>
-                <select className="field-input" value={ebDraft.incoterm || ""} onChange={(e) => ebSetField("incoterm", e.target.value)}>
-                  <option value="">Non défini</option>
-                  {INCOTERMS.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
+              <div className="field-label">Incoterm</div>
+              <select className="field-input" value={ebDraft.incoterm || ""} onChange={(e) => ebSetField("incoterm", e.target.value)}>
+                <option value="">Non défini</option>
+                {INCOTERMS.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
             </div>
             <div className="r-grid" style={{ gap: 12, marginBottom: 14 }}>
               <div>
@@ -313,7 +320,7 @@ export function ViewExpressionBesoin() {
               style={{
                 marginBottom: 14,
                 padding: "10px 12px",
-                background: "var(--surface-2)",
+                background: "var(--gray-50)",
                 borderRadius: 8,
                 fontSize: 13,
               }}
@@ -372,7 +379,53 @@ export function ViewExpressionBesoin() {
           <div className="field-label">Besoin pour le {req(err.dateBesoin)}</div>
           <input type="date" className="field-input" style={errStyle(err.dateBesoin)} value={ebDraft.dateBesoin || ""} onChange={(e) => ebInput("dateBesoin", e.target.value)} />
         </div>
-        <div className="rowsub" style={{ marginBottom: 14 }}>Le montant n'est pas à renseigner ici — il sera déterminé par les Achats après consultation des fournisseurs.</div>
+        {ebDraft.typeAchat === "international" ? (
+          <div style={{ marginBottom: 14 }}>
+            <div className="field-label">Montant estimatif dans la devise fournisseur {req(err.montantDevise)}</div>
+            <input
+              type="text"
+              inputMode="decimal"
+              className="field-input"
+              style={errStyle(err.montantDevise)}
+              placeholder="Ex : 1 250,50"
+              value={ebDraft.montantDevise || ""}
+              onChange={(e) => ebSetField("montantDevise", e.target.value)}
+            />
+            {err.montantDevise ? (
+              <div style={{ color: "var(--red)", fontSize: 12, marginTop: 5 }}>
+                Veuillez renseigner un montant numérique supérieur à zéro.
+              </div>
+            ) : null}
+            <div style={{ marginTop: 10, padding: "10px 12px", background: "var(--gray-50)", borderRadius: 8, fontSize: 13 }}>
+              <div className="field-label">Équivalent estimatif en GNF</div>
+              {montantGnfPreviewValide ? (
+                <strong>
+                  {new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(montantGnfPreview)} GNF
+                </strong>
+              ) : (
+                <span className="rowsub">Renseignez le montant, la devise et le taux pour afficher l'équivalent en GNF.</span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div style={{ marginBottom: 14 }}>
+            <div className="field-label">Montant estimatif (GNF) {req(err.montantDevise)}</div>
+            <input
+              type="text"
+              inputMode="decimal"
+              className="field-input"
+              style={errStyle(err.montantDevise)}
+              placeholder="Ex : 10 400 000"
+              value={ebDraft.montantDevise || ""}
+              onChange={(e) => ebSetField("montantDevise", e.target.value)}
+            />
+            {err.montantDevise ? (
+              <div style={{ color: "var(--red)", fontSize: 12, marginTop: 5 }}>
+                Veuillez renseigner un montant numérique supérieur à zéro.
+              </div>
+            ) : null}
+          </div>
+        )}
 
         <div style={{ marginBottom: 14 }}>
           <div className="field-label">Documents justificatifs <span className="rowsub">(optionnel)</span></div>

@@ -12,7 +12,7 @@ import { fmtGNF, fmtLitres, fmtM } from "@/lib/format";
 import { CatTag, TypeTag, statutLabel, statutCommandeLabel } from "@/lib/statuts";
 import { Kpi, KpiGrid, Greet, Panel, TableWrap, EmptyRow } from "@/components/kit";
 import { simpleTablePanel } from "@/modules/shared";
-import { dgConfirmerAchat, dgRejeterAchat, dgRejeterFournisseurAchat, dgValiderFournisseurAchat } from "@/modules/achats";
+import { dgConfirmerAchat, dgRejeterAchat, dgRejeterFournisseurAchat, dgValiderFournisseurAchat, montantDemandeAchat } from "@/modules/achats";
 import { dgRejeterPaiement, openDGPaiementModal } from "@/modules/comptable";
 import {
   avancementPhase, avancementProjet, jalonsProjet, joursAvantDate, projetEnRetard, projetEstProspect,
@@ -247,7 +247,7 @@ export function ViewDG_daConfirmer() {
   const data = useData();
   const list = scoped(data.demandes).filter((d: any) => d.statut === "attente_dg");
   return simpleTablePanel("Demandes d'achat à confirmer", list.map((d: any) => ({
-    ref: d.ref, titre: d.titre, sub: [d.service, d.filiale, visaTexte(d)].filter(Boolean).join(" — "), montant: d.montant, jours: d.jours,
+    ref: d.ref, titre: d.titre, sub: [d.service, d.filiale, visaTexte(d)].filter(Boolean).join(" — "), montant: montantDemandeAchat(d), jours: d.jours,
     cat: d.categorie, action: <DecisionActions {...decisionHandlers({ type: "achat", id: d.id })} />,
   })));
 }
@@ -262,7 +262,7 @@ function DGDemandeModal({ demandeId }: { demandeId: string }) {
   return (
     <Modal
       title={`Demande d'achat — ${d.ref}`}
-      sub={`${d.titre || ""} · ${fmtGNF(d.montant)}`}
+      sub={d.titre || ""}
       width={600}
       footer={
         <>
@@ -277,6 +277,10 @@ function DGDemandeModal({ demandeId }: { demandeId: string }) {
         <div className="stat-row"><span>Filiale</span><span className="v">{d.filiale || "—"}</span></div>
         <div className="stat-row"><span>Catégorie</span><span className="v"><CatTag cat={d.categorie} /></span></div>
         <div className="stat-row"><span>Type d'achat</span><span className="v">{d.typeAchat === "international" ? "International" : "Local"}</span></div>
+        <div className="stat-row">
+          <span>Montant demandé</span>
+          <div className="v">{montantDemandeAchat(d)}</div>
+        </div>
         <div className="stat-row"><span>Date de besoin</span><span className="v">{d.dateBesoin || "—"}</span></div>
         <div className="stat-row"><span>Urgence</span><span className="v">{d.urgence || "—"}</span></div>
         {d.pays ? <div className="stat-row"><span>Pays fournisseur</span><span className="v">{d.pays}</span></div> : null}

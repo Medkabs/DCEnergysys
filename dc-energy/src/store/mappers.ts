@@ -13,7 +13,9 @@ export function camelize(r: any): any {
 export function fromDbDemande(r: any) {
   return {
     id: r.id, ref: r.ref, titre: r.titre, service: r.service, filiale: r.filiale, categorie: r.categorie,
-    montant: r.montant != null ? Number(r.montant) : null, statut: r.statut, jours: r.jours, offreRetenue: parseJsonObject(r.offre_retenue), motifSelection: r.motif_selection,
+    montant: r.montant != null ? Number(r.montant) : null,
+    montantDevise: r.montant_devise != null ? Number(r.montant_devise) : null,
+    statut: r.statut, jours: r.jours, offreRetenue: parseJsonObject(r.offre_retenue), motifSelection: r.motif_selection,
     demandeur: r.demandeur || null, lignes: r.lignes || [], dateBesoin: r.date_besoin || null, urgence: r.urgence || null,
     typeAchat: r.type_achat || "local", pays: r.pays_fournisseur || null,
     incoterm: r.incoterm || null, devise: r.devise || null, tauxChange: r.taux_change || null, delaiDouaneEstime: r.delai_douane_estime || null, transitaire: r.transitaire || null,

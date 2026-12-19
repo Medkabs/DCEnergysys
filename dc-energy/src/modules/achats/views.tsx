@@ -17,7 +17,7 @@ import {
   controleValiderFournisseurAchat, dgRejeterFournisseurAchat, dgRenvoyerFournisseurIncomplet, dgValiderFournisseurAchat, imprimerBonCommande, supprimerDemandeAchat,
 } from "./actions";
 import { openConsultationModal, openDemandeTracabilite, openModifierFactureDemandeModal, openReceptionModal } from "./modals";
-import { RED_TAG, SimpleTablePanelAchats, repartitionCategorieAchats } from "./helpers";
+import { montantDemandeAchat, RED_TAG, SimpleTablePanelAchats, repartitionCategorieAchats } from "./helpers";
 
 const s = (n: number) => (n > 1 ? "s" : "");
 
@@ -118,7 +118,7 @@ export function ViewAchats_dashboard() {
                       <td><span className="tag tag-neutral">{d.filiale || "—"}</span></td>
                       <td className="rowsub">{d.dateCreation || d.dateBesoin || "—"}</td>
                       <td><CatTag cat={d.categorie} /></td>
-                      <td className="amount">{fmtGNF(d.montant)}</td>
+                      <td>{montantDemandeAchat(d)}</td>
                       <td>
                         {achatsActionBtn(d)}{" "}
                         <BtnImprimerEB d={d} />{" "}
@@ -232,7 +232,7 @@ export function ViewAchats_filtre({ cat }: { cat?: string }) {
     <SimpleTablePanelAchats
       title={cat ? `Achats — ${CATEGORIES[cat] ? CATEGORIES[cat].label : cat}` : "Demandes d'achat"}
       rows={list.map((d: any) => ({
-        key: d.id, ref: d.ref, titre: d.titre, sub: `${d.service} — ${d.filiale}`, montant: d.montant, cat: d.categorie,
+        key: d.id, ref: d.ref, titre: d.titre, sub: `${d.service} — ${d.filiale}`, montant: montantDemandeAchat(d), cat: d.categorie,
         date: d.dateCreation || d.dateBesoin || "—",
         action: <>{achatsActionBtn(d)} <BtnImprimerEB d={d} /></>,
       }))}
@@ -247,7 +247,7 @@ export function ViewAchats_filtreType({ type }: { type: "local" | "international
     <SimpleTablePanelAchats
       title={type === "international" ? "Achats internationaux" : "Achats locaux"}
       rows={list.map((d: any) => ({
-        key: d.id, ref: d.ref, titre: d.titre, sub: `${d.service} — ${d.filiale}${d.pays ? ` — ${d.pays}` : ""}`, montant: d.montant, cat: d.categorie,
+        key: d.id, ref: d.ref, titre: d.titre, sub: `${d.service} — ${d.filiale}${d.pays ? ` — ${d.pays}` : ""}`, montant: montantDemandeAchat(d), cat: d.categorie,
         date: d.dateCreation || d.dateBesoin || "—",
         action: <>{achatsActionBtn(d)} <BtnImprimerEB d={d} /></>,
       }))}

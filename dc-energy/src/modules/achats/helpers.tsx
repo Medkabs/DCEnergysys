@@ -34,7 +34,42 @@ export function repartitionCategorieAchats(list: any[]): { label: string; pct: n
   return Object.keys(totals).filter((k) => CATEGORIES[k]).map((k) => ({ label: CATEGORIES[k].label, pct: Math.round((totals[k] / total) * 100), color: CAT_COLOR[k] }));
 }
 
-export interface SimpleRow { key: string; ref: string; titre: ReactNode; sub: ReactNode; montant: number; cat?: string; date?: string; action?: ReactNode }
+export function montantDemandeAchat(d: any): ReactNode {
+  const montantGNF = Number(d.montant ?? 0);
+
+  if (d.typeAchat !== "international") {
+    return fmtGNF(montantGNF);
+  }
+
+  const devise = String(d.devise || "").trim();
+  const montantDevise = Number(d.montantDevise ?? d.montant_devise);
+  const taux = Number(d.tauxChange ?? d.taux_change);
+
+  const fmtNombre = (n: number) =>
+    new Intl.NumberFormat("fr-FR", {
+      maximumFractionDigits: 2,
+    }).format(n);
+
+  return (
+    <div>
+      <div className="amount">
+        {Number.isFinite(montantDevise) && devise
+          ? `${fmtNombre(montantDevise)} ${devise}`
+          : "Montant en devise non renseigné"}
+      </div>
+      <div className="rowsub">
+        Équivalent : {fmtGNF(montantGNF)}
+      </div>
+      {devise && Number.isFinite(taux) && taux > 0 ? (
+        <div className="rowsub">
+          1 {devise} = {fmtNombre(taux)} GNF
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export interface SimpleRow { key: string; ref: string; titre: ReactNode; sub: ReactNode; montant: ReactNode; cat?: string; date?: string; action?: ReactNode }
 
 /** Private equivalent of the shared simpleTablePanel(title, rows). */
 export function SimpleTablePanelAchats({ title, rows }: { title: ReactNode; rows: SimpleRow[] }) {
@@ -53,7 +88,7 @@ export function SimpleTablePanelAchats({ title, rows }: { title: ReactNode; rows
                 <td><div className="rowtitle">{r.titre}</div><div className="rowsub">{r.sub}</div></td>
                 {hasCat ? <td>{r.cat ? <CatTag cat={r.cat} /> : null}</td> : null}
                 {hasDate ? <td className="rowsub">{r.date || "—"}</td> : null}
-                <td className="amount">{fmtGNF(r.montant)}</td>
+                <td>{r.montant}</td>
                 <td>{r.action || null}</td>
               </tr>
             ))}
