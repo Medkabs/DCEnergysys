@@ -15,7 +15,16 @@ export type AppAlert = {
   title: string;
   detail: string;
   view: string;
+  target?: AlertTarget;
   notification?: PersistentNotification;
+};
+
+export type AlertTarget = {
+  sourceTable?: string;
+  sourceId?: string;
+  ref?: string;
+  title?: string;
+  detail?: string;
 };
 
 /** One listAlerts build per direction per DATA version (Shell calls this many times / render). */
@@ -122,7 +131,14 @@ export function badgeCount(key: BadgeKey | undefined, direction: string): number
 }
 
 function alert(items: AppAlert[], id: string, title: string, detail: string, view: string) {
-  items.push({ id, title: title || "Activité", detail, view });
+  const inferredTarget = alertTargetFromId(id, title);
+  items.push({
+    id,
+    title: title || "Activité",
+    detail,
+    view,
+    target: inferredTarget ? { ...inferredTarget, title: title || "Activité", detail } : undefined,
+  });
 }
 
 /** Files awaiting the current direction. The bell list and its count use this. */
@@ -172,6 +188,13 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
         title: notification.title || "Notification persistante",
         detail: live.detail,
         view: live.view,
+        target: {
+          sourceTable: notification.source_table || undefined,
+          sourceId: notification.source_id || undefined,
+          ref: notification.title || undefined,
+          title: notification.title || "Notification persistante",
+          detail: live.detail,
+        },
         notification,
       }];
     });
@@ -219,6 +242,7 @@ function liveOperationsNotification(notification: PersistentNotification): { vie
 
 const ALERT_SOURCE_PREFIXES: Array<[string, string]> = [
   ["justif-ap-", "autorisations_paiement"],
+  ["apres-da-", "demandes_achat"],
   ["ap-", "autorisations_paiement"],
   ["da-", "demandes_achat"],
   ["eb-pm-", "demandes_achat"],
@@ -247,12 +271,34 @@ const ALERT_SOURCE_PREFIXES: Array<[string, string]> = [
   ["ct-", "contrats"],
   ["gapd-", "gapd_dossiers"],
   ["imp-", "demandes_impression"],
+  ["ao-", "procedures_ao"],
+  ["ctr-alerte-", "contrats_travail"],
   ["rb-", "rapprochements_bancaires"],
   ["ft-", "fournisseurs_transport"],
   ["fourn-", "demandes_achat"],
   ["intention-", "intentions_commande"],
   ["suppression-", "deletion_requests"],
+  ["ctr-alerte-", "contrats_travail"],
+  ["ao-", "procedures_ao"],
+  ["reste-", "restes_a_payer"],
+  ["creance-", "creances"],
+  ["anom-", "anomalies"],
+  ["op-", "opportunites"],
+  ["appro-caisse-", "parametres_groupe"],
+  ["appro-recu-", "parametres_groupe"],
 ];
+
+function alertTargetFromId(id: string, ref?: string): AlertTarget | undefined {
+  const mapping = ALERT_SOURCE_PREFIXES.find(([prefix]) => id.startsWith(prefix));
+  if (!mapping) {
+    const lookupPrefix = ["ci-", "intl-f-", "intl-r-"].find((prefix) => id.startsWith(prefix));
+    if (lookupPrefix) return { sourceId: id.slice(lookupPrefix.length), ref: ref || undefined };
+    if (id.startsWith("cit-")) return { ref: ref || undefined };
+    return undefined;
+  }
+  const [prefix, sourceTable] = mapping;
+  return { sourceTable, sourceId: id.slice(prefix.length), ref: ref || undefined };
+}
 
 function matchesNotification(alertItem: AppAlert, notification: PersistentNotification): boolean {
   if (/(retard|expire|échéance|SLA)/iu.test(alertItem.detail)) return false;
@@ -310,6 +356,11 @@ function sortiesAlerts(direction: string): AppAlert[] {
       title: s.ref,
       detail: `${s.kind === "appro_caisse" ? "Approvisionnement" : "Sortie d'argent"} à valider — ${s.tiers}`,
       view: s.kind === "appro_caisse" ? "appros_caisse" : "sorties_a_valider",
+      target: {
+        ref: s.ref,
+        title: s.ref,
+        detail: `${s.kind === "appro_caisse" ? "Approvisionnement" : "Sortie d'argent"} à valider — ${s.tiers}`,
+      },
     }));
   }
   return [];

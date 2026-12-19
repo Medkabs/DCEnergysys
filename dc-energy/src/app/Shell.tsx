@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { closeModal, Modal, openModal, toast } from "@/lib/ui";
 import { statutCommandeLabel, statutLabel } from "@/lib/statuts";
-import { DATA, commit, useData } from "@/store/data";
+import { DATA, commit, scoped, useData } from "@/store/data";
 import { DIRECTION_LABELS, EXECUTIVE_DIRECTIONS, POSITION_LABELS, executiveDirectionLabel, type MenuItem } from "@/store/roles";
 import { loadUserPrefs } from "@/store/appConfig";
 import { useAuth } from "@/contexts/AuthContext";
@@ -31,6 +31,84 @@ import { OrdreDGBanner } from "./OrdresDG";
 import { AideDrawer, AideNavButton, TutorialTour, useRoleTutorial } from "./Tutorial";
 
 type NavTab = { id: string; label: string; match?: string[] };
+
+const ALERT_TARGET_DATA_KEYS: Record<string, string> = {
+  demandes_achat: "demandes",
+  autorisations_paiement: "paiements",
+  commandes_clients: "commandesClients",
+  decaissements: "decaissements",
+  conges: "conges",
+  employes: "employes",
+  contrats_travail: "contratsTravail",
+  contrats: "contrats",
+  gapd_dossiers: "gapd",
+  demandes_impression: "demandesImpression",
+  rapprochements_bancaires: "rapprochementsBancaires",
+  fournisseurs_transport: "fournisseursTransport",
+  intentions_commande: "intentionsCommande",
+  deletion_requests: "deletionRequests",
+  procedures_ao: "proceduresAO",
+  restes_a_payer: "restesAPayer",
+  creances: "creances",
+  anomalies: "anomalies",
+  opportunites: "opportunites",
+};
+
+function dossierRows(value: any, depth = 0, seen = new WeakSet<object>()): any[] {
+  if (!value || typeof value !== "object" || depth > 5 || seen.has(value)) return [];
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.flatMap((row) => [
+      row && typeof row === "object" && ("id" in row || "ref" in row) ? row : null,
+      ...dossierRows(row, depth + 1, seen),
+    ].filter(Boolean));
+  }
+  return Object.values(value).flatMap((nested) => dossierRows(nested, depth + 1, seen));
+}
+
+function dossierAlerteCible(target: AppAlert["target"]): any | null {
+  if (!target) return null;
+  const matchesId = (row: any) => target.sourceId
+    && [row.id, row.ref].some((value) => String(value || "") === target.sourceId);
+  const matchesRef = (row: any) => target.ref
+    && [row.ref, row.id].some((value) => String(value || "") === target.ref);
+  const preferred = target.sourceTable && ALERT_TARGET_DATA_KEYS[target.sourceTable]
+    ? scoped<any>(DATA[ALERT_TARGET_DATA_KEYS[target.sourceTable]] || [])
+    : [];
+  const rows = scoped<any>(dossierRows(DATA));
+  return preferred.find(matchesId)
+    || rows.find(matchesId)
+    || preferred.find(matchesRef)
+    || rows.find(matchesRef)
+    || null;
+}
+
+function AlertDossierTarget({ target, onClose }: { target: AppAlert["target"]; onClose: () => void }) {
+  if (!target) return null;
+  const dossier = dossierAlerteCible(target);
+  const reference = dossier?.ref || target.ref || target.sourceId || "Dossier";
+  const summary = dossier && [
+    dossier.titre, dossier.objet, dossier.raison, dossier.description, dossier.fournisseur,
+    dossier.client, dossier.employeNom,
+  ].find((value) => typeof value === "string" && value.trim());
+  const status = dossier?.statut || dossier?.status || dossier?.etape;
+  const amount = dossier?.montant;
+  return (
+    <div className="panel" style={{ maxWidth: 1180, marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+        <div>
+          <div className="rowtitle">Dossier ouvert depuis l’alerte : {reference}</div>
+          <div className="rowsub">{target.detail || target.title || "Dossier signalé"}</div>
+        </div>
+        <button type="button" className="btn ghost sm" aria-label="Fermer le dossier ciblé" onClick={onClose}><X size={14} /></button>
+      </div>
+      {summary ? <div style={{ marginTop: 8 }}>{summary}</div> : null}
+      {status ? <div className="rowsub" style={{ marginTop: 4 }}>Statut : {status}</div> : null}
+      {typeof amount === "number" ? <div className="rowsub">Montant : {amount.toLocaleString("fr-FR")} GNF</div> : null}
+      {!dossier ? <div className="rowsub" style={{ marginTop: 6 }}>La vue de traitement est ouverte, mais le dossier n’est pas chargé dans les données locales.</div> : null}
+    </div>
+  );
+}
 
 const BOARD: NavTab = { id: "dashboard", label: "Tableau de bord" };
 const BESOINS: NavTab = { id: "expression_besoin", label: "Besoins", match: ["expression_besoin", "pm_expression_besoin"] };
@@ -404,7 +482,7 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
 
   const ouvrirAlerte = (item: AppAlert) => {
     setOpen(false);
-    go(item.view);
+    go(item.view, item.target ? { notificationTarget: item.target } : null);
     if (!item.notification) return;
     void marquerNotificationLue(item.notification).then((readAt) => {
       const current = (DATA.notifications || []).find((notification: any) => notification.id === item.notification?.id);
@@ -559,7 +637,7 @@ const LEADERSHIP_DATA_ENTRY_VIEWS = new Set(["administration"]);
 let recuperationOuverte = false;
 
 export function Shell() {
-  const { role, view, profile } = useSession();
+  const { role, view, profile, params } = useSession();
   useData();
   useNavSeenTick();
   const unread = useMessagerieUnread();
@@ -1074,6 +1152,10 @@ export function Shell() {
             </div>
           ) : null}
           <OrdreDGBanner />
+          <AlertDossierTarget
+            target={params?.notificationTarget}
+            onClose={() => go(view)}
+          />
           <ViewBoundary viewKey={view}>
             {View ? <View /> : <div className="notfound">Écran introuvable.</div>}
           </ViewBoundary>
