@@ -868,6 +868,7 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
   font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--text-2); margin-bottom: 4px;
 }
+
 .tuto-card h2, .aide-drawer-head h2 {
   margin: 0; font-size: 20px; line-height: 1.25; font-weight: 700; color: var(--text-1);
 }
@@ -1018,4 +1019,12 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
   .appel-fenetre.video .appel-nom { left: 4px; right: 4px; bottom: 4px; font-size: 10px; white-space: normal; }
   .appel-fenetre.video .appel-actions { gap: 8px; }
   .appel-fenetre.video .appel-btn { width: 40px; height: 40px; }
+}
+
+@media (max-width: 640px) {
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }

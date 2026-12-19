@@ -887,8 +887,24 @@ export function Shell() {
             </button>
             {!isExecutive && modsOpen && (
               <>
-                <button type="button" className="crm-more-scrim" onClick={() => setModsOpen(false)} aria-label="Fermer" />
-                <div className="pill-menu" role="menu">
+                <button
+                  type="button"
+                  className="crm-more-scrim"
+                  style={{ zIndex: 100 }}
+                  onClick={() => setModsOpen(false)}
+                  aria-label="Fermer"
+                />
+                <div
+                  className="pill-menu"
+                  role="menu"
+                  style={{
+                    position: "fixed",
+                    left: menuPosition.left,
+                    top: menuPosition.top,
+                    right: "auto",
+                    zIndex: 101,
+                  }}
+                >
                   {ownGroups.map((group) => (
                     <div key={group.group} className="pill-section">
                       <p>{group.group}</p>
