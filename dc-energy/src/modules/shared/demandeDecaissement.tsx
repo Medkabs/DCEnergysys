@@ -3,7 +3,7 @@ import { Check, Paperclip, X } from "lucide-react";
 import { EmptyRow, Panel, TableWrap } from "@/components/kit";
 import { DATA, commit, currentFiliale, scoped, useData } from "@/store/data";
 import { currentPerson, currentPersonIdentity, currentProfile, currentRole } from "@/store/session";
-import { dbUpdate, insertAvecRefUnique } from "@/lib/db";
+import { dbUpdate, insertAvecRefUnique, sb } from "@/lib/db";
 import { ACCEPT_DOCUMENTS, PJ, uploadAttachment } from "@/lib/documents";
 import { fmtGNF, todayISOGuinee, uid } from "@/lib/format";
 import { Modal, closeModal, openModal, promptDialog, toast } from "@/lib/ui";
@@ -24,6 +24,16 @@ function estMaDemande(d: any): boolean {
   if (myId && d.createdByProfileId) return d.createdByProfileId === myId;
   const me = currentPersonIdentity().trim().toLowerCase();
   return !!me && String(d.creePar || "").trim().toLowerCase() === me;
+}
+
+async function dossierUploadDemandeDecaissement(): Promise<string> {
+  const { data: { user }, error } = await sb.auth.getUser();
+
+  if (error || !user?.id) {
+    throw new Error("Utilisateur non authentifié. Reconnectez-vous.");
+  }
+
+  return `demandes-decaissement-urgence/${user.id}`;
 }
 
 async function changerStatut(d: any, statut: string, patch: Record<string, any>, localPatch: Record<string, any>, message: string) {
@@ -127,7 +137,7 @@ function PreuveDecaissementModal({ id }: { id: string }) {
           if (!file) return;
           setUploading(true);
           try {
-            const stored = await uploadAttachment(file, "preuves-decaissement-urgence");
+            const stored = await uploadAttachment(file, await dossierUploadDemandeDecaissement());
             if (!stored) {
               toast("La preuve du décaissement n'a pas pu être téléversée.");
               return;
@@ -297,7 +307,7 @@ export function ViewDemandeDecaissement() {
               try {
                 const uploaded = await Promise.all(files.map(async (file) => {
                   try {
-                    const stored = await uploadAttachment(file, "demandes-decaissement-urgence");
+                    const stored = await uploadAttachment(file, await dossierUploadDemandeDecaissement());
                     if (!stored) throw new Error("Téléversement sans fichier enregistré.");
                     return stored;
                   } catch (error) {
