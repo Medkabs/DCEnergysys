@@ -143,31 +143,73 @@ export function Grid({ cols = 2, gap = 12, children, style }: { cols?: number; g
  * `value` is the current stored attachment (shown as a chip).
  */
 export function FileDrop(props: {
-  folder: string; value?: string | null; onChange: (stored: string, file: File) => void; label?: ReactNode; accept?: string; disabled?: boolean;
+  folder: string;
+  value?: string | null;
+  onChange: (stored: string, file: File) => void;
+  label?: ReactNode;
+  accept?: string;
+  disabled?: boolean;
   onClear?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const uploadLock = useRef(false);
   const [busy, setBusy] = useState(false);
+
   return (
     <div className="file-drop-wrap">
-      <label className={`file-drop ${busy ? "busy" : ""}`} onClick={(e) => { if (busy || props.disabled) e.preventDefault(); }}>
+      <label
+        className={`file-drop ${busy ? "busy" : ""}`}
+        onClick={(e) => {
+          if (busy || uploadLock.current || props.disabled) {
+            e.preventDefault();
+          }
+        }}
+      >
         <input
-          ref={inputRef} type="file" accept={props.accept || ACCEPT_DOCUMENTS} disabled={props.disabled || busy}
+          ref={inputRef}
+          type="file"
+          accept={props.accept || ACCEPT_DOCUMENTS}
+          disabled={props.disabled || busy}
           onChange={async (e) => {
             const f = e.target.files?.[0];
-            if (!f) return;
+            if (!f || uploadLock.current) return;
+
+            uploadLock.current = true;
             setBusy(true);
-            try { const stored = await uploadAttachment(f, props.folder); props.onChange(stored, f); }
-            finally { setBusy(false); if (inputRef.current) inputRef.current.value = ""; }
+            try {
+              const stored = await uploadAttachment(f, props.folder);
+              if (stored) props.onChange(stored, f);
+            } finally {
+              uploadLock.current = false;
+              setBusy(false);
+              if (inputRef.current) inputRef.current.value = "";
+            }
           }}
         />
-        {busy ? <Loader2 size={16} className="spin" /> : <Upload size={16} />}
-        <span>{busy ? "Envoi en cours…" : props.label || "Joindre un fichier (PDF, Word, Excel, CSV, photo…)"}</span>
+        {busy ? (
+          <Loader2 size={16} className="spin" />
+        ) : (
+          <Upload size={16} />
+        )}
+
+        <span>
+          {busy
+            ? "Envoi en cours…"
+            : props.label || "Joindre un fichier (PDF, Word, Excel, CSV, photo…)"}
+        </span>
       </label>
       {props.value ? (
         <div className="file-drop-current">
           <PJ value={props.value} />
-          {props.onClear ? <button type="button" className="btn ghost xs" onClick={props.onClear}>Retirer</button> : null}
+          {props.onClear ? (
+            <button
+              type="button"
+              className="btn ghost xs"
+              onClick={props.onClear}
+            >
+              Retirer
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

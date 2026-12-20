@@ -130,7 +130,7 @@ export async function comptableEmettrePaiementPM(demandeId: string) {
   const ref = await nextRefFrais("autorisations_paiement", "AP-2026-", DATA.paiements);
   const newPaiement: any = {
     id: uid("p"), ref, dossierRef: d.ref, fournisseur: fournisseur.trim(), filiale: d.filiale, categorie: d.categorie,
-    montant: montantPM, statut: "attente_controle_interne", jours: 0, ecart: false, motif: null,
+    montant: montantPM, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: null,
   };
   DATA.paiements.push(newPaiement);
   const prevStatutDemande = d.statut, prevMontantDemande = d.montant;
@@ -143,7 +143,7 @@ export async function comptableEmettrePaiementPM(demandeId: string) {
   });
   dbInsert("autorisations_paiement", {
     ref, dossier_ref: d.ref, fournisseur: newPaiement.fournisseur, filiale: newPaiement.filiale, categorie: newPaiement.categorie,
-    montant: newPaiement.montant, statut: "attente_controle_interne", jours: 0, ecart: false,
+    montant: newPaiement.montant, statut: "attente_controle_interne", jours: 0, ecart: 0,
   }).then((inserted) => {
     if (inserted) { newPaiement.id = inserted.id; commit(); }
     else {

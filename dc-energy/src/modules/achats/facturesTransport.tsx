@@ -3,7 +3,7 @@ import { DATA, commit, useData, scoped } from "@/store/data";
 import { currentPerson } from "@/store/session";
 import { dbInsert, nextRefFrais } from "@/lib/db";
 import { Modal, closeModal, openModal, toast } from "@/lib/ui";
-import { PJ, printHtml } from "@/lib/documents";
+import { printHtml } from "@/lib/documents";
 import { escapeHtml, fmtGNF, fmtGNF2, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
 import { statutLabel } from "@/lib/statuts";
@@ -64,12 +64,12 @@ function TransmettrePaiementTransportModal({ factureRef }: { factureRef: string 
     const piecesJointes = [{ nom: "Facture transporteur", fichier: facturePhysique }];
     const newAP: any = {
       id: uid("p"), ref: apRef, dossierRef: f.ref, fournisseur: f.transporteur || "Transporteur", filiale: f.filiale || FILIALE,
-      categorie: f.categorie || "transport", montant: f.montant, statut: "attente_controle_interne", jours: 0, ecart: false,
+      categorie: f.categorie || "transport", montant: f.montant, statut: "attente_controle_interne", jours: 0, ecart: 0,
       motif: `Règlement facture transport ${f.ref} — BL ${f.blRef || "—"}`, piecesJointes, emisPar: currentPerson(),
     };
     const inserted = await dbInsert("autorisations_paiement", {
       ref: apRef, dossier_ref: f.ref, fournisseur: newAP.fournisseur, filiale: newAP.filiale, categorie: newAP.categorie,
-      montant: newAP.montant, statut: "attente_controle_interne", jours: 0, ecart: false, motif: newAP.motif,
+      montant: newAP.montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: newAP.motif,
       pieces_jointes: piecesJointes, emis_par: newAP.emisPar,
     });
     setSaving(false);
@@ -106,7 +106,6 @@ function TransmettrePaiementTransportModal({ factureRef }: { factureRef: string 
         label={facturePhysique ? "Remplacer la facture du transporteur" : "Joindre la facture du transporteur"}
         onChange={(stored) => setFacturePhysique(stored)}
       />
-      {facturePhysique ? <div className="rowsub" style={{ marginTop: 8 }}><PJ value={facturePhysique} /></div> : null}
     </Modal>
   );
 }
