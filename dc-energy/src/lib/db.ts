@@ -75,23 +75,47 @@ export async function dbSelect(table: string, opts?: SelectOptions): Promise<DbR
   return { data, error };
 }
 
-export async function dbUpdate(table: string, ref: any, patch: Row, refCol?: string): Promise<boolean> {
+export async function dbUpdate(
+  table: string,
+  ref: any,
+  patch: Row,
+  refCol?: string
+): Promise<boolean> {
   const invalidField = invalidNumericField(table, patch);
+
   if (invalidField) {
     toast(`Mise à jour bloquée : ${invalidField} doit être un nombre.`);
     return false;
   }
-  const col = refCol || "ref";
-  const { data, error } = await sb.from(table).update(versBase(patch)).eq(col, ref).select();
+
+  const col = refCol || (
+    table === "fournisseurs_transport" ? "id" : "ref"
+  );
+
+  const { data, error } = await sb
+    .from(table)
+    .update(versBase(patch))
+    .eq(col, ref)
+    .select();
+
   if (error) {
-    console.error(error);
+    console.error(`[dbUpdate:${table}]`, error);
     toast(`Sauvegarde impossible (${table}) — ${formatVisaLockError(error)}.`);
     return false;
   }
+
   if (!data || data.length === 0) {
-    toast(`Sauvegarde impossible (${table}) — dossier introuvable en base (${ref}). Il n'a probablement jamais été enregistré correctement.`);
+    console.error(`[dbUpdate:${table}] No row returned`, {
+      ref,
+      column: col,
+      patch,
+    });
+    toast(
+      `Sauvegarde impossible (${table}) — aucun enregistrement trouvé pour ${col}=${ref}.`
+    );
     return false;
   }
+
   notifyWrite({ table, op: "update", ref, patch });
   return true;
 }

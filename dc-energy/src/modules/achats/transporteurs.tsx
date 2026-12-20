@@ -293,8 +293,8 @@ function FournisseurTransportModal({ id }: { id?: string }) {
   const inp = (k: string, placeholder: string) => (
     <input type="text" className="field-input" placeholder={placeholder} value={(f as any)[k] || ""} onChange={set(k)} style={errors[k] ? { borderColor: "var(--red)" } : undefined} />
   );
-  const submit = () => {
-    const err = ftrSubmit({
+  const submit = async () => {
+    const err = await ftrSubmit({
       id, ...f, contratFichier, quitusFichier, pieces, quitusDateExpiration: f.quitusDateExpiration,
     });
     if (err) setErrors(err);
@@ -387,7 +387,9 @@ export async function ftrFileChange(kind: string, input: HTMLInputElement | File
   return draft;
 }
 
-export function ftrSubmit(form: any): Record<string, boolean> | null {
+export async function ftrSubmit(
+  form: any
+): Promise<Record<string, boolean> | null> {
   const nom = (form.nom || "").trim();
   const prenom = (form.prenom || "").trim();
   const rccm = (form.rccm || "").trim();
@@ -412,28 +414,72 @@ export function ftrSubmit(form: any): Record<string, boolean> | null {
 
   if (form.id) {
     const t = findFournisseurTransport(form.id);
-    if (!t) { closeModal(); return null; }
+    if (!t) {
+      closeModal();
+      return null;
+    }
+
     const etaitRejete = t.statut === "rejete";
-    const prev = {
-      nom: t.nom, prenom: t.prenom, rccm: t.rccm, nif: t.nif, banque: t.banque, numeroCompte: t.numeroCompte,
-      email: t.email, contact: t.contact, contratFichier: t.contratFichier, pieces: t.pieces,
-      quitusFichier: t.quitusFichier, quitusDateExpiration: t.quitusDateExpiration, statut: t.statut, controleMotif: t.controleMotif,
+
+    const patch: any = {
+      nom,
+      prenom,
+      rccm,
+      nif,
+      banque,
+      numero_compte: numeroCompte,
+      email,
+      contact,
+      contrat_fichier: form.contratFichier,
+      pieces: form.pieces || [],
+      quitus_fichier: form.quitusFichier,
+      quitus_date_expiration: quitusDate,
     };
-    t.nom = nom; t.prenom = prenom; t.rccm = rccm; t.nif = nif; t.banque = banque; t.numeroCompte = numeroCompte;
-    t.email = email; t.contact = contact; t.contratFichier = form.contratFichier; t.pieces = form.pieces || [];
-    t.quitusFichier = form.quitusFichier; t.quitusDateExpiration = quitusDate;
-    if (etaitRejete) { t.statut = "attente_controle"; t.controleMotif = null; }
+
+    if (etaitRejete) {
+      patch.statut = "attente_controle";
+      patch.controle_motif = null;
+    }
+
     closeModal();
-    toast(etaitRejete ? `Dossier ${nom} corrigé — retransmis au Contrôle Interne.` : `Dossier ${nom} mis à jour.`);
-    commit();
-    dbUpdate("fournisseurs_transport", t.id, {
-      nom: t.nom, prenom: t.prenom, rccm: t.rccm, nif: t.nif, banque: t.banque, numero_compte: t.numeroCompte,
-      email: t.email, contact: t.contact, contrat_fichier: t.contratFichier, pieces: t.pieces,
-      quitus_fichier: t.quitusFichier, quitus_date_expiration: t.quitusDateExpiration,
-      statut: t.statut, controle_motif: t.controleMotif,
-    }, "id").then((ok) => {
-      if (!ok) { Object.assign(t, prev); toast(`Échec — la mise à jour du dossier ${t.nom} n'a pas été enregistrée, réessaie.`); commit(); }
+
+    const ok = await dbUpdate(
+      "fournisseurs_transport",
+      form.id,
+      patch,
+      "id"
+    );
+
+    if (!ok) {
+      toast(`Échec — la mise à jour du dossier ${nom} n'a pas été enregistrée.`);
+      return null;
+    }
+
+    Object.assign(t, {
+      nom,
+      prenom,
+      rccm,
+      nif,
+      banque,
+      numeroCompte,
+      email,
+      contact,
+      contratFichier: form.contratFichier,
+      pieces: form.pieces || [],
+      quitusFichier: form.quitusFichier,
+      quitusDateExpiration: quitusDate,
+      ...(etaitRejete
+        ? { statut: "attente_controle", controleMotif: null }
+        : {}),
     });
+
+    toast(
+      etaitRejete
+        ? `Dossier ${nom} corrigé — retransmis au Contrôle Interne.`
+        : `Dossier ${nom} mis à jour.`
+    );
+
+    commit();
     return null;
   }
 
