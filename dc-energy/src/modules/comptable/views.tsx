@@ -163,9 +163,9 @@ export function ViewComptable_dashboard() {
           <div className="panel"><div className="panel-head"><h3>Alertes</h3></div>
             {alerts.length ? alerts : <AlertItem ic="✓" icCls="ok" tt="Aucune anomalie détectée" ds="Tous les dossiers sont cohérents" />}
           </div>
-          {renderTresoreriePanelInner()}
         </div>
       </div>
+      {renderTresoreriePanelInner()}
     </>
   );
 }

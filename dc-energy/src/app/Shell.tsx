@@ -1026,15 +1026,13 @@ export function Shell() {
       return 0;
     }
     const views = [tab.id, ...(tab.match || [])];
+    if (tab.id === "attente" && dir === "comptable") return badgeCount("badge", dir);
     const fromAlerts = countAlertsForViews(dir, views);
     if (fromAlerts > 0) return fromAlerts;
     // Compteurs menu badge* non entièrement couverts par listAlerts.
     if (tab.id === "anomalies") return badgeCount("badge2", dir);
     if (tab.id === "attente" && dir === "operations") return badgeCount("badge", dir);
     if (tab.id === "attente" && dir === "controle") return alertCount(dir);
-    if (tab.id === "attente" && dir === "comptable") {
-      return Math.max(fromAlerts, badgeCount("badge", dir) + badgeCount("badge3", dir) + badgeCount("badge4", dir));
-    }
     if (tab.id === "factures_clients" || tab.id === "recouvrement_consult") return badgeCount("badge2", dir);
     if (tab.id === "paiements_justificatif") return badgeCount("badge10", dir);
     if (tab.id === "factures_transport" && dir === "achats") return badgeCount("badge11", dir);
