@@ -45,15 +45,15 @@
   --input-bd: rgba(17, 19, 24, .07);
   --header-bg: rgba(243, 244, 247, .66);
   --row-hover: rgba(17, 19, 24, .035);
-  --ambient-blue: rgba(22, 133, 192, .24);
-  --ambient-red: rgba(209, 29, 36, .17);
+  --ambient-blue: rgba(22, 133, 192, .38);
+  --ambient-red: rgba(209, 29, 36, .26);
   --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .055 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
   --page-bg:
     var(--grain),
-    radial-gradient(80vw 80vh at 50% -8%, rgba(64, 130, 240, .32), rgba(120, 170, 250, .16) 46%, transparent 72%),
-    radial-gradient(45vw 70vh at 18% -8%, rgba(227, 38, 45, .09), transparent 70%),
-    radial-gradient(80vw 80vh at 50% 108%, rgba(64, 130, 240, .4), rgba(120, 170, 250, .2) 46%, transparent 72%),
-    radial-gradient(45vw 70vh at 18% 108%, rgba(227, 38, 45, .11), transparent 70%),
+    radial-gradient(80vw 80vh at 50% -8%, rgba(64, 130, 240, .42), rgba(120, 170, 250, .22) 46%, transparent 72%),
+    radial-gradient(45vw 70vh at 18% -8%, rgba(227, 38, 45, .14), transparent 70%),
+    radial-gradient(80vw 80vh at 50% 108%, rgba(64, 130, 240, .5), rgba(120, 170, 250, .26) 46%, transparent 72%),
+    radial-gradient(45vw 70vh at 18% 108%, rgba(227, 38, 45, .16), transparent 70%),
     #f3f4f7;
 }
 
@@ -147,6 +147,34 @@ body::after {
 @keyframes ambient-red-drift {
   from { transform: translate3d(8vw, 10vh, 0) scale(1); }
   to { transform: translate3d(-120vw, -55vh, 0) scale(1.08); }
+}
+@media (max-width: 720px) {
+  body { background-attachment: scroll; }
+  body::before,
+  body::after {
+    width: min(84vw, 480px);
+    filter: blur(52px);
+  }
+  body::before {
+    top: -8vh;
+    left: -26vw;
+    animation-name: ambient-blue-drift-mobile;
+    animation-duration: 18s;
+  }
+  body::after {
+    right: -26vw;
+    bottom: -8vh;
+    animation-name: ambient-red-drift-mobile;
+    animation-duration: 20s;
+  }
+  @keyframes ambient-blue-drift-mobile {
+    from { transform: translate3d(-10vw, -4vh, 0) scale(.9); }
+    to { transform: translate3d(88vw, 42vh, 0) scale(1.05); }
+  }
+  @keyframes ambient-red-drift-mobile {
+    from { transform: translate3d(8vw, 8vh, 0) scale(1); }
+    to { transform: translate3d(-88vw, -42vh, 0) scale(1.08); }
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   body::before,
