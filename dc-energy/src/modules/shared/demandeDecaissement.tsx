@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Check, Paperclip, X } from "lucide-react";
-import { EmptyRow, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import { DATA, commit, currentFiliale, scoped, useData } from "@/store/data";
 import { currentPerson, currentPersonIdentity, currentProfile, currentRole } from "@/store/session";
 import { dbUpdate, insertAvecRefUnique, sb } from "@/lib/db";
@@ -381,7 +381,7 @@ function ViewDemandeDecaissement({ mode }: { mode: "new" | "others" }) {
         </div>
         <div style={{ marginBottom: 14 }}>
           <div className="field-label">Montant demandé (GNF) *</div>
-          <input className="field-input" type="text" inputMode="decimal" value={montant} onChange={(event) => { setMontant(event.target.value); setErrors((previous) => ({ ...previous, montant: false })); }} style={errors.montant ? { borderColor: "var(--red)" } : undefined} placeholder="Ex. 1 500 000" />
+          <MoneyInput className="field-input" inputMode="decimal" value={montant} onValueChange={(value) => { setMontant(value); setErrors((previous) => ({ ...previous, montant: false })); }} style={errors.montant ? { borderColor: "var(--red)" } : undefined} placeholder="Ex. 1 500 000" />
         </div>
         <div style={{ marginBottom: 14 }}>
           <div className="field-label">Raison de la demande *</div>

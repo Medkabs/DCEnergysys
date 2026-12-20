@@ -15,7 +15,7 @@ import {
 import { buildRole, DIRECTION_LABELS, ROLES_DISPONIBLES } from "@/store/roles";
 import type { Department, PositionLevel } from "@/types/auth";
 import { toast, openModal, closeModal, Modal, promptDialog, confirmDialog } from "@/lib/ui";
-import { TableWrap, EmptyRow, AsyncButton, Kpi, KpiGrid, Panel } from "@/components/kit";
+import { TableWrap, EmptyRow, AsyncButton, Kpi, KpiGrid, MoneyInput, Panel } from "@/components/kit";
 import { ViewPilotage } from "./pilotage";
 import { ViewAdminBoard } from "@/modules/roleDashboards";
 
@@ -796,12 +796,10 @@ function AdminCreateEmployeeModal({ comptes }: { comptes: any[] }) {
       />
 
       <label className="field-label">Salaire de base</label>
-      <input
-        type="number"
-        min="0"
+      <MoneyInput
         className="field-input"
         value={draft.salaireBase}
-        onChange={(e) => set("salaireBase", e.target.value)}
+        onValueChange={(value) => set("salaireBase", value)}
       />
 
       <label className="field-label">Type de contrat</label>

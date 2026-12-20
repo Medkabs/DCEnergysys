@@ -1,7 +1,8 @@
 /* Reusable building blocks. They render the shared CSS classes (panel, kpi, field-input, …). */
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { Inbox, LayoutGrid, List, Loader2, Upload } from "lucide-react";
 import { uploadAttachment, PJ, ACCEPT_DOCUMENTS } from "@/lib/documents";
+import { formatMoneyInputValue, normalizeMoneyInputValue } from "@/lib/format";
 
 export function Panel(props: { title?: ReactNode; count?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string; style?: CSSProperties; sub?: ReactNode }) {
   return (
@@ -42,6 +43,69 @@ export function Kpi(props: { label: ReactNode; value: ReactNode; sub?: ReactNode
       <div className={`val ${props.tone === "danger" ? "danger" : ""}`}>{props.value}</div>
       {props.sub ? <div className="sub">{props.sub}</div> : null}
     </div>
+  );
+}
+
+type MoneyInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "type" | "value"> & {
+  value?: string | number | null;
+  onValueChange: (value: string) => void;
+};
+
+function moneyInputCaret(formatted: string, valueBeforeCaret: string): number {
+  const sign = valueBeforeCaret.startsWith("-") ? 1 : 0;
+  const separator = valueBeforeCaret.indexOf(".");
+  const integer = separator < 0 ? valueBeforeCaret : valueBeforeCaret.slice(0, separator);
+  const integerDigits = integer.replace(/\D/g, "").length;
+  let position = sign;
+  let seen = 0;
+  while (position < formatted.length && seen < integerDigits) {
+    if (/\d/.test(formatted[position])) seen++;
+    position++;
+  }
+  if (separator >= 0) {
+    const decimalPosition = formatted.indexOf(",");
+    if (decimalPosition >= 0) {
+      position = decimalPosition + 1;
+      const fractionDigits = valueBeforeCaret.slice(separator + 1).replace(/\D/g, "").length;
+      seen = 0;
+      while (position < formatted.length && seen < fractionDigits) {
+        if (/\d/.test(formatted[position])) seen++;
+        position++;
+      }
+    }
+  }
+  return position;
+}
+
+export function MoneyInput({ value, onValueChange, inputMode = "numeric", ...props }: MoneyInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pendingCaret = useRef<number | null>(null);
+  const [editVersion, setEditVersion] = useState(0);
+  const displayValue = formatMoneyInputValue(value);
+
+  useLayoutEffect(() => {
+    const position = pendingCaret.current;
+    if (position == null) return;
+    inputRef.current?.setSelectionRange(position, position);
+    pendingCaret.current = null;
+  }, [displayValue, editVersion]);
+
+  return (
+    <input
+      {...props}
+      ref={inputRef}
+      type="text"
+      inputMode={inputMode}
+      value={displayValue}
+      onChange={(event) => {
+        const input = event.currentTarget;
+        const value = normalizeMoneyInputValue(input.value);
+        const valueBeforeCaret = normalizeMoneyInputValue(input.value.slice(0, input.selectionStart ?? input.value.length));
+        pendingCaret.current = moneyInputCaret(formatMoneyInputValue(value), valueBeforeCaret);
+        setEditVersion((version) => version + 1);
+        onValueChange(value);
+      }}
+    />
   );
 }
 

@@ -6,7 +6,7 @@ import { Modal, closeModal, openModal, toast } from "@/lib/ui";
 import { PJ } from "@/lib/documents";
 import { fmtGNF } from "@/lib/format";
 import { controleSeuilsCommande } from "@/store/clientSettings";
-import { FileDrop } from "@/components/kit";
+import { FileDrop, MoneyInput } from "@/components/kit";
 import { SectionVisasVerrouilles } from "@/components/SectionVisasVerrouilles";
 import { transporteurBloque } from "@/modules/achats";
 import { transporteurDepasseSeuil, transporteurNbIncidents } from "@/modules/dg";
@@ -427,7 +427,7 @@ function CommandeClientEditModal({ idOrRef }: { idOrRef: string }) {
       <textarea className="field-input" rows={2} value={f.description} onChange={set("description")} />
       <div className="r-grid" style={{ gap: 10 }}>
         <div><label className="field-label">Quantité</label><input type="text" className="field-input" value={f.quantite} onChange={set("quantite")} /></div>
-        <div><label className="field-label">Montant (GNF)</label><input type="text" className="field-input" value={f.montant} onChange={set("montant")} /></div>
+        <div><label className="field-label">Montant (GNF)</label><MoneyInput className="field-input" value={f.montant} onValueChange={(montant) => setF({ ...f, montant })} /></div>
       </div>
       {c.type === "produit" ? (
         <>

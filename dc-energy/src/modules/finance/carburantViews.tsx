@@ -10,7 +10,7 @@ import { FILIALE } from "@/lib/config";
 import { dbUpdate } from "@/lib/db";
 import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { fmtGNF, fmtLitres, uid } from "@/lib/format";
-import { Panel, EmptyRow, Field, TableWrap, Kpi, KpiGrid, AsyncButton } from "@/components/kit";
+import { Panel, EmptyRow, Field, MoneyInput, TableWrap, Kpi, KpiGrid, AsyncButton } from "@/components/kit";
 import { regimeLabel } from "@/lib/statuts";
 import {
   passifAvantFacture, prevoirFacturesPartenaires, regimesActifs, suggestionGaranties,
@@ -209,7 +209,7 @@ function ProformaModal() {
     >
       <Field label="Référence proforma"><input className="field-input" value={s.ref} onChange={(e) => upd({ ref: e.target.value })} placeholder="PF-SONAP-…" /></Field>
       <Field label="Date"><input className="field-input" value={s.date} onChange={(e) => upd({ date: e.target.value })} /></Field>
-      <Field label="Montant (GNF)"><input className="field-input" inputMode="numeric" value={s.montant} onChange={(e) => upd({ montant: e.target.value.replace(/\D/g, "") })} /></Field>
+      <Field label="Montant (GNF)"><MoneyInput className="field-input" value={s.montant} onValueChange={(montant) => upd({ montant })} /></Field>
       <Field label="Quantité (litres)"><input className="field-input" inputMode="numeric" value={s.quantite} onChange={(e) => upd({ quantite: e.target.value.replace(/\D/g, "") })} /></Field>
       <Field label="Produit">
         <select className="field-input" value={s.produit} onChange={(e) => upd({ produit: e.target.value })}>

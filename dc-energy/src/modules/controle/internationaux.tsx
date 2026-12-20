@@ -8,7 +8,7 @@ import { ACCEPT_DOCUMENTS, PJ, uploadAttachment } from "@/lib/documents";
 import { fmtGNF, todayISOGuinee, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
 import { statutLabel } from "@/lib/statuts";
-import { EmptyRow, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import { archiverSuppression, controleNePeutPasDecider, logValidation } from "@/modules/manuel/manuelViews";
 
 type Intl = {
@@ -215,7 +215,7 @@ function RechercheModal() {
         <input className="field-input" placeholder="Article (pour la base de prix)" value={article} onChange={(e) => setArticle(e.target.value)} />
         <input className="field-input" placeholder="Devise" value={devise} onChange={(e) => setDevise(e.target.value)} />
         <input className="field-input" placeholder="Incoterm" value={incoterm} onChange={(e) => setIncoterm(e.target.value)} />
-        <input className="field-input" placeholder="Taux de change (GNF pour 1 unité)" value={taux} onChange={(e) => setTaux(e.target.value)} />
+        <MoneyInput className="field-input" inputMode="decimal" placeholder="Taux de change (GNF pour 1 unité)" value={taux} onValueChange={setTaux} />
       </div>
       <div className="rowsub" style={{ margin: "12px 0 6px", fontWeight: 700 }}>Offres reçues</div>
       {fournisseurs.length === 0 ? <div className="rowsub" style={{ color: "var(--red-dark)" }}>Aucun fournisseur international visé par le Contrôle Interne.</div> : null}
@@ -226,7 +226,7 @@ function RechercheModal() {
             <option value="">Fournisseur</option>
             {fournisseurs.map((f) => <option key={f.id} value={f.nom}>{f.nom}</option>)}
           </select>
-          <input className="field-input" placeholder="Montant" value={o.montant} onChange={(e) => setOffres(offres.map((x, j) => (j === i ? { ...x, montant: e.target.value } : x)))} />
+          <MoneyInput className="field-input" inputMode="decimal" placeholder="Montant" value={o.montant} onValueChange={(montant) => setOffres(offres.map((x, j) => (j === i ? { ...x, montant } : x)))} />
           <input className="field-input" style={{ maxWidth: 80 }} value={o.devise} onChange={(e) => setOffres(offres.map((x, j) => (j === i ? { ...x, devise: e.target.value } : x)))} />
           <input className="field-input" style={{ maxWidth: 80 }} value={o.incoterm} onChange={(e) => setOffres(offres.map((x, j) => (j === i ? { ...x, incoterm: e.target.value } : x)))} />
         </div>
@@ -385,7 +385,7 @@ function FactureModal({ commandeId }: { commandeId: string }) {
     <Modal title={`Facture reçue — ${c.ref}`} sub={`${c.fournisseur} · commande ${c.montant.toLocaleString("fr-FR")} ${c.devise}`} width={480}
       footer={<><button className="btn ghost" onClick={closeModal}>Annuler</button><button className="btn gold" disabled={busy} onClick={() => void submit()}>Transmettre</button></>}>
       <input className="field-input" placeholder="N° de facture" value={numero} onChange={(e) => setNumero(e.target.value)} style={{ marginBottom: 8 }} />
-      <input className="field-input" placeholder={`Montant (${c.devise})`} value={montant} onChange={(e) => setMontant(e.target.value)} style={{ marginBottom: 8 }} />
+      <MoneyInput className="field-input" inputMode="decimal" placeholder={`Montant (${c.devise})`} value={montant} onValueChange={setMontant} style={{ marginBottom: 8 }} />
       <input type="file" accept={ACCEPT_DOCUMENTS} onChange={(e) => setFile(e.target.files?.[0] || null)} />
     </Modal>
   );

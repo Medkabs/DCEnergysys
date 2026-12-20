@@ -14,7 +14,7 @@ import {
 } from "@/lib/sageImport";
 import { fmtGNF, uid, todayISOGuinee } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
-import { EmptyRow, Kpi, KpiGrid, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, Kpi, KpiGrid, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import { supprimerDeCollection, PickFile } from "./helpers";
 import { DelaiCI, controleNePeutPasDecider, logValidation } from "@/modules/manuel/manuelViews";
 
@@ -70,7 +70,7 @@ function BanqueFormModal({ cfg }: { cfg: BanqueFormConfig }) {
       <label className="field-label">{cfg.numeroLabel}</label>
       <input type="text" className="field-input" placeholder={cfg.numeroPh} value={v.numero} onChange={set("numero")} />
       <label className="field-label">Montant (GNF)</label>
-      <input type="text" className="field-input" placeholder={cfg.montantPh} value={v.montant} onChange={set("montant")} />
+      <MoneyInput className="field-input" placeholder={cfg.montantPh} value={v.montant} onValueChange={(montant) => setV({ ...v, montant })} />
       <div className="r-grid" style={{ gap: 10 }}>
         <div><label className="field-label">Banque émettrice</label><input type="text" className="field-input" placeholder={cfg.banqueEmPh} value={v.banqueEmettrice} onChange={set("banqueEmettrice")} /></div>
         <div><label className="field-label">Banque bénéficiaire</label><input type="text" className="field-input" placeholder={cfg.banqueBenPh} value={v.banqueBeneficiaire} onChange={set("banqueBeneficiaire")} /></div>

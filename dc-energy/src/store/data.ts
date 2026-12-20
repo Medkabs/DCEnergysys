@@ -267,6 +267,21 @@ async function load(table: string, order = "created_at", ascending = true) {
   return r.data || [];
 }
 
+export async function refreshFournisseursTransport(): Promise<boolean> {
+  const { data, error } = await dbSelect("fournisseurs_transport", { order: "created_at", ascending: true });
+  if (error) {
+    console.error(`[fournisseurs_transport] failed to refresh: ${error.message}`);
+    return false;
+  }
+  if (!Array.isArray(data)) {
+    console.error("[fournisseurs_transport] refresh returned no rows");
+    return false;
+  }
+  DATA.fournisseursTransport = data.map(M.fromDbFournisseurTransport);
+  commit();
+  return true;
+}
+
 /** Loads every DC Energy table. Equivalent of the original loadFromSupabase(), scoped to DC Energy. */
 export async function loadAll(): Promise<boolean> {
   const notificationsRequest = ++notificationsLoadSequence;

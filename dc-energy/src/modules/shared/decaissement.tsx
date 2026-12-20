@@ -6,6 +6,7 @@ import { dbInsert, dbUpdate, insertAvecRefUnique } from "@/lib/db";
 import { prevenirDG } from "@/lib/notifierDG";
 import { canRequestDeletion, submitDeletionRequest } from "@/lib/deletionRequests";
 import { Modal, closeModal, openModal, promptDialog, toast } from "@/lib/ui";
+import { MoneyInput } from "@/components/kit";
 import { PJ, parsePJ, pjLabelHtml, printHtml, uploadAttachment, ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { escapeHtml, fmtGNF, todayISOGuinee, uid } from "@/lib/format";
 import { createDraftStore } from "./draftStore";
@@ -146,7 +147,7 @@ function RenseignerMontantDecaissementModal({ id }: { id: string }) {
         <button className="btn gold" onClick={() => comptableRenseignerMontantDecaissement(id, montant)}>Enregistrer</button>
       </>}>
       <label className="field-label" style={{ marginTop: 10, display: "block" }}>Montant (GNF) <span style={{ color: "var(--red)" }}>*</span></label>
-      <input type="text" inputMode="numeric" className="field-input" placeholder="0" style={{ marginBottom: 4 }} value={montant} onChange={(e) => setMontant(e.target.value)} autoFocus />
+      <MoneyInput className="field-input" placeholder="0" style={{ marginBottom: 4 }} value={montant} onValueChange={setMontant} autoFocus />
       <div className="rowsub">Le demandeur n'a pas indiqué de montant — à compléter par la Comptabilité avant confirmation.</div>
     </Modal>
   );

@@ -48,6 +48,30 @@ export function parseMontant(v: any): number {
   return parseInt(String(v ?? "").replace(/\D/g, ""), 10) || 0;
 }
 
+export function normalizeMoneyInputValue(value: unknown): string {
+  let input = String(value ?? "").replace(/[\s\u00a0\u202f]/g, "");
+  const sign = input.startsWith("-") ? "-" : "";
+  input = input.replace(/-/g, "").replace(/[^\d.,]/g, "");
+  if (/^\d{1,3}(?:[.,]\d{3})+$/.test(input)) return sign + input.replace(/\D/g, "");
+
+  const separator = Math.max(input.lastIndexOf("."), input.lastIndexOf(","));
+  if (separator < 0) return sign + input.replace(/\D/g, "");
+  const integer = input.slice(0, separator).replace(/\D/g, "");
+  const fraction = input.slice(separator + 1).replace(/\D/g, "");
+  return sign + integer + (fraction || separator === input.length - 1 ? `.${fraction}` : "");
+}
+
+export function formatMoneyInputValue(value: unknown): string {
+  const normalized = normalizeMoneyInputValue(value);
+  const sign = normalized.startsWith("-") ? "-" : "";
+  const unsigned = sign ? normalized.slice(1) : normalized;
+  const separator = unsigned.indexOf(".");
+  const integer = separator < 0 ? unsigned : unsigned.slice(0, separator);
+  const fraction = separator < 0 ? "" : unsigned.slice(separator + 1);
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f");
+  return sign + grouped + (separator < 0 ? "" : `,${fraction}`);
+}
+
 export function numberToFrenchWords(n: number): string {
   n = Math.round(n);
   if (n === 0) return "zéro";

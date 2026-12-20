@@ -7,7 +7,7 @@ import { DATA, commit, persistProcedureState, useData } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
 import { Modal, closeModal, openModal, promptDialog, toast } from "@/lib/ui";
 import { fmtGNF, todayISOGuinee } from "@/lib/format";
-import { Empty, Kpi, KpiGrid, Panel, TableWrap } from "@/components/kit";
+import { Empty, Kpi, KpiGrid, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import { logValidation } from "@/modules/manuel/manuelViews";
 import {
   ETAT_LABEL, KIND_LABEL, collectSorties, etatSortie, refuserSortie, resoumettreSortie, sortieValidee,
@@ -172,7 +172,7 @@ function NouvelleSortieCaisseModal() {
       </>}>
       <div className="field"><label className="field-label">Libellé (pièce obligatoire)</label><input className="field-input" value={libelle} onChange={(e) => setLibelle(e.target.value)} /></div>
       <div className="field"><label className="field-label">Bénéficiaire</label><input className="field-input" value={benef} onChange={(e) => setBenef(e.target.value)} /></div>
-      <div className="field"><label className="field-label">Montant (GNF)</label><input className="field-input" inputMode="numeric" value={montant} onChange={(e) => setMontant(e.target.value)} /></div>
+      <div className="field"><label className="field-label">Montant (GNF)</label><MoneyInput className="field-input" value={montant} onValueChange={setMontant} /></div>
     </Modal>
   );
 }

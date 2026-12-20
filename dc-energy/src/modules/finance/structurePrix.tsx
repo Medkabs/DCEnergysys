@@ -4,7 +4,7 @@ import { DATA, commit, useData, saveSetting } from "@/store/data";
 import { dbInsert, dbUpdate } from "@/lib/db";
 import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { fmtGNF2, uid } from "@/lib/format";
-import { Panel, EmptyRow, Field, TableWrap } from "@/components/kit";
+import { Panel, EmptyRow, Field, MoneyInput, TableWrap } from "@/components/kit";
 
 let structurePrixFilter = "";
 let structurePrixTab: "transport" | "carburant" = "transport";
@@ -271,7 +271,7 @@ function TarifNouveauModal() {
         <datalist id="fin-depots-existants">{depots.map((d) => <option key={d} value={d} />)}</datalist>
       </Field>
       <Field label="Destination"><input type="text" className="field-input" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Ex : Kindia" /></Field>
-      <Field label="Prix / litre (GNF)"><input type="text" className="field-input" value={prixTxt} onChange={(e) => setPrixTxt(e.target.value)} placeholder="Ex : 185" /></Field>
+      <Field label="Prix / litre (GNF)"><MoneyInput className="field-input" value={prixTxt} onValueChange={setPrixTxt} placeholder="Ex : 185" /></Field>
     </Modal>
   );
 }
@@ -306,7 +306,7 @@ function ForfaitNouveauModal() {
   return (
     <Modal title="Nouveau forfait par catégorie" footer={footer(submit)}>
       <Field label="Catégorie"><input type="text" className="field-input" value={cat} onChange={(e) => setCat(e.target.value)} placeholder="Ex : Export Kamsar" /></Field>
-      <Field label="Prix / litre (GNF)"><input type="text" className="field-input" value={prixTxt} onChange={(e) => setPrixTxt(e.target.value)} placeholder="Ex : 210" /></Field>
+      <Field label="Prix / litre (GNF)"><MoneyInput className="field-input" value={prixTxt} onValueChange={setPrixTxt} placeholder="Ex : 210" /></Field>
     </Modal>
   );
 }
@@ -325,7 +325,7 @@ function PrixEditModal({ title, sub, initial, onSave }: { title: string; sub?: s
   return (
     <Modal title={title} sub={sub} footer={footer(submit)}>
       <Field label="Prix / litre (GNF)">
-        <input type="text" className="field-input" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
+        <MoneyInput className="field-input" value={v} onValueChange={setV} onKeyDown={(e) => { if (e.key === "Enter") submit(); }} />
       </Field>
     </Modal>
   );

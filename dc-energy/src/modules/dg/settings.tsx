@@ -21,6 +21,7 @@ import { canEditDomainSettings, currentIsDirector } from "@/store/positionAccess
 import { envoyerAuxRoles } from "@/app/Messagerie";
 import { renderParametresGroupePanel } from "@/modules/comptable/tresorerie";
 import { ViewRH_parametres } from "@/modules/sgrh/rh";
+import { MoneyInput } from "@/components/kit";
 
 function roleLabelCourt(role: string) {
   if (role === "dg") return "DG";
@@ -47,7 +48,9 @@ function FieldNum({ label, value, onChange, hint, disabled }: { label: string; v
   return (
     <div className="field" style={{ flex: 1, minWidth: "min(220px, 100%)", maxWidth: 360 }}>
       <label className="field-label">{label}</label>
-      <input type="text" className="field-input" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+      {label.includes("GNF")
+        ? <MoneyInput className="field-input" value={value} disabled={disabled} onValueChange={onChange} />
+        : <input type="text" className="field-input" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />}
       {hint ? <div className="rowsub" style={{ marginTop: 4 }}>{hint}</div> : null}
     </div>
   );

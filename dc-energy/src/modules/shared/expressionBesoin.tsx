@@ -7,7 +7,7 @@ import { promptDialog, toast } from "@/lib/ui";
 import { printHtml } from "@/lib/documents";
 import { escapeHtml, fmtGNF, todayISOGuinee, uid } from "@/lib/format";
 import { CATEGORIES, CATEGORIES_RESERVEES_ROLE, demandeStatutDetaille, demandeStatutDetailleClass } from "@/lib/statuts";
-import { EmptyRow, FileDrop, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, FileDrop, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import { PJ } from "@/lib/documents";
 import { createDraftStore } from "./draftStore";
 
@@ -302,16 +302,13 @@ export function ViewExpressionBesoin({ showTracking = true }: { showTracking?: b
               </div>
               <div>
                 <div className="field-label">Taux de change (GNF) {req(err.tauxChange)}</div>
-                <input
-                  type="number"
+                <MoneyInput
                   className="field-input"
                   style={errStyle(err.tauxChange)}
                   placeholder="Ex : 10400"
-                  min="0"
-                  step="any"
                   inputMode="decimal"
                   value={ebDraft.tauxChange || ""}
-                  onChange={(e) => ebSetField("tauxChange", e.target.value)}
+                  onValueChange={(value) => ebSetField("tauxChange", value)}
                 />
                 {err.tauxChange ? (
                   <div style={{ color: "var(--red)", fontSize: 12, marginTop: 5 }}>
@@ -386,14 +383,13 @@ export function ViewExpressionBesoin({ showTracking = true }: { showTracking?: b
         {ebDraft.typeAchat === "international" ? (
           <div style={{ marginBottom: 14 }}>
             <div className="field-label">Montant estimatif dans la devise fournisseur {req(err.montantDevise)}</div>
-            <input
-              type="text"
-              inputMode="decimal"
+            <MoneyInput
               className="field-input"
+              inputMode="decimal"
               style={errStyle(err.montantDevise)}
               placeholder="Ex : 1 250,50"
               value={ebDraft.montantDevise || ""}
-              onChange={(e) => ebSetField("montantDevise", e.target.value)}
+              onValueChange={(value) => ebSetField("montantDevise", value)}
             />
             {err.montantDevise ? (
               <div style={{ color: "var(--red)", fontSize: 12, marginTop: 5 }}>
@@ -414,14 +410,13 @@ export function ViewExpressionBesoin({ showTracking = true }: { showTracking?: b
         ) : (
           <div style={{ marginBottom: 14 }}>
             <div className="field-label">Montant estimatif (GNF) {req(err.montantDevise)}</div>
-            <input
-              type="text"
-              inputMode="decimal"
+            <MoneyInput
               className="field-input"
+              inputMode="decimal"
               style={errStyle(err.montantDevise)}
               placeholder="Ex : 10 400 000"
               value={ebDraft.montantDevise || ""}
-              onChange={(e) => ebSetField("montantDevise", e.target.value)}
+              onValueChange={(value) => ebSetField("montantDevise", value)}
             />
             {err.montantDevise ? (
               <div style={{ color: "var(--red)", fontSize: 12, marginTop: 5 }}>

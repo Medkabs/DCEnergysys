@@ -10,7 +10,7 @@ import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
 import { closeModal, confirmerSuppression, Modal, openErrorBanner, toast } from "@/lib/ui";
 import { fmtGNF, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
-import { EmptyRow, Field, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, Field, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import {
   PHASE_STATUT_LABELS, PROJET_STATUT_LABELS, avancementPhase, avancementProjet, buildPhasesFromTemplate,
   coutsEngagesProjet, findProjetExtension, projetEnRetard, projetStatutBadge, syncPhaseFromEtapes,
@@ -149,7 +149,9 @@ export function ViewProjetsMarches_nouveauProjet() {
   const d = projetDraft, err = d.errors || {};
   const names = profileNamesById();
   const members = departmentMemberIds(true);
-  const input = (key: string, placeholder: string) => (
+  const input = (key: string, placeholder: string) => key === "budgetPrevisionnel" ? (
+    <MoneyInput className="field-input" style={err[key] ? { borderColor: "var(--red)" } : undefined} placeholder={placeholder} value={d[key] || ""} onValueChange={(value) => projetSetField(key, value)} />
+  ) : (
     <input type="text" className="field-input" style={err[key] ? { borderColor: "var(--red)" } : undefined} placeholder={placeholder} value={d[key] || ""} onChange={(e) => projetSetField(key, e.target.value)} />
   );
   return (
@@ -435,7 +437,7 @@ function ProjetEditModal({ idOrRef }: { idOrRef: any }) {
       <ModalLabel>Description</ModalLabel>
       <textarea className="field-input" rows={2} value={v.description} onChange={set("description")} />
       <ModalLabel>Budget prévisionnel (GNF)</ModalLabel>
-      <input type="text" className="field-input" value={v.budgetPrevisionnel} onChange={set("budgetPrevisionnel")} />
+      <MoneyInput className="field-input" value={v.budgetPrevisionnel} onValueChange={(budgetPrevisionnel) => setV({ ...v, budgetPrevisionnel })} />
       <div className="r-grid" style={{ gap: 10 }}>
         <div><ModalLabel>Date de début</ModalLabel><input type="text" className="field-input" value={v.dateDebut} onChange={set("dateDebut")} /></div>
         <div><ModalLabel>Date de fin prévue</ModalLabel><input type="text" className="field-input" value={v.dateFinPrevue} onChange={set("dateFinPrevue")} /></div>

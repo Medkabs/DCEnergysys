@@ -6,6 +6,7 @@ import { dbUpdate } from "@/lib/db";
 import { Modal, closeModal, openModal, toast } from "@/lib/ui";
 import { PJ, uploadAttachment, ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { fmtGNF } from "@/lib/format";
+import { MoneyInput } from "@/components/kit";
 import { CATEGORIES, paiementLiePourDemande } from "@/lib/statuts";
 import { getAppConfig } from "@/store/appConfig";
 import { currentIsDirector, requireDirector } from "@/store/positionAccess";
@@ -81,7 +82,7 @@ function ConsultationModal({ demandeId }: { demandeId: any }) {
               {s.factureFichier ? <span className="rowsub"><PJ value={s.factureFichier} /></span> : <span className="rowsub" style={{ color: "var(--text-2)" }}>Aucune facture jointe</span>}
             </div>
             <div className="r-grid" style={{ gap: 8, marginBottom: 8 }}>
-              <div><label style={lbl11}>Montant (GNF)</label><input type="number" className="field-input" value={s.montant || ""} placeholder="Ex : 4500000" onChange={(e) => setSlot(i, { montant: e.target.value })} /></div>
+              <div><label style={lbl11}>Montant (GNF)</label><MoneyInput className="field-input" value={s.montant || ""} placeholder="Ex : 4500000" onValueChange={(montant) => setSlot(i, { montant })} /></div>
               <div><label style={lbl11}>Délai de livraison</label><input type="text" className="field-input" value={s.delai || ""} placeholder="Ex : 7 jours" onChange={(e) => setSlot(i, { delai: e.target.value })} /></div>
             </div>
             <div className="r-grid" style={{ gap: 8, marginBottom: 8 }}>
@@ -220,7 +221,7 @@ function ModifierFactureDemandeModal({ demandeId }: { demandeId: any }) {
       <div className="form-row-2">
         <div style={{ flex: 1 }}>
           <div className="field-label">Montant (GNF)</div>
-          <input className="field-input" type="number" value={f.montant} style={{ marginBottom: 10 }} onChange={(e) => set("montant", e.target.value)} />
+          <MoneyInput className="field-input" value={f.montant} style={{ marginBottom: 10 }} onValueChange={(montant) => set("montant", montant)} />
         </div>
         <div style={{ flex: 1 }}>
           <div className="field-label">Date de besoin</div>
@@ -253,7 +254,7 @@ function ModifierFactureDemandeModal({ demandeId }: { demandeId: any }) {
           <div className="field-label">Fournisseur</div>
           <input className="field-input" value={f.offre.fournisseur} style={{ marginBottom: 8 }} onChange={(e) => setOffre("fournisseur", e.target.value)} />
           <div className="form-row-2">
-            <div style={{ flex: 1 }}><div className="field-label">Montant retenu (GNF)</div><input className="field-input" type="number" value={f.offre.montant} style={{ marginBottom: 8 }} onChange={(e) => setOffre("montant", e.target.value)} /></div>
+            <div style={{ flex: 1 }}><div className="field-label">Montant retenu (GNF)</div><MoneyInput className="field-input" value={f.offre.montant} style={{ marginBottom: 8 }} onValueChange={(montant) => setOffre("montant", montant)} /></div>
             <div style={{ flex: 1 }}><div className="field-label">Délai</div><input className="field-input" value={f.offre.delai} style={{ marginBottom: 8 }} onChange={(e) => setOffre("delai", e.target.value)} /></div>
           </div>
           <div className="field-label">Modalités de paiement</div>

@@ -5,7 +5,7 @@ import { envoyerAuxRoles } from "@/app/Messagerie";
 import { toast } from "@/lib/ui";
 import { fmtGNF, fmtM, parseFrenchDateSort } from "@/lib/format";
 import { CatTag } from "@/lib/statuts";
-import { EmptyRow, TableWrap } from "@/components/kit";
+import { EmptyRow, MoneyInput, TableWrap } from "@/components/kit";
 import { supprimerAutorisationPaiement } from "./paiements";
 
 const parseMontant = (v: any) => parseFloat(String(v).replace(/[^\d,.\-]/g, "").replace(",", ".")) || 0;
@@ -329,8 +329,8 @@ function SoldeOuvertureBanques() {
           </div>
           {canEdit ? (
             <div className="row wrap" style={{ gap: 8 }}>
-              <input className="field-input" type="text" inputMode="decimal" value={solde} disabled={busy}
-                onChange={(event) => setSolde(event.target.value)} placeholder="Solde bancaire total (GNF)" />
+              <MoneyInput className="field-input" inputMode="decimal" value={solde} disabled={busy}
+                onValueChange={setSolde} placeholder="Solde bancaire total (GNF)" />
               <button className="btn gold" type="button" disabled={busy} onClick={() => void enregistrer()}>
                 {busy ? "Enregistrement..." : "Enregistrer le solde"}
               </button>
@@ -451,12 +451,12 @@ function ParametresPanel() {
       <div style={{ display: "flex", gap: 24, flexWrap: "wrap", marginBottom: 12 }}>
         <div style={{ maxWidth: 320, flex: "1 1 220px", minWidth: "min(220px, 100%)" }}>
           <div className="field-label">Référence de trésorerie pour le tableau de bord (GNF)</div>
-          <input type="text" className="field-input" value={tresorerie} disabled={!editable} onChange={(e) => setTresorerie(e.target.value)} placeholder="Ex : 250000000" />
+          <MoneyInput className="field-input" value={tresorerie} disabled={!editable} onValueChange={setTresorerie} placeholder="Ex : 250000000" />
           <div className="rowsub" style={{ marginTop: 4 }}>Valeur de référence utilisée par les indicateurs du tableau de bord; les soldes comptables détaillés sont calculés séparément à partir des ouvertures caisse et banques.</div>
         </div>
         <div style={{ maxWidth: 320, flex: "1 1 220px", minWidth: "min(220px, 100%)" }}>
           <div className="field-label">Objectif de chiffre d'affaires mensuel (GNF)</div>
-          <input type="text" className="field-input" value={caObjectif} disabled={!editable} onChange={(e) => setCaObjectif(e.target.value)} placeholder="Ex : 500000000" />
+          <MoneyInput className="field-input" value={caObjectif} disabled={!editable} onValueChange={setCaObjectif} placeholder="Ex : 500000000" />
           <div className="rowsub" style={{ marginTop: 4 }}>Sert au calcul du "% de l'objectif" affiché sur le CA.</div>
         </div>
       </div>

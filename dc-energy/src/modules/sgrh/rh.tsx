@@ -13,7 +13,7 @@ import { DIRECTION_LABELS, POSITION_LABELS } from "@/store/roles";
 import type { Department, PositionLevel } from "@/types/auth";
 import { compteExistantPourEmploye, openCreateEmployeeAccountModal } from "@/modules/dg/admin";
 import { ouvrirFicheEmploye } from "./effectifs";
-import { Panel, KpiGrid, Kpi, EmptyRow, Field, Grid, TableWrap, AsyncButton, StatRow } from "@/components/kit";
+import { Panel, KpiGrid, Kpi, EmptyRow, Field, Grid, MoneyInput, TableWrap, AsyncButton, StatRow } from "@/components/kit";
 import { createStore } from "./store";
 import { supprimerSG } from "./sg";
 import { DelaiCI, controleNePeutPasDecider, logValidation } from "@/modules/manuel/manuelViews";
@@ -474,7 +474,7 @@ function EmployeEditModal({ id }: { id: string }) {
           <input type="date" className="field-input" value={dateEmbauche} onChange={(ev) => setDateEmbauche(ev.target.value)} />
         </Field>
         <Field label="Salaire de base (GNF)">
-          <input type="text" className="field-input" value={salaire} onChange={(ev) => setSalaire(ev.target.value)} />
+          <MoneyInput className="field-input" value={salaire} onValueChange={setSalaire} />
         </Field>
       </Grid>
     </Modal>
@@ -953,7 +953,7 @@ export function ViewRH_nouveauDossier() {
           <input type="date" className="field-input" value={d.dateFinEssai || ""} onChange={(e) => empDraft.set({ dateFinEssai: e.target.value })} />
         </Field>
         <Field label="Salaire de base (GNF)" required={!!err.salaireBase} error={!!err.salaireBase}>
-          <input type="text" className="field-input" placeholder="Ex : 3500000" value={d.salaireBase} onChange={(e) => empDraft.set({ salaireBase: e.target.value })} />
+          <MoneyInput className="field-input" placeholder="Ex : 3500000" value={d.salaireBase} onValueChange={(salaireBase) => empDraft.set({ salaireBase })} />
         </Field>
       </Grid>
       <button className="btn gold" onClick={() => void empSubmit()}>Créer le dossier</button>
@@ -2159,9 +2159,9 @@ export function ViewRH_paie() {
           <input type="text" className="field-input" placeholder="Mois (ex: 2026-09)" value={st.mois} onChange={(e) => paieState.set({ mois: e.target.value })} />
         </div>
         <div className="r-grid" style={{ gap: 10, marginTop: 8 }}>
-          <input type="text" className="field-input" placeholder="Primes (GNF, optionnel)" value={st.primes} onChange={(e) => paieState.set({ primes: e.target.value })} />
-          <input type="text" className="field-input" placeholder="Heures sup. — montant (optionnel)" value={st.heuresSup} onChange={(e) => paieState.set({ heuresSup: e.target.value })} />
-          <input type="text" className="field-input" placeholder="Avance sur salaire (optionnel)" value={st.avance} onChange={(e) => paieState.set({ avance: e.target.value })} />
+          <MoneyInput className="field-input" placeholder="Primes (GNF, optionnel)" value={st.primes} onValueChange={(primes) => paieState.set({ primes })} />
+          <MoneyInput className="field-input" placeholder="Heures sup. — montant (optionnel)" value={st.heuresSup} onValueChange={(heuresSup) => paieState.set({ heuresSup })} />
+          <MoneyInput className="field-input" placeholder="Avance sur salaire (optionnel)" value={st.avance} onValueChange={(avance) => paieState.set({ avance })} />
         </div>
         <button className="btn gold sm" style={{ marginTop: 8 }} onClick={paieGenererApercu}>Calculer le bulletin</button>
       </div>

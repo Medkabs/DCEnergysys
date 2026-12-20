@@ -6,7 +6,7 @@ import { fmtGNF } from "@/lib/format";
 import { statutDecaissementLabel, statutLabel, statutTagClass } from "@/lib/statuts";
 import { DIRECTION_LABELS } from "@/store/roles";
 import { canRequestDeletion } from "@/lib/deletionRequests";
-import { EmptyRow, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import { openDemanderJustificatifAchatsModal } from "@/modules/achats";
 import { Modal, closeModal, openModal } from "@/lib/ui";
 import { DelaiCI } from "@/modules/manuel/manuelViews";
@@ -146,7 +146,7 @@ export function ViewDecaissement() {
           </div>
           <div>
             <div className="field-label">Montant (GNF) <span style={{ fontWeight: 400, color: "var(--text-3)" }}>— optionnel, sinon renseigné par la Comptabilité</span></div>
-            <input type="text" inputMode="numeric" className="field-input" placeholder="Laisser vide si inconnu" value={dcDraft.montant || ""} onChange={(e) => dcInput("montant", e.target.value)} />
+            <MoneyInput className="field-input" placeholder="Laisser vide si inconnu" value={dcDraft.montant || ""} onValueChange={(value) => dcInput("montant", value)} />
           </div>
         </div>
 

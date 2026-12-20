@@ -8,7 +8,7 @@ import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
 import { closeModal, confirmerSuppression, Modal, openErrorBanner, toast } from "@/lib/ui";
 import { parseMontant, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
-import { AsyncButton, EmptyRow, Field, FileDrop, Panel, TableWrap } from "@/components/kit";
+import { AsyncButton, EmptyRow, Field, FileDrop, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import {
   AO_ETAPES_STANDARD, findProcedureAO, procedureAOAvancement, procedureAOStatutGlobal,
 } from "./helpers";
@@ -208,6 +208,20 @@ function EtapeTextInput({ value, placeholder, onCommit }: { value: any; placehol
   );
 }
 
+function EtapeMoneyInput({ value, placeholder, onCommit }: { value: any; placeholder: string; onCommit: (v: string) => void }) {
+  const [v, setV] = useState(String(value || ""));
+  useEffect(() => { setV(String(value || "")); }, [value]);
+  return (
+    <MoneyInput
+      value={v}
+      placeholder={placeholder}
+      onValueChange={setV}
+      onBlur={() => { if (v !== String(value || "")) onCommit(v); }}
+      style={{ border: "1px solid var(--gray-200)", borderRadius: 6, padding: "5px 8px", fontSize: 12 }}
+    />
+  );
+}
+
 function ProcedureAOModal({ idOrRef }: { idOrRef: any }) {
   useData();
   const p = findProcedureAO(idOrRef);
@@ -266,7 +280,7 @@ function ProcedureAOModal({ idOrRef }: { idOrRef: any }) {
               <div className="r-grid" style={{ gap: 8, marginTop: 6 }}>
                 <EtapeTextInput value={e.date || ""} placeholder="Date" onCommit={(v) => procAOEtapeChamp(p.id, i, "date", v)} />
                 {i === 0 || i === 5 || i === 6 ? (
-                  <EtapeTextInput value={e.montant || ""} placeholder="Montant (GNF)" onCommit={(v) => procAOEtapeChamp(p.id, i, "montant", v)} />
+                  <EtapeMoneyInput value={e.montant || ""} placeholder="Montant (GNF)" onCommit={(v) => procAOEtapeChamp(p.id, i, "montant", v)} />
                 ) : (
                   <EtapeTextInput value={e.reference || ""} placeholder="Référence / observation" onCommit={(v) => procAOEtapeChamp(p.id, i, "reference", v)} />
                 )}

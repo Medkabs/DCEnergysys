@@ -5,7 +5,7 @@ import { DATA, render, useData, currentFiliale } from "@/store/data";
 import { dbInsert, dbUpdate, dbDelete } from "@/lib/db";
 import { toast, openModal, closeModal, Modal, confirmerSuppression, openErrorBanner } from "@/lib/ui";
 import { fmtGNF } from "@/lib/format";
-import { Panel, EmptyRow, Field, Grid, TableWrap } from "@/components/kit";
+import { Panel, EmptyRow, Field, Grid, MoneyInput, TableWrap } from "@/components/kit";
 import { recalculerEncoursClients } from "@/modules/comptable";
 import { currentIsDirector } from "@/store/positionAccess";
 import { clientExtra, saveClientExtra, seuilsClient, type ClientParamKey } from "@/store/clientSettings";
@@ -123,11 +123,15 @@ function CpForm() {
         <Field label="Activité rattachée">
           <div style={{ fontSize: 13, fontWeight: 600, color: "var(--navy-800)", paddingTop: 6 }}>{currentFiliale()}</div>
         </Field>
-        <Field label={<>Seuil de créance (GNF) {star("seuilCredit")}</>} error={!!err.seuilCredit}>{input("seuilCredit", "0", { numeric: true })}</Field>
+        <Field label={<>Seuil de créance (GNF) {star("seuilCredit")}</>} error={!!err.seuilCredit}>
+          <MoneyInput className="field-input" style={err.seuilCredit ? { borderColor: "var(--red)" } : undefined} value={cpDraft.seuilCredit || ""} onValueChange={(value) => cpSetField("seuilCredit", value)} placeholder="0" />
+        </Field>
       </Grid>
       <Grid cols={2} style={{ marginBottom: 14 }}>
         <Field label="Échéance de paiement (jours)">{input("echeanceJours", "Ex : 30", { numeric: true })}</Field>
-        <Field label="Prix de vente applicable (GNF / litre)">{input("prixVente", "Ex : 12500", { numeric: true })}</Field>
+        <Field label="Prix de vente applicable (GNF / litre)">
+          <MoneyInput className="field-input" value={cpDraft.prixVente || ""} onValueChange={(value) => cpSetField("prixVente", value)} placeholder="Ex : 12500" />
+        </Field>
       </Grid>
       <button className="btn gold" id="cp-submit-btn" disabled={cpSubmitting} onClick={cpSubmit}>
         {cpSubmitting ? "Enregistrement en cours..." : "Enregistrer le profil"}
@@ -330,11 +334,13 @@ function ClientParamsModal({ nom }: { nom: string }) {
       <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
         {PARAM_FIELDS.map((p) => (
           <Field key={p.key} label={`${p.label} (${p.unit})`}>
-            <input
-              type="text" className="field-input" inputMode="numeric" disabled={!editable}
-              placeholder={p.key === "seuilEngagement" ? "Aucun seuil personnalisé" : `Défaut global : ${defaut(p.key)}`}
-              value={f[p.key]} onChange={(e) => setF({ ...f, [p.key]: e.target.value })}
-            />
+            {p.unit.includes("GNF")
+              ? <MoneyInput className="field-input" disabled={!editable} placeholder={p.key === "seuilEngagement" ? "Aucun seuil personnalisé" : `Défaut global : ${defaut(p.key)}`} value={f[p.key]} onValueChange={(value) => setF({ ...f, [p.key]: value })} />
+              : <input
+                type="text" className="field-input" inputMode="numeric" disabled={!editable}
+                placeholder={p.key === "seuilEngagement" ? "Aucun seuil personnalisé" : `Défaut global : ${defaut(p.key)}`}
+                value={f[p.key]} onChange={(e) => setF({ ...f, [p.key]: e.target.value })}
+              />}
             <div className="rowsub" style={{ marginTop: 4 }}>{p.hint}</div>
           </Field>
         ))}

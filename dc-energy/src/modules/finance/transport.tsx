@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Printer } from "lucide-react";
-import { DATA, commit, useData, scoped } from "@/store/data";
+import { DATA, commit, refreshFournisseursTransport, useData, scoped } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
 import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
 import { toast, openModal, closeModal, Modal, openErrorBanner } from "@/lib/ui";
@@ -8,7 +8,7 @@ import { imprimerFactureTransport } from "@/modules/achats/facturesTransport";
 import { fmtGNF, fmtGNF2, uid, todayISOGuinee } from "@/lib/format";
 import { CatTag, Tag, TONES } from "@/lib/statuts";
 import { FILIALE } from "@/lib/config";
-import { Panel, EmptyRow, Field, FileDrop, TableWrap, AsyncButton, StatRow } from "@/components/kit";
+import { Panel, EmptyRow, Field, FileDrop, MoneyInput, TableWrap, AsyncButton, StatRow } from "@/components/kit";
 import { transporteurEstActif, findFournisseurTransport } from "@/modules/achats";
 import { transporteurNbIncidents, transporteurDepasseSeuil } from "@/modules/dg";
 import { contratActifPour } from "@/modules/commercial";
@@ -322,6 +322,14 @@ function APTransportManuelleModal() {
   const [, setTick] = useState(0);
   const s = apManuel;
   const upd = (patch: any) => { Object.assign(apManuel, patch); setTick((t) => t + 1); };
+  useEffect(() => {
+    void refreshFournisseursTransport().then((ok) => {
+      if (!ok) openErrorBanner("Impossible de charger les fournisseurs transport. Vérifiez votre connexion et réessayez.");
+    }).catch((error) => {
+      console.error("[fournisseurs_transport] failed to refresh:", error);
+      openErrorBanner("Impossible de charger les fournisseurs transport. Vérifiez votre connexion et réessayez.");
+    });
+  }, []);
   return (
     <Modal
       title="Nouvelle autorisation de paiement — facture transporteur"
@@ -334,7 +342,7 @@ function APTransportManuelleModal() {
       <TransporteurSelect value={s.transporteurId} onChange={(v) => upd({ transporteurId: v })} avecIncidents={false} />
       <CategorieChargeSelect value={s.categorie} onChange={(v) => upd({ categorie: v })} ordre={["transport", "consommations", "marchandises", "fournitures", "immobilisations"]} />
       <Field label="Montant (GNF)">
-        <input type="text" className="field-input" value={s.montant} onChange={(e) => upd({ montant: e.target.value })} placeholder="Ex : 12 500 000" />
+        <MoneyInput className="field-input" value={s.montant} onValueChange={(montant) => upd({ montant })} placeholder="Ex : 12 500 000" />
       </Field>
       <APFields s={s} upd={upd} />
       <Field label="Copie de la facture transporteur">

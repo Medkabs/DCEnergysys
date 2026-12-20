@@ -7,6 +7,7 @@ import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { uploadAttachment, PJ, printHtml } from "@/lib/documents";
 import { fmtGNF, nombreEnLettresGNF, escapeHtml } from "@/lib/format";
 import { ENTREPRISE } from "@/lib/config";
+import { MoneyInput } from "@/components/kit";
 import { PickFile } from "./helpers";
 
 /** Recomputes each client's encours from the unpaid invoices (idempotent). */
@@ -187,7 +188,7 @@ function EncaisserModal({ creanceRef }: { creanceRef: string }) {
           <label className="field-label" style={{ marginTop: 8, display: "block" }}>Numéro <span style={{ color: "var(--red)" }}>*</span></label>
           <input type="text" className="field-input" value={cheque.numero} onChange={(e) => setCheque(index, { numero: e.target.value })} />
           <label className="field-label" style={{ marginTop: 8, display: "block" }}>Montant (GNF) <span style={{ color: "var(--red)" }}>*</span></label>
-          <input type="text" inputMode="numeric" className="field-input" value={cheque.montant} onChange={(e) => setCheque(index, { montant: e.target.value })} />
+          <MoneyInput className="field-input" value={cheque.montant} onValueChange={(montant) => setCheque(index, { montant })} />
           <label className="field-label" style={{ marginTop: 8, display: "block" }}>Banque</label>
           <input type="text" className="field-input" value={cheque.banque} onChange={(e) => setCheque(index, { banque: e.target.value })} />
           <label className="field-label" style={{ marginTop: 8, display: "block" }}>Preuve physique <span style={{ color: "var(--red)" }}>*</span></label>

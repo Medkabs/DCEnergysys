@@ -11,7 +11,7 @@ import { exportToExcel } from "@/lib/documents";
 import { FILIALE } from "@/lib/config";
 import { fmtGNF, fmtLitres, parseFrenchDateObj, todayISOGuinee, uid } from "@/lib/format";
 import { workflowStageLabel } from "@/lib/workflowApproval";
-import { Panel, Kpi, KpiGrid, TableWrap, EmptyRow, Empty } from "@/components/kit";
+import { Panel, Kpi, KpiGrid, MoneyInput, TableWrap, EmptyRow, Empty } from "@/components/kit";
 import { stockEnAttentePar } from "@/modules/operations/helpers";
 import { ciSodBloque } from "@/modules/controle/ciControl";
 import { refuserSortie, visasDe, viserControle, viserDG } from "@/store/sortiesArgent";
@@ -473,13 +473,13 @@ export function ViewCaisseJournal() {
         </KpiGrid>
         {c.ouverture == null && (
           <div className="r-grid" style={{ marginTop: 12 }}>
-            <input className="field-input" placeholder="Solde d'ouverture au 01/11/2026 (GNF)" value={ouverture} onChange={(e) => setOuverture(e.target.value)} />
+            <MoneyInput className="field-input" placeholder="Solde d'ouverture au 01/11/2026 (GNF)" value={ouverture} onValueChange={setOuverture} />
             <button className="btn gold" type="button" onClick={enregistrerOuverture}>Enregistrer le solde d'ouverture</button>
           </div>
         )}
         <div className="toolbar-row">
           <input className="field-input" placeholder="Libellé (pièce obligatoire)" value={libelle} onChange={(e) => setLibelle(e.target.value)} />
-          <input className="field-input" placeholder="Montant" value={montant} onChange={(e) => setMontant(e.target.value)} />
+          <MoneyInput className="field-input" placeholder="Montant" value={montant} onValueChange={setMontant} />
           <button className="btn gold sm" type="button" onClick={() => mouvement("entree")}>+ Entrée</button>
           <button className="btn ghost sm" type="button" onClick={() => openNouvelleSortieCaisse()} title="Toute sortie est soumise au Contrôle interne puis au DG / DGA">− Sortie (à valider)</button>
           <button className="btn ghost sm" type="button" onClick={compter}>Comptage de caisse</button>
@@ -653,7 +653,7 @@ function DemandeApproModal() {
       });
       sauverProcedure(); closeModal(); toast("Demande transmise au Contrôle interne, puis au DG / DGA.");
     }}>Transmettre</button></>}>
-      <div className="field"><label className="field-label">Montant</label><input className="field-input" value={montant} onChange={(e) => setMontant(e.target.value)} /></div>
+      <div className="field"><label className="field-label">Montant</label><MoneyInput className="field-input" value={montant} onValueChange={setMontant} /></div>
       <div className="field"><label className="field-label">Dépenses prévues</label><textarea className="field-input" value={prevu} onChange={(e) => setPrevu(e.target.value)} /></div>
       <div className="field"><label className="field-label">Urgence</label>
         <select className="field-input" value={urgence} onChange={(e) => setUrgence(e.target.value)}><option value="normal">Normale</option><option value="urgent">Urgente</option></select>
@@ -824,7 +824,7 @@ function ComptageSurpriseModal({ solde }: { solde: number }) {
   return (
     <Modal title="Comptage surprise" sub={`Solde théorique : ${fmtGNF(solde)}. Enregistré à votre nom, sans modifier le solde.`}
       footer={<><button className="btn ghost" onClick={closeModal}>Annuler</button><button className="btn gold" disabled={busy} onClick={() => void enregistrer()}>Enregistrer</button></>}>
-      <div className="field"><label className="field-label">Montant compté (GNF)</label><input className="field-input" value={compte} onChange={(e) => setCompte(e.target.value)} /></div>
+      <div className="field"><label className="field-label">Montant compté (GNF)</label><MoneyInput className="field-input" value={compte} onValueChange={setCompte} /></div>
       <div className="field"><label className="field-label">Témoin présent</label><input className="field-input" value={temoin} onChange={(e) => setTemoin(e.target.value)} /></div>
       <div className="field"><label className="field-label">Observations</label><textarea className="field-input" value={observations} onChange={(e) => setObservations(e.target.value)} /></div>
     </Modal>

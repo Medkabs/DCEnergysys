@@ -7,7 +7,7 @@ import { toast, openModal, closeModal, Modal, openErrorBanner } from "@/lib/ui";
 import { fmtGNF, fmtGNF2, uid } from "@/lib/format";
 import { Tag, hasPosteValeur, posteValeur, postesAyantsDroit, referentielAyantsDroitComplet, regimeLabel } from "@/lib/statuts";
 import { FILIALE } from "@/lib/config";
-import { Panel, EmptyRow, Field, Grid, TableWrap, AsyncButton } from "@/components/kit";
+import { Panel, EmptyRow, Field, Grid, MoneyInput, TableWrap, AsyncButton } from "@/components/kit";
 
 const goldBox = (marginTop: number, marginBottom: number) => ({
   background: "var(--gold-light)", borderRadius: 8, padding: "12px 16px", display: "flex", justifyContent: "space-between", fontWeight: 700, marginTop, marginBottom,
@@ -224,8 +224,8 @@ function PosteAyantDroitModal({ poste }: { poste?: ReturnType<typeof postesAyant
               {regimes.map((regime: any) => (
                 <tr key={regime.id}>
                   <td className="rowtitle">{regime.nom}</td>
-                  <td><input type="number" min="0" step="any" className="field-input" value={rates[regime.id]?.gasoil || ""} onChange={(e) => setRates((current) => ({ ...current, [regime.id]: { ...(current[regime.id] || { gasoil: "", essence: "" }), gasoil: e.target.value } }))} /></td>
-                  <td><input type="number" min="0" step="any" className="field-input" value={rates[regime.id]?.essence || ""} onChange={(e) => setRates((current) => ({ ...current, [regime.id]: { ...(current[regime.id] || { gasoil: "", essence: "" }), essence: e.target.value } }))} /></td>
+                  <td><MoneyInput className="field-input" inputMode="decimal" value={rates[regime.id]?.gasoil || ""} onValueChange={(gasoil) => setRates((current) => ({ ...current, [regime.id]: { ...(current[regime.id] || { gasoil: "", essence: "" }), gasoil } }))} /></td>
+                  <td><MoneyInput className="field-input" inputMode="decimal" value={rates[regime.id]?.essence || ""} onValueChange={(essence) => setRates((current) => ({ ...current, [regime.id]: { ...(current[regime.id] || { gasoil: "", essence: "" }), essence } }))} /></td>
                 </tr>
               ))}
             </tbody>
@@ -270,7 +270,7 @@ function FactureSonapModal() {
       <ProduitRegimeFields produit={s.produit} regimeId={s.regimeId} onProduit={(v) => upd({ produit: v })} onRegime={(v) => upd({ regimeId: v })} regimeLabelText="Régime" />
       <Grid cols={2}>
         <Field label="Quantité (litres)"><input type="text" className="field-input" value={s.quantite} onChange={(e) => upd({ quantite: e.target.value })} placeholder="Ex : 40000" /></Field>
-        <Field label="Montant total de la facture (GNF)"><input type="text" className="field-input" value={s.montantTotal} onChange={(e) => upd({ montantTotal: e.target.value })} placeholder="Ex : 480000000" /></Field>
+        <Field label="Montant total de la facture (GNF)"><MoneyInput className="field-input" value={s.montantTotal} onValueChange={(montantTotal) => upd({ montantTotal })} placeholder="Ex : 480000000" /></Field>
       </Grid>
 
       <div className="rowsub" style={{ fontWeight: 700, margin: "14px 0 6px" }}>Répartition automatique par ayant droit</div>

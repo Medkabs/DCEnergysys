@@ -8,7 +8,7 @@ import { toast } from "@/lib/ui";
 import { uploadAttachment } from "@/lib/documents";
 import { fmtGNF, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
-import { FileDrop } from "@/components/kit";
+import { FileDrop, MoneyInput } from "@/components/kit";
 import { transporteurBloque } from "@/modules/achats";
 import { transporteurDepasseSeuil, transporteurNbIncidents } from "@/modules/dg";
 import { regimesActifs, valoriserCommande } from "@/lib/carburant";
@@ -312,7 +312,7 @@ export function ViewCommercial_nouvelleCommande() {
 
       <div style={{ marginBottom: 14 }}>
         <Lbl err={err.montant}>Montant estimé (GNF)</Lbl>
-        <input type="text" inputMode="numeric" className="field-input" style={errBorder(err.montant)} placeholder="0" {...input("montant")} />
+        <MoneyInput className="field-input" style={errBorder(err.montant)} placeholder="0" value={d.montant || ""} onValueChange={(value) => ccSetField("montant", value)} />
         {d.type === "produit" ? <ApercuValorisation quantite={d.quantite} produit={d.produitCarburant} regime={d.regime} destination={d.destination} /> : null}
       </div>
 

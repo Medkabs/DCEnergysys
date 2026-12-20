@@ -8,7 +8,7 @@ import { dbInsert, dbUpdate } from "@/lib/db";
 import { closeModal, confirmerSuppression, Modal, openErrorBanner, toast } from "@/lib/ui";
 import { fmtGNF, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
-import { EmptyRow, Field, FileDrop, Kpi, KpiGrid, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, Field, FileDrop, Kpi, KpiGrid, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import {
   MARCHE_STATUT_LABELS, MARCHE_TYPE_LABELS, avancementProjet, findMarche, marcheStatutBadge, marcheTypeTag, marchesPourActivite,
 } from "./helpers";
@@ -171,7 +171,9 @@ export function ViewCommercial_nouveauMarche() {
   useDraft();
   if (!marcheDraft) resetMarcheDraft();
   const d = marcheDraft, err = d.errors || {};
-  const input = (key: string, placeholder: string) => (
+  const input = (key: string, placeholder: string) => ["montantHT", "depensesTotales"].includes(key) ? (
+    <MoneyInput className="field-input" style={errStyle(err[key])} placeholder={placeholder} value={d[key] || ""} onValueChange={(value) => marcheSetField(key, value)} />
+  ) : (
     <input type="text" className="field-input" style={errStyle(err[key])} placeholder={placeholder} value={d[key] || ""} onChange={(e) => marcheSetField(key, e.target.value)} />
   );
   return (
@@ -415,7 +417,7 @@ function MarcheDetailModal({ idOrRef }: { idOrRef: any }) {
       {reste > 0 && peutGerer ? (
         <>
           <ModalLabel>Enregistrer un encaissement</ModalLabel>
-          <input type="text" className="field-input" placeholder="Ex : 1000000000" value={montant} onChange={(e) => setMontant(e.target.value)} style={{ marginBottom: 8 }} />
+          <MoneyInput className="field-input" placeholder="Ex : 1000000000" value={montant} onValueChange={setMontant} style={{ marginBottom: 8 }} />
           <input type="text" className="field-input" placeholder="Référence (ex : Virement Trésor Public)" value={reference} onChange={(e) => setReference(e.target.value)} />
         </>
       ) : null}
@@ -459,10 +461,10 @@ function MarcheEditModal({ idOrRef }: { idOrRef: any }) {
         <div><ModalLabel>Attributaire / exécutant</ModalLabel><input type="text" className="field-input" value={v.attributaire} onChange={set("attributaire")} /></div>
       </div>
       <ModalLabel>Montant HT (GNF)</ModalLabel>
-      <input type="text" className="field-input" value={v.montantHT} onChange={set("montantHT")} />
+      <MoneyInput className="field-input" value={v.montantHT} onValueChange={(montantHT) => setV({ ...v, montantHT })} />
       <div className="r-grid" style={{ gap: 10 }}>
-        <div><ModalLabel>Dépenses totales (GNF)</ModalLabel><input type="text" className="field-input" value={v.depensesTotales} onChange={set("depensesTotales")} /></div>
-        <div><ModalLabel>Montant payé (GNF)</ModalLabel><input type="text" className="field-input" value={v.montantPaye} onChange={set("montantPaye")} /></div>
+        <div><ModalLabel>Dépenses totales (GNF)</ModalLabel><MoneyInput className="field-input" value={v.depensesTotales} onValueChange={(depensesTotales) => setV({ ...v, depensesTotales })} /></div>
+        <div><ModalLabel>Montant payé (GNF)</ModalLabel><MoneyInput className="field-input" value={v.montantPaye} onValueChange={(montantPaye) => setV({ ...v, montantPaye })} /></div>
       </div>
       <ModalLabel>Date d'attribution</ModalLabel>
       <input type="text" className="field-input" placeholder="Ex : 12 septembre 2026" value={v.dateAttribution} onChange={set("dateAttribution")} />

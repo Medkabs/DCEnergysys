@@ -5,7 +5,7 @@ import { DATA, commit, scoped, useData } from "@/store/data";
 import { dbUpdate } from "@/lib/db";
 import { closeModal, Modal, openErrorBanner, toast } from "@/lib/ui";
 import { fmtGNF, parseMontant } from "@/lib/format";
-import { EmptyRow, Panel, TableWrap } from "@/components/kit";
+import { EmptyRow, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import { contratStatutBadge } from "@/modules/commercial/contrats";
 import { findContrat, margeContrat } from "./helpers";
 import { ModalLabel, ModeReglementCheckboxes, showModal } from "./internal";
@@ -74,7 +74,7 @@ function ContratEditModal({ idOrRef }: { idOrRef: any }) {
       <ModalLabel>Objet</ModalLabel>
       <input type="text" className="field-input" value={v.objet} onChange={set("objet")} />
       <ModalLabel>Montant (GNF)</ModalLabel>
-      <input type="text" className="field-input" value={v.montant} onChange={set("montant")} />
+      <MoneyInput className="field-input" value={v.montant} onValueChange={(montant) => setV({ ...v, montant })} />
       <div style={{ marginTop: 12 }}>
         <ModalLabel>Mode de règlement</ModalLabel>
         <ModeReglementCheckboxes value={v.modeReglement} onChange={(modes) => setV({ ...v, modeReglement: modes })} />
@@ -198,7 +198,7 @@ function ContratRentabiliteModal({ idOrRef }: { idOrRef: any }) {
             <option value="charge">Charge</option>
           </select>
           <input type="text" className="field-input" placeholder="Description du poste" value={description} onChange={(e) => setDescription(e.target.value)} />
-          <input type="text" className="field-input" placeholder="Montant (GNF)" value={montant} onChange={(e) => setMontant(e.target.value)} />
+          <MoneyInput className="field-input" placeholder="Montant (GNF)" value={montant} onValueChange={setMontant} />
         </div>
         <button className="btn ghost sm" onClick={ajouter}><Plus size={14} /> Ajouter le poste</button>
       </div>

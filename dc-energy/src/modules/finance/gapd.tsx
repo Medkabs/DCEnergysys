@@ -8,7 +8,7 @@ import { PJ, printHtml } from "@/lib/documents";
 import { fmtGNF, fmtLitres, montantEnLettres, escapeHtml } from "@/lib/format";
 import { Tag, TONES } from "@/lib/statuts";
 import { letterheadAbsoluteUrl } from "@/lib/config";
-import { Panel, EmptyRow, Field, Grid, FileDrop, TableWrap, AsyncButton } from "@/components/kit";
+import { Panel, EmptyRow, Field, Grid, FileDrop, MoneyInput, TableWrap, AsyncButton } from "@/components/kit";
 import { financeSupprimerDeCollection } from "./helpers";
 
 const keyOf = (g: any) => g.id || g.ref;
@@ -636,7 +636,9 @@ function GapdModal() {
         />
       </Field>
 
-      {txtInteger("montant", "Montant (GNF) — doit correspondre à la facture SONAP", "Ex : 250000000")}
+      <Field label="Montant (GNF) — doit correspondre à la facture SONAP">
+        <MoneyInput className="field-input" value={f.montant} onValueChange={(montant) => setF((prev: any) => ({ ...prev, montant }))} placeholder="Ex : 250000000" />
+      </Field>
 
       <Grid cols={2}>
         {txt("banqueEmettrice", "Banque émettrice", "Ex : Afriland First Bank")}
