@@ -143,7 +143,9 @@ export function fromDbDecaissement(r: any) {
     montantRenseignePar: r.montant_renseigne_par || null, montantRenseigneLe: r.montant_renseigne_le || null,
     controleVerifiePar: r.controle_verifie_par || null, controleVerifieLe: r.controle_verifie_le || null,
     dgValidePar: r.dg_valide_par || null, dgValideLe: r.dg_valide_le || null,
-    decaisseLe: r.decaisse_le || null, decaissePar: r.decaisse_par || null, pieceJointe: r.piece_jointe || null, projetRef: r.projet_ref || null,
+    decaisseLe: r.decaisse_le || null, decaissePar: r.decaisse_par || null, pieceJointe: r.piece_jointe || null,
+    projetRef: r.projet_ref || null, payeParBanque: !!r.paye_par_banque, moyenPaiement: r.moyen_paiement || null,
+    referencePaiement: r.reference_paiement || null,
   };
 }
 export function fromDbDemandeDecaissement(r: any) {
@@ -172,6 +174,9 @@ export function fromDbDemandeDecaissement(r: any) {
     decaissePar: r.decaisse_par || null,
     decaisseLe: r.decaisse_le || null,
     preuveDecaissement: r.preuve_decaissement || null,
+    payeParBanque: !!r.paye_par_banque,
+    moyenPaiement: r.moyen_paiement || null,
+    referencePaiement: r.reference_paiement || null,
   };
 }
 export function fromDbDecaissementSupprime(r: any) {

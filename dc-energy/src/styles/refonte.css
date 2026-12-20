@@ -1077,7 +1077,21 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
 .appel-btn.accepter { background: #1fa257; color: #fff; }
 .appel-fenetre { position: fixed; right: 18px; bottom: 18px; z-index: 100000; width: min(420px, calc(100vw - 24px)); background: #0f1218; color: #fff; border-radius: 22px; padding: 12px; box-shadow: 0 30px 70px -20px rgba(0,0,0,.7); display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; }
 .appel-fenetre.video { inset: 12px auto auto 50%; transform: translateX(-50%); width: min(1100px, calc(100vw - 24px)); height: min(760px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); }
-.appel-entete { display: flex; justify-content: space-between; padding: 2px 6px; }
+.appel-entete { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px; }
+.appel-entete > div { min-width: 0; }
+.appel-minimiser { width: 34px; height: 34px; flex: 0 0 34px; }
+.appel-fenetre.audio { cursor: grab; touch-action: none; user-select: none; }
+.appel-fenetre.audio:active { cursor: grabbing; }
+.appel-fenetre.audio .appel-btn { cursor: pointer; }
+.appel-fenetre.audio.reduite { width: min(310px, calc(100vw - 24px)); padding: 8px 10px; gap: 6px; border-radius: 16px; }
+.appel-fenetre.audio.reduite .appel-entete { padding: 0 2px; }
+.appel-fenetre.audio.reduite .appel-entete b { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.appel-fenetre.audio.reduite .appel-sub { font-size: 11px; }
+.appel-fenetre.audio.reduite .appel-grille { position: fixed; top: 0; left: -10000px; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.appel-fenetre.audio.reduite .appel-actions { gap: 8px; padding-top: 0; }
+.appel-fenetre.audio.reduite .appel-actions .appel-btn { width: 36px; height: 36px; }
+.appel-fenetre.audio.reduite .appel-actions .appel-btn.raccrocher { width: 36px; min-width: 36px; padding: 0; justify-content: center; }
+.appel-fenetre.audio.reduite .appel-actions .appel-btn.raccrocher span { display: none; }
 .appel-sub { font-size: 12px; opacity: .65; }
 .appel-grille { display: grid; gap: 8px; grid-template-columns: 1fr; }
 .appel-fenetre.video .appel-grille { flex: 1; min-height: 0; }

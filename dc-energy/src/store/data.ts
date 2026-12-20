@@ -104,7 +104,15 @@ export function seedData(): any {
     chequesClients: [],
     rapprochementsBancaires: [],
     /** Manuel de procédures — caisse filiale (solde d'ouverture au 01/11/2026). */
-    caisse: { ouverture: null as number | null, mouvements: [] as any[], appros: [] as any[], comptages: [] as any[] },
+    caisse: {
+      ouverture: null as number | null,
+      ouvertureLe: "2026-11-01",
+      banqueOuverture: null as number | null,
+      banqueOuvertureLe: "2026-11-01",
+      mouvements: [] as any[],
+      appros: [] as any[],
+      comptages: [] as any[],
+    },
     restesAPayer: [] as any[],
     demandesSupprimees: [] as any[],
     deletionRequests: [] as any[],
@@ -646,6 +654,9 @@ async function loadSettings() {
     else if (k === "caisse" && v && typeof v === "object") {
       DATA.caisse = {
         ouverture: v.ouverture ?? null,
+        ouvertureLe: v.ouvertureLe || "2026-11-01",
+        banqueOuverture: v.banqueOuverture == null ? null : Number(v.banqueOuverture),
+        banqueOuvertureLe: v.banqueOuvertureLe || "2026-11-01",
         mouvements: Array.isArray(v.mouvements) ? v.mouvements : [],
         appros: Array.isArray(v.appros) ? v.appros : [],
         comptages: Array.isArray(v.comptages) ? v.comptages : [],

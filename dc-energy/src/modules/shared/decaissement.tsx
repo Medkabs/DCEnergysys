@@ -254,17 +254,36 @@ export async function dgRejeterDecaissement(id: string) {
 /* ---------------------------------------------------------------------- */
 /* Exécution du décaissement (preuve obligatoire)                           */
 /* ---------------------------------------------------------------------- */
+type MoyenPaiementDecaissement = "especes" | "cheque" | "virement";
+const LIBELLES_MOYEN_PAIEMENT: Record<MoyenPaiementDecaissement, string> = {
+  especes: "Espèces",
+  cheque: "Chèque",
+  virement: "Virement",
+};
+function libelleMoyenPaiementDecaissement(value: string | null | undefined, parBanque: boolean): string {
+  if (value === "especes" || value === "cheque" || value === "virement") return LIBELLES_MOYEN_PAIEMENT[value];
+  return parBanque ? "Paiement bancaire" : "Espèces";
+}
+
 function DecaisserModal({ id }: { id: string }) {
-  const [parBanque, setParBanque] = useState(false);
+  const [moyenPaiement, setMoyenPaiement] = useState<MoyenPaiementDecaissement>("especes");
+  const [referencePaiement, setReferencePaiement] = useState("");
   const [fichier, setFichier] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const d = findDc(id);
   if (!d) return null;
   return (
     <Modal title={`Exécuter le décaissement — ${d.ref}`} sub={`${d.objet} · ${fmtGNF(d.montant)}`} width={540}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <button className="btn gold" disabled={!fichier || uploading} onClick={() => comptableDecaisser(id, fichier, parBanque)}>Confirmer le décaissement</button>
+        <button className="btn gold" disabled={!fichier || (moyenPaiement !== "especes" && !referencePaiement.trim()) || uploading || submitting}
+          onClick={() => {
+            setSubmitting(true);
+            void comptableDecaisser(id, fichier, moyenPaiement, moyenPaiement === "especes" ? null : referencePaiement.trim()).finally(() => setSubmitting(false));
+          }}>
+          {submitting ? "Enregistrement..." : "Confirmer le décaissement"}
+        </button>
       </>}>
       <label className="field-label" style={{ marginTop: 10, display: "block" }}>Preuve du décaissement (reçu, virement, bordereau...) <span style={{ color: "var(--red)" }}>*</span></label>
       <label className="file-drop" style={{ marginBottom: 10 }}>
@@ -279,10 +298,36 @@ function DecaisserModal({ id }: { id: string }) {
         <Paperclip size={16} />
         <span>{uploading ? "Téléversement en cours..." : (fichier ? parsePJ(fichier)?.name : "Cliquer pour joindre un justificatif")}</span>
       </label>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-        <input type="checkbox" checked={parBanque} onChange={(e) => setParBanque(e.target.checked)} />
-        Payé par banque — la somme ne sort pas de la caisse
-      </label>
+      <div className="field-label">Moyen de paiement</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+          <input type="radio" name={`moyen-paiement-${id}`} checked={moyenPaiement === "especes"} onChange={() => setMoyenPaiement("especes")} />
+          Espèces — sortie de caisse
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+          <input type="radio" name={`moyen-paiement-${id}`} checked={moyenPaiement === "cheque"} onChange={() => setMoyenPaiement("cheque")} />
+          Chèque — sortie des banques
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+          <input type="radio" name={`moyen-paiement-${id}`} checked={moyenPaiement === "virement"} onChange={() => setMoyenPaiement("virement")} />
+          Virement — sortie des banques
+        </label>
+      </div>
+      {moyenPaiement !== "especes" ? (
+        <div style={{ marginTop: 14 }}>
+          <label className="field-label" htmlFor={`reference-paiement-${id}`}>
+            Référence du {moyenPaiement === "cheque" ? "chèque" : "virement"} fournie par la banque <span style={{ color: "var(--red)" }}>*</span>
+          </label>
+          <input
+            id={`reference-paiement-${id}`}
+            className="field-input"
+            value={referencePaiement}
+            onChange={(event) => setReferencePaiement(event.target.value)}
+            placeholder={moyenPaiement === "cheque" ? "Numéro / référence du chèque" : "Référence de l'opération bancaire"}
+            required
+          />
+        </div>
+      ) : null}
     </Modal>
   );
 }
@@ -294,25 +339,58 @@ export async function decaisserFileChange(file: File | null | undefined): Promis
   if (!file) return null;
   return uploadAttachment(file, "decaissements");
 }
-export function comptableDecaisser(id: string, pieceJointe: string | null, parBanque = false) {
+const decaissementsEnCours = new Set<string>();
+
+export async function comptableDecaisser(
+  id: string,
+  pieceJointe: string | null,
+  moyenPaiement: MoyenPaiementDecaissement = "especes",
+  referencePaiement: string | null = null,
+): Promise<void> {
   const d = findDc(id);
   if (!d) return;
   if (d.statut !== "attente_decaissement" || !d.controleVerifiePar || !d.dgValidePar) {
     toast(`${d.ref} : décaissement impossible — il doit être vérifié par le Contrôle interne puis validé par le DG / DGA.`);
     return;
   }
-  const prev = { statut: d.statut, jours: d.jours, decaisseLe: d.decaisseLe, decaissePar: d.decaissePar, pieceJointe: d.pieceJointe };
-  d.statut = "decaisse"; d.jours = 0; d.decaisseLe = todayISOGuinee(); d.decaissePar = currentPerson();
-  d.pieceJointe = pieceJointe || d.pieceJointe || null;
-  d.payeParBanque = parBanque;
-  closeModal();
-  toast(parBanque ? `${d.ref} décaissé par banque — la caisse n'est pas mouvementée.` : `${d.ref} décaissé — sortie de caisse.`);
-  commit();
-  dbUpdate("decaissements", d.ref, { statut: d.statut, jours: d.jours, decaisse_le: d.decaisseLe, decaisse_par: d.decaissePar, piece_jointe: d.pieceJointe }).then((ok) => {
-    if (!ok) { Object.assign(d, prev); toast(`Échec — ${d.ref} n'a pas pu être marqué comme décaissé, réessaie.`); commit(); return; }
-    sortieCaisseDecaissement(d.ref, Number(d.montant) || 0, parBanque);
+  if (decaissementsEnCours.has(id)) return;
+  decaissementsEnCours.add(id);
+  try {
+    const parBanque = moyenPaiement !== "especes";
+    if (parBanque && !referencePaiement?.trim()) {
+      toast("Saisissez la référence bancaire du chèque ou du virement.");
+      return;
+    }
+    if (!(await sortieCaisseDecaissement(d.ref, Number(d.montant) || 0, parBanque))) return;
+    const decaisseLe = todayISOGuinee();
+    const decaissePar = currentPerson();
+    const fichier = pieceJointe || d.pieceJointe || null;
+    const ok = await dbUpdate("decaissements", d.ref, {
+      statut: "decaisse", jours: 0, decaisse_le: decaisseLe, decaisse_par: decaissePar, piece_jointe: fichier,
+      paye_par_banque: parBanque, moyen_paiement: moyenPaiement,
+      reference_paiement: parBanque ? referencePaiement?.trim() : null,
+    });
+    if (!ok) {
+      toast(`La sortie financière de ${d.ref} est enregistrée, mais son statut n'a pas changé. Réessayez sans recréer la sortie.`);
+      return;
+    }
+    d.statut = "decaisse";
+    d.jours = 0;
+    d.decaisseLe = decaisseLe;
+    d.decaissePar = decaissePar;
+    d.pieceJointe = fichier;
+    d.payeParBanque = parBanque;
+    d.moyenPaiement = moyenPaiement;
+    d.referencePaiement = parBanque ? referencePaiement?.trim() : null;
+    closeModal();
+    toast(`${d.ref} décaissé (${libelleMoyenPaiementDecaissement(moyenPaiement, parBanque)}).`);
     commit();
-  });
+  } catch (error) {
+    console.error("[confirmation du décaissement]", error);
+    toast(`Le statut de ${d.ref} n'a pas été confirmé. Vérifiez-le avant de réessayer.`);
+  } finally {
+    decaissementsEnCours.delete(id);
+  }
 }
 
 /* ---------------------------------------------------------------------- */
@@ -336,6 +414,15 @@ function DecaissementHistoriqueModal({ id }: { id: string }) {
         <button className="btn ghost" onClick={closeModal}>Fermer</button>
       </>}>
       <div style={{ marginTop: 12 }}>
+        {d.statut === "decaisse" ? (
+          <div className="rowsub" style={{ marginBottom: 8 }}>
+            Moyen de paiement : {libelleMoyenPaiementDecaissement(d.moyenPaiement, d.payeParBanque)}
+            {d.payeParBanque ? " — sortie des banques" : " — sortie de caisse"}
+          </div>
+        ) : null}
+        {d.statut === "decaisse" && d.payeParBanque && d.referencePaiement ? (
+          <div className="rowsub" style={{ marginBottom: 8 }}>Référence bancaire : {d.referencePaiement}</div>
+        ) : null}
         {etapes.map((e) => (
           <div key={e.label} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--gray-100)" }}>
             <div className="rowtitle">{e.label}</div>
@@ -409,6 +496,8 @@ export function imprimerDecaissement(id: string) {
         <td style="border:1px solid #333;padding:8px;width:35%;"><b>MONTANT (GNF) :</b></td>
         <td style="border:1px solid #333;padding:8px;font-weight:700;">${d.montant ? fmtGNF(d.montant) : "— non renseigné —"}</td>
       </tr>
+      ${d.statut === "decaisse" ? `<tr><td style="border:1px solid #333;padding:8px;"><b>MOYEN DE PAIEMENT :</b></td><td style="border:1px solid #333;padding:8px;">${e(libelleMoyenPaiementDecaissement(d.moyenPaiement, d.payeParBanque))} — ${d.payeParBanque ? "sortie des banques" : "sortie de caisse"}</td></tr>` : ""}
+      ${d.statut === "decaisse" && d.payeParBanque && d.referencePaiement ? `<tr><td style="border:1px solid #333;padding:8px;"><b>RÉFÉRENCE BANCAIRE :</b></td><td style="border:1px solid #333;padding:8px;">${e(d.referencePaiement)}</td></tr>` : ""}
       ${d.pieceJointe ? `<tr><td style="border:1px solid #333;padding:8px;"><b>JUSTIFICATIF :</b></td><td style="border:1px solid #333;padding:8px;">${pjLabelHtml(d.pieceJointe)}</td></tr>` : ""}
     </table>
     <div style="font-size:11px;font-weight:700;color:#16223e;margin-bottom:6px;letter-spacing:.03em;">CIRCUIT DE VALIDATION INTERNE</div>

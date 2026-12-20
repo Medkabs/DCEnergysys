@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DATA, commit, useData, scoped, currentFiliale, saveSetting } from "@/store/data";
+import { DATA, commit, persistCaisse, useData, scoped, currentFiliale, saveSetting } from "@/store/data";
 import { canPerformAs, currentPerson, currentProfile, currentRole, isActingAs, useSession } from "@/store/session";
 import { envoyerAuxRoles } from "@/app/Messagerie";
 import { toast } from "@/lib/ui";
@@ -9,34 +9,211 @@ import { EmptyRow, TableWrap } from "@/components/kit";
 import { supprimerAutorisationPaiement } from "./paiements";
 
 const parseMontant = (v: any) => parseFloat(String(v).replace(/[^\d,.\-]/g, "").replace(",", ".")) || 0;
+const DATE_OUVERTURE_TRESORERIE = "2026-11-01";
+
+type CompteTresorerie = "Caisse" | "Banques";
+
+function cleDateTresorerie(value: any): number {
+  const iso = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return Number(`${iso[1]}${iso[2]}${iso[3]}`);
+  return parseFrenchDateSort(value);
+}
 
 export function buildTresorerieLedger() {
-  const decaissements = scoped(DATA.paiements).filter((p: any) => p.statut === "payee").map((p: any) => ({
-    id: p.id, date: p.datePaiement || DATA.today, sortKey: parseFrenchDateSort(p.datePaiement || DATA.today),
-    type: "decaissement", tiers: p.fournisseur, ref: p.ref, categorie: p.categorie, montant: p.montant,
-  }));
-  // Each (partial) collection is its own movement at its own date.
-  const encaissements: any[] = [];
+  const caisse = DATA.caisse || {};
+  const ouvertureCaisse = caisse.ouverture == null ? null : Number(caisse.ouverture);
+  const ouvertureBanques = caisse.banqueOuverture == null ? null : Number(caisse.banqueOuverture);
+  const dateOuvertureCaisse = cleDateTresorerie(caisse.ouvertureLe || DATE_OUVERTURE_TRESORERIE);
+  const dateOuvertureBanques = cleDateTresorerie(caisse.banqueOuvertureLe || DATE_OUVERTURE_TRESORERIE);
+  const references = new Set<string>();
+  const mouvements: any[] = [];
+  const ajouter = (m: {
+    id?: string;
+    date?: string;
+    type: "encaissement" | "decaissement";
+    compte: CompteTresorerie;
+    tiers?: string;
+    ref?: string;
+    dedupeRef?: string;
+    categorie?: string | null;
+    libelle?: string;
+    montant: number;
+    source: string;
+    autorisationId?: string;
+  }) => {
+    const ref = String(m.ref || "").trim();
+    const refKeys = [m.dedupeRef || ref].filter(Boolean);
+    const date = m.date || DATA.today;
+    const sortKey = cleDateTresorerie(date);
+    const dateOuverture = m.compte === "Caisse" ? dateOuvertureCaisse : dateOuvertureBanques;
+    const montant = Number(m.montant);
+    if (!Number.isFinite(montant) || montant <= 0 || !sortKey || sortKey < dateOuverture) return;
+    if (refKeys.some((key) => references.has(key))) return;
+    refKeys.forEach((key) => references.add(key));
+    mouvements.push({
+      id: m.id,
+      date,
+      sortKey,
+      type: m.type,
+      compte: m.compte,
+      tiers: m.tiers || "—",
+      ref: ref || "—",
+      categorie: m.categorie || null,
+      libelle: m.libelle || "",
+      montant,
+      source: m.source,
+      autorisationId: m.autorisationId,
+    });
+  };
+
+  (caisse.mouvements || []).forEach((m: any, index: number) => {
+    if (m.sens !== "entree" && m.sens !== "sortie") return;
+    ajouter({
+      id: `caisse-${index}`,
+      date: m.date || m.iso,
+      type: m.sens === "entree" ? "encaissement" : "decaissement",
+      compte: "Caisse",
+      tiers: m.beneficiaire || m.par || "Caisse",
+      ref: m.dossier || m.ref || "",
+      categorie: m.categorie,
+      libelle: m.libelle,
+      montant: m.montant,
+      source: "Journal de caisse",
+    });
+  });
+
+  const modalityIsCash = (value: any) => /esp[eè]ce|cash/i.test(String(value || ""));
+  scoped(DATA.paiements).filter((p: any) => p.statut === "payee").forEach((p: any) => {
+    ajouter({
+      id: p.id,
+      date: p.datePaiement || DATA.today,
+      type: "decaissement",
+      compte: modalityIsCash(p.modalitePaiement) ? "Caisse" : "Banques",
+      tiers: p.fournisseur,
+      ref: p.ref,
+      categorie: p.categorie,
+      libelle: p.modalitePaiement ? `Paiement — ${p.modalitePaiement}` : "Paiement — modalité non précisée",
+      montant: p.montant,
+      source: "Autorisation de paiement",
+      autorisationId: p.id,
+    });
+  });
+
+  const ajouterSortieBanque = (row: any, source: string, label: string) => {
+    ajouter({
+      id: row.id,
+      date: row.dateDecaissement || row.decaisseLe || DATA.today,
+      type: "decaissement",
+      compte: "Banques",
+      tiers: row.fournisseur || row.nom || row.demandeur || "—",
+      ref: row.ref,
+      categorie: row.categorie,
+      libelle: label,
+      montant: row.montant,
+      source,
+    });
+  };
+  const libelleMoyen = (row: any) => row.moyenPaiement === "cheque"
+    ? "Chèque"
+    : row.moyenPaiement === "virement"
+      ? "Virement"
+      : "Paiement bancaire";
+  const libelleReferencePaiement = (row: any) => row.referencePaiement ? ` — Réf. banque ${row.referencePaiement}` : "";
+  scoped(DATA.chequesFournisseurs || []).filter((c: any) => c.statut === "decaisse")
+    .forEach((c: any) => ajouterSortieBanque(c, "Chèque fournisseur", `Chèque n° ${c.numeroCheque || "—"}`));
+  scoped(DATA.ordresVirement || []).filter((v: any) => v.statut === "decaisse")
+    .forEach((v: any) => ajouterSortieBanque(v, "Ordre de virement", `Virement n° ${v.numeroOrdre || "—"}`));
+  scoped(DATA.demandesDecaissement || []).filter((d: any) => d.statut === "decaisse" && d.payeParBanque)
+    .forEach((d: any) => ajouterSortieBanque(d, "Demande DDU", `${libelleMoyen(d)}${libelleReferencePaiement(d)} — ${d.raison || "Décaissement bancaire"}`));
+  scoped(DATA.decaissements || []).filter((d: any) => d.statut === "decaisse" && d.payeParBanque)
+    .forEach((d: any) => ajouterSortieBanque(d, "Décaissement", `${libelleMoyen(d)}${libelleReferencePaiement(d)} — ${d.objet || "Décaissement bancaire"}`));
+
+  scoped(DATA.chequesClients || []).filter((c: any) => c.statut === "encaisse").forEach((c: any) => {
+    ajouter({
+      id: c.id,
+      date: c.dateEncaissement || DATA.today,
+      type: "encaissement",
+      compte: "Banques",
+      tiers: c.client,
+      ref: c.ref,
+      libelle: `Chèque client n° ${c.numeroCheque || "—"}`,
+      montant: c.montant,
+      source: "Chèque client",
+    });
+  });
+
+  // Each partial receivable collection is its own bank movement and date.
   scoped(DATA.creances).forEach((c: any) => {
-    (c.historiqueEncaissements || []).forEach((h: any) => {
-      encaissements.push({ date: h.date || DATA.today, sortKey: parseFrenchDateSort(h.date || DATA.today), type: "encaissement", tiers: c.client, ref: c.ref, categorie: null, montant: h.montant });
+    (c.historiqueEncaissements || []).forEach((h: any, index: number) => {
+      ajouter({
+        id: `${c.id || c.ref}-encaissement-${index}`,
+        date: h.date || DATA.today,
+        type: "encaissement",
+        compte: "Banques",
+        tiers: c.client,
+        ref: c.ref,
+        dedupeRef: `${c.ref}#encaissement#${index}`,
+        montant: h.montant,
+        source: "Encaissement client",
+      });
     });
     if ((!c.historiqueEncaissements || c.historiqueEncaissements.length === 0) && c.statut === "encaissee") {
-      encaissements.push({ date: c.dateEncaissement || DATA.today, sortKey: parseFrenchDateSort(c.dateEncaissement || DATA.today), type: "encaissement", tiers: c.client, ref: c.ref, categorie: null, montant: c.montant });
+      ajouter({
+        id: `${c.id || c.ref}-encaissement`,
+        date: c.dateEncaissement || DATA.today,
+        type: "encaissement",
+        compte: "Banques",
+        tiers: c.client,
+        ref: c.ref,
+        montant: c.montant,
+        source: "Encaissement client",
+      });
     }
   });
-  const mouvements = [...decaissements, ...encaissements].sort((a, b) => a.sortKey - b.sortKey);
-  const soldeOuverture = DATA.stats.tresorerieBase;
-  let solde = soldeOuverture;
-  const withRunning = mouvements.map((m) => {
-    solde += m.type === "encaissement" ? m.montant : -m.montant;
-    return { ...m, soldeApres: solde };
+
+  (caisse.appros || []).filter((a: any) => a.statut === "recue").forEach((a: any) => {
+    ajouter({
+      id: `${a.id || a.ref}-appro-banque`,
+      date: a.dateReception || DATA.today,
+      type: "decaissement",
+      compte: "Banques",
+      tiers: "Caisse",
+      ref: a.ref,
+      libelle: "Approvisionnement de caisse",
+      montant: a.montantRecu ?? a.montantAccorde ?? a.montant,
+      source: "Transfert banque vers caisse",
+    });
   });
+
+  mouvements.sort((a, b) => a.sortKey - b.sortKey || a.ref.localeCompare(b.ref));
+  let soldeCaisse = ouvertureCaisse ?? 0;
+  let soldeBanques = ouvertureBanques ?? 0;
+  const withRunning = mouvements.map((m) => {
+    const soldeCompte = m.compte === "Caisse" ? soldeCaisse : soldeBanques;
+    const suivant = soldeCompte + (m.type === "encaissement" ? m.montant : -m.montant);
+    if (m.compte === "Caisse") soldeCaisse = suivant; else soldeBanques = suivant;
+    return {
+      ...m,
+      soldeApres: m.compte === "Caisse"
+        ? (ouvertureCaisse == null ? null : suivant)
+        : (ouvertureBanques == null ? null : suivant),
+    };
+  });
+  const encaissements = mouvements.filter((m) => m.type === "encaissement");
+  const decaissements = mouvements.filter((m) => m.type === "decaissement");
+  const totalOuverture = ouvertureCaisse == null || ouvertureBanques == null
+    ? null
+    : ouvertureCaisse + ouvertureBanques;
+  const soldeCourant = ouvertureCaisse == null || ouvertureBanques == null
+    ? null
+    : soldeCaisse + soldeBanques;
   return {
-    soldeOuverture, mouvements: withRunning,
+    ouvertureCaisse, ouvertureBanques, totalOuverture, mouvements: withRunning,
+    soldeCaisse: ouvertureCaisse == null ? null : soldeCaisse,
+    soldeBanques: ouvertureBanques == null ? null : soldeBanques,
     totalEncaissements: encaissements.reduce((s, m) => s + m.montant, 0),
-    totalDecaissements: decaissements.reduce((s: number, m: any) => s + m.montant, 0),
-    soldeCourant: solde,
+    totalDecaissements: decaissements.reduce((s, m) => s + m.montant, 0),
+    soldeCourant,
   };
 }
 
@@ -47,37 +224,49 @@ export function renderTresoreriePanelInner() {
   const nDecaisse = ledger.mouvements.filter((m) => m.type === "decaissement").length;
   return (
     <>
+      <SoldeOuvertureBanques />
       <div className="panel">
         <div className="panel-head"><h3>Position de trésorerie</h3></div>
-        <div className="rowsub" style={{ marginTop: -6, marginBottom: 8 }}>Solde d'ouverture non ventilé par activité — mouvements filtrés sur {currentFiliale()}.</div>
+        <div className="rowsub" style={{ marginTop: -6, marginBottom: 8 }}>
+          Soldes d'ouverture au 01/11/2026, puis mouvements enregistrés depuis cette date — {currentFiliale()}.
+        </div>
         <div className="kpi-grid">
-          <div className="kpi"><div className="lbl">Solde d'ouverture</div><div className="val">{fmtM(ledger.soldeOuverture)}</div></div>
+          <div className="kpi"><div className="lbl">Caisse</div><div className="val">{ledger.soldeCaisse == null ? "À initialiser" : fmtM(ledger.soldeCaisse)}</div><div className="sub">Ouverture : {ledger.ouvertureCaisse == null ? "non saisie" : fmtM(ledger.ouvertureCaisse)}</div></div>
+          <div className="kpi"><div className="lbl">Banques (consolidé)</div><div className="val">{ledger.soldeBanques == null ? "À initialiser" : fmtM(ledger.soldeBanques)}</div><div className="sub">Ouverture : {ledger.ouvertureBanques == null ? "non saisie" : fmtM(ledger.ouvertureBanques)}</div></div>
+          <div className="kpi"><div className="lbl">Trésorerie totale</div><div className="val">{ledger.soldeCourant == null ? "À initialiser" : fmtM(ledger.soldeCourant)}</div><div className="sub">Ouverture combinée : {ledger.totalOuverture == null ? "incomplète" : fmtM(ledger.totalOuverture)}</div></div>
           <div className="kpi"><div className="lbl">Total encaissements</div><div className="val" style={{ color: "var(--green-dark)" }}>+ {fmtM(ledger.totalEncaissements)}</div><div className="sub">{nEncaisse} mouvement{nEncaisse > 1 ? "s" : ""}</div></div>
           <div className="kpi"><div className="lbl">Total décaissements</div><div className="val" style={{ color: "var(--red-dark)" }}>− {fmtM(ledger.totalDecaissements)}</div><div className="sub">{nDecaisse} mouvement{nDecaisse > 1 ? "s" : ""}</div></div>
-          <div className="kpi"><div className="lbl">Solde courant</div><div className="val">{fmtM(ledger.soldeCourant)}</div></div>
         </div>
         <div className="stat-row" style={{ marginTop: 6 }}><span>Créances clients encore en retard (non encaissées)</span><span className="v neg">{fmtGNF(creancesRetard)}</span></div>
       </div>
       <div className="panel">
-        <div className="panel-head"><h3>Tableau de flux de trésorerie</h3><span className="count">Tous les encaissements et décaissements, par ordre chronologique</span></div>
+        <div className="panel-head"><h3>Tableau de flux de trésorerie</h3><span className="count">Caisse et banques, par ordre chronologique</span></div>
         <TableWrap>
           <table>
-            <thead><tr><th>Date</th><th>Type</th><th>Tiers</th><th>Référence</th><th>Catégorie</th><th>Montant</th><th>Solde après mouvement</th><th></th></tr></thead>
+            <thead><tr><th>Date</th><th>Type</th><th>Compte</th><th>Tiers / libellé</th><th>Référence</th><th>Source</th><th>Montant</th><th>Solde du compte</th><th></th></tr></thead>
             <tbody>
-              <tr style={{ background: "var(--gray-50)" }}><td colSpan={6} className="rowtitle">Solde d'ouverture</td><td className="amount">{fmtGNF(ledger.soldeOuverture)}</td><td></td></tr>
-              {ledger.mouvements.length === 0 ? <EmptyRow cols={8}>Aucun encaissement ni décaissement enregistré pour le moment.</EmptyRow> : null}
+              <tr style={{ background: "var(--gray-50)" }}>
+                <td colSpan={6} className="rowtitle">Solde d'ouverture — Caisse</td>
+                <td></td><td className="amount">{ledger.ouvertureCaisse == null ? "Non saisi" : fmtGNF(ledger.ouvertureCaisse)}</td><td></td>
+              </tr>
+              <tr style={{ background: "var(--gray-50)" }}>
+                <td colSpan={6} className="rowtitle">Solde d'ouverture — Banques (consolidé)</td>
+                <td></td><td className="amount">{ledger.ouvertureBanques == null ? "Non saisi" : fmtGNF(ledger.ouvertureBanques)}</td><td></td>
+              </tr>
+              {ledger.mouvements.length === 0 ? <EmptyRow cols={9}>Aucun encaissement ni décaissement enregistré depuis le 01/11/2026.</EmptyRow> : null}
               {ledger.mouvements.map((m: any, i: number) => (
                 <tr key={m.type + m.ref + i}>
                   <td className="rowsub">{m.date}</td>
                   <td>{m.type === "encaissement"
                     ? <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Encaissement</span>
                     : <span className="tag" style={{ color: "var(--red-dark)", background: "var(--red-bg)" }}>Décaissement</span>}</td>
-                  <td className="rowtitle">{m.tiers}</td>
+                  <td><span className="tag tag-neutral">{m.compte}</span></td>
+                  <td className="rowtitle">{m.libelle || m.tiers}{m.libelle && m.tiers !== "—" ? <div className="rowsub">{m.tiers}</div> : null}</td>
                   <td className="ref">{m.ref}</td>
-                  <td>{m.categorie ? <CatTag cat={m.categorie} /> : <span className="tag tag-neutral">Vente</span>}</td>
+                  <td>{m.categorie ? <><CatTag cat={m.categorie} /><div className="rowsub">{m.source}</div></> : m.source}</td>
                   <td className="amount" style={{ color: m.type === "encaissement" ? "var(--green-dark)" : "var(--red-dark)" }}>{m.type === "encaissement" ? "+ " : "− "}{fmtGNF(m.montant)}</td>
-                  <td className="amount">{fmtGNF(m.soldeApres)}</td>
-                  <td>{m.type === "decaissement" && m.id ? <button className="btn danger sm" onClick={() => supprimerAutorisationPaiement(m.id)}>Supprimer</button> : null}</td>
+                  <td className="amount">{m.soldeApres == null ? "—" : fmtGNF(m.soldeApres)}</td>
+                  <td>{m.autorisationId ? <button className="btn danger sm" onClick={() => supprimerAutorisationPaiement(m.autorisationId)}>Supprimer</button> : null}</td>
                 </tr>
               ))}
             </tbody>
@@ -88,7 +277,72 @@ export function renderTresoreriePanelInner() {
   );
 }
 
-/** Reference values (opening cash balance, monthly revenue target) used by the dashboards. */
+function SoldeOuvertureBanques() {
+  const data = useData();
+  const [solde, setSolde] = useState("");
+  const [busy, setBusy] = useState(false);
+  const value = data.caisse?.banqueOuverture;
+  const role = currentRole()?.key;
+  const canEdit = canPerformAs("comptable") || ["comptable", "comptabilite", "daf", "dg", "dga", "administrateur"].includes(role || "");
+
+  const enregistrer = async () => {
+    const raw = solde.trim().replace(/\s/g, "").replace(",", ".");
+    const amount = Number(raw);
+    if (!raw || !Number.isFinite(amount) || amount < 0) {
+      toast("Saisissez un solde bancaire valide, égal ou supérieur à zéro.");
+      return;
+    }
+    if (DATA.caisse.banqueOuverture != null) {
+      toast("Le solde d'ouverture bancaire est déjà enregistré.");
+      return;
+    }
+    setBusy(true);
+    const previousDate = DATA.caisse.banqueOuvertureLe;
+    DATA.caisse.banqueOuverture = amount;
+    DATA.caisse.banqueOuvertureLe = DATE_OUVERTURE_TRESORERIE;
+    commit();
+    try {
+      const ok = await persistCaisse();
+      if (!ok) {
+        DATA.caisse.banqueOuverture = null;
+        DATA.caisse.banqueOuvertureLe = previousDate;
+        commit();
+        toast("Le solde d'ouverture bancaire n'a pas pu être enregistré.");
+        return;
+      }
+      setSolde("");
+      toast("Solde d'ouverture bancaire enregistré au 01/11/2026.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="panel">
+      <div className="panel-head"><h3>Banques — solde d'ouverture consolidé</h3></div>
+      {value != null ? (
+        <div className="rowsub">Solde total de tous les comptes bancaires au 01/11/2026 : <strong>{fmtGNF(Number(value))}</strong>.</div>
+      ) : (
+        <>
+          <div className="rowsub" style={{ marginBottom: 10 }}>
+            Pour calculer le solde courant des banques et le total de trésorerie, saisissez le solde cumulé de tous les comptes au 01/11/2026.
+          </div>
+          {canEdit ? (
+            <div className="row wrap" style={{ gap: 8 }}>
+              <input className="field-input" type="text" inputMode="decimal" value={solde} disabled={busy}
+                onChange={(event) => setSolde(event.target.value)} placeholder="Solde bancaire total (GNF)" />
+              <button className="btn gold" type="button" disabled={busy} onClick={() => void enregistrer()}>
+                {busy ? "Enregistrement..." : "Enregistrer le solde"}
+              </button>
+            </div>
+          ) : <div className="alert-box warn">Le solde bancaire doit être saisi par la Comptabilité ou la Direction.</div>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Reference values (treasury amount and monthly revenue target) used by the dashboards. */
 export function renderParametresGroupePanel() {
   return <ParametresPanel />;
 }
@@ -196,9 +450,9 @@ function ParametresPanel() {
       ) : null}
       <div style={{ display: "flex", gap: 24, flexWrap: "wrap", marginBottom: 12 }}>
         <div style={{ maxWidth: 320, flex: "1 1 220px", minWidth: "min(220px, 100%)" }}>
-          <div className="field-label">Solde de trésorerie réel actuel (GNF)</div>
+          <div className="field-label">Référence de trésorerie pour le tableau de bord (GNF)</div>
           <input type="text" className="field-input" value={tresorerie} disabled={!editable} onChange={(e) => setTresorerie(e.target.value)} placeholder="Ex : 250000000" />
-          <div className="rowsub" style={{ marginTop: 4 }}>Solde constaté sur les comptes de DC Energy à ce jour — sert de point de départ au calcul de la trésorerie.</div>
+          <div className="rowsub" style={{ marginTop: 4 }}>Valeur de référence utilisée par les indicateurs du tableau de bord; les soldes comptables détaillés sont calculés séparément à partir des ouvertures caisse et banques.</div>
         </div>
         <div style={{ maxWidth: 320, flex: "1 1 220px", minWidth: "min(220px, 100%)" }}>
           <div className="field-label">Objectif de chiffre d'affaires mensuel (GNF)</div>

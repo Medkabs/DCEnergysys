@@ -1,7 +1,7 @@
 /* Interface des appels : sonnerie, fenêtre d'appel (audio / vidéo / groupe) et annuaire pour lancer un appel. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Calendar, Check, Clock, Mic, MicOff, Phone, PhoneOff, Trash2, UserPlus, Users, Video, VideoOff, X } from "lucide-react";
+import { Calendar, Check, Clock, Maximize2, Mic, MicOff, Minus, Phone, PhoneOff, Trash2, UserPlus, Users, Video, VideoOff, X } from "lucide-react";
 import {
   accepterAppel, appelSnapshot, appelSubscribe, appelsSupportes, basculerCamera, basculerMicro, inviterAppel,
   installerAppels, desinstallerAppels, lancerAppel, refuserAppel, terminerAppel, type AppelKind, type AppelPeer,
@@ -21,6 +21,26 @@ export function useAppel() {
 }
 
 type Personne = { id: string; nom: string; label: string };
+let contexteSonnerie: AudioContext | null = null;
+function obtenirContexteSonnerie(): AudioContext {
+  if (!contexteSonnerie) {
+    const AudioContextConstructor = window.AudioContext || (window as any).webkitAudioContext;
+    contexteSonnerie = new AudioContextConstructor();
+  }
+  return contexteSonnerie;
+}
+
+function deverrouillerAudioSonnerie() {
+  try {
+    const context = obtenirContexteSonnerie();
+    if (context.state === "suspended") {
+      void context.resume().catch((error) => console.warn("[appel ringtone] audio unlock", error));
+    }
+  } catch (error) {
+    console.warn("[appel ringtone] audio unlock", error);
+  }
+}
+
 function annuaire(): Personne[] {
   return (DATA.profilesComptes || [])
     .filter((c: any) => c.actif !== false && c.id !== currentProfile()?.id)
@@ -32,11 +52,15 @@ function annuaire(): Personne[] {
 function useSonnerie(actif: boolean) {
   useEffect(() => {
     if (!actif) return;
-    let ctx: AudioContext | null = null;
+    let ctx: AudioContext;
     let timer: ReturnType<typeof setInterval> | null = null;
     const bip = () => {
       try {
-        ctx = ctx || new (window.AudioContext || (window as any).webkitAudioContext)();
+        ctx = obtenirContexteSonnerie();
+        if (ctx.state !== "running") {
+          void ctx.resume().catch((error) => console.warn("[appel ringtone] audio resume", error));
+          return;
+        }
         [0, 0.35].forEach((delai) => {
           const o = ctx!.createOscillator();
           const g = ctx!.createGain();
@@ -48,13 +72,14 @@ function useSonnerie(actif: boolean) {
           o.start(ctx!.currentTime + delai);
           o.stop(ctx!.currentTime + delai + 0.3);
         });
-      } catch { /* audio bloqué par le navigateur */ }
+      } catch (error) {
+        console.warn("[appel ringtone] playback", error);
+      }
     };
     bip();
     timer = setInterval(bip, 2200);
     return () => {
       if (timer) clearInterval(timer);
-      void ctx?.close().catch(() => {});
     };
   }, [actif]);
 }
@@ -94,6 +119,19 @@ export function AppelsHost() {
   const a = useAppel();
   const data = useData();
   const [ajout, setAjout] = useState(false);
+  const [appelMinimise, setAppelMinimise] = useState(false);
+  const [appelPosition, setAppelPosition] = useState<{ left: number; top: number } | null>(null);
+  const appelFenetre = useRef<HTMLDivElement>(null);
+  const dragAppel = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startLeft: number;
+    startTop: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const video = a.kind === "video";
   const profil = currentProfile();
   const nomMoi = currentRole()?.person || profil?.full_name || profil?.email || "";
 
@@ -104,11 +142,34 @@ export function AppelsHost() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profil?.id]);
 
+  useEffect(() => {
+    window.addEventListener("pointerdown", deverrouillerAudioSonnerie, { passive: true });
+    window.addEventListener("keydown", deverrouillerAudioSonnerie);
+    return () => {
+      window.removeEventListener("pointerdown", deverrouillerAudioSonnerie);
+      window.removeEventListener("keydown", deverrouillerAudioSonnerie);
+    };
+  }, []);
+
   useSonnerie(a.phase === "entrant" || a.phase === "sortant");
-  useEffect(() => { if (a.phase === "idle") setAjout(false); }, [a.phase]);
+  useEffect(() => {
+    if (a.phase === "idle") {
+      setAjout(false);
+      setAppelMinimise(false);
+      setAppelPosition(null);
+      dragAppel.current = null;
+    }
+  }, [a.phase]);
+  useEffect(() => {
+    if (video || !appelPosition) return;
+    const rect = appelFenetre.current?.getBoundingClientRect();
+    if (!rect) return;
+    const left = Math.max(8, Math.min(Math.max(8, window.innerWidth - rect.width - 8), appelPosition.left));
+    const top = Math.max(8, Math.min(Math.max(8, window.innerHeight - rect.height - 8), appelPosition.top));
+    if (left !== appelPosition.left || top !== appelPosition.top) setAppelPosition({ left, top });
+  }, [appelMinimise, appelPosition, video]);
 
   if (a.phase === "idle") return null;
-  const video = a.kind === "video";
   const dejaDans = new Set([...a.peers.map((p) => p.id), ...a.invites.map((i) => i.id)]);
   const candidats = annuaire().filter((p) => !dejaDans.has(p.id));
   void data;
@@ -137,8 +198,46 @@ export function AppelsHost() {
   const tuiles = a.peers.length + enAttente.length + 1;
   const colonnes = Math.min(3, Math.ceil(Math.sqrt(tuiles)));
   const lignes = Math.ceil(tuiles / colonnes);
+  const audioMinimise = !video && appelMinimise;
   return createPortal(
-    <div className={`appel-fenetre ${video ? "video" : "audio"}`} role="dialog" aria-label="Appel en cours">
+    <div
+      ref={appelFenetre}
+      className={`appel-fenetre ${video ? "video" : "audio"}${audioMinimise ? " reduite" : ""}`}
+      role="dialog"
+      aria-label="Appel en cours"
+      style={appelPosition ? { left: appelPosition.left, top: appelPosition.top, right: "auto", bottom: "auto" } : undefined}
+      onPointerDown={(event) => {
+        if (video || (event.target instanceof Element && event.target.closest("button"))) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+        const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+        const left = Math.max(8, Math.min(maxLeft, rect.left));
+        const top = Math.max(8, Math.min(maxTop, rect.top));
+        dragAppel.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          startLeft: left,
+          startTop: top,
+          width: rect.width,
+          height: rect.height,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setAppelPosition({ left, top });
+      }}
+      onPointerMove={(event) => {
+        const drag = dragAppel.current;
+        if (video || !drag || drag.pointerId !== event.pointerId) return;
+        const maxLeft = Math.max(8, window.innerWidth - drag.width - 8);
+        const maxTop = Math.max(8, window.innerHeight - drag.height - 8);
+        setAppelPosition({
+          left: Math.max(8, Math.min(maxLeft, drag.startLeft + event.clientX - drag.startX)),
+          top: Math.max(8, Math.min(maxTop, drag.startTop + event.clientY - drag.startY)),
+        });
+      }}
+      onPointerUp={() => { dragAppel.current = null; }}
+      onPointerCancel={() => { dragAppel.current = null; }}
+    >
       <div className="appel-entete">
         <div>
           <b>{a.titre || "Appel"}</b>
@@ -147,9 +246,21 @@ export function AppelsHost() {
             {tuiles > 2 ? ` · ${tuiles} participants` : ""}
           </div>
         </div>
+        {!video ? (
+          <button
+            type="button"
+            className="appel-btn appel-minimiser"
+            onClick={() => { setAppelMinimise((value) => !value); setAjout(false); }}
+            title={audioMinimise ? "Agrandir l'appel" : "Réduire l'appel"}
+            aria-label={audioMinimise ? "Agrandir l'appel" : "Réduire l'appel"}
+          >
+            {audioMinimise ? <Maximize2 size={16} /> : <Minus size={18} />}
+          </button>
+        ) : null}
       </div>
       <div
         className="appel-grille"
+        aria-hidden={audioMinimise}
         style={{
           gridTemplateColumns: `repeat(${colonnes}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${lignes}, minmax(0, 1fr))`,
@@ -164,7 +275,7 @@ export function AppelsHost() {
           </div>
         ))}
       </div>
-      {ajout && (
+      {!audioMinimise && ajout && (
         <div className="appel-ajout">
           {candidats.length === 0 ? <div className="msg-empty">Personne d'autre à inviter.</div> : candidats.map((p) => (
             <button key={p.id} type="button" className="appel-ajout-ligne" onClick={() => { void inviterAppel([{ id: p.id, nom: p.nom }]); setAjout(false); }}>
@@ -182,9 +293,11 @@ export function AppelsHost() {
             {a.camOff ? <VideoOff size={18} /> : <Video size={18} />}
           </button>
         )}
-        <button type="button" className="appel-btn" onClick={() => setAjout((v) => !v)} title="Ajouter quelqu'un à l'appel">
-          <UserPlus size={18} />
-        </button>
+        {!audioMinimise ? (
+          <button type="button" className="appel-btn" onClick={() => setAjout((v) => !v)} title="Ajouter quelqu'un à l'appel">
+            <UserPlus size={18} />
+          </button>
+        ) : null}
         <button type="button" className="appel-btn refuser raccrocher" onClick={() => void terminerAppel()} title="Raccrocher" aria-label="Raccrocher">
           <PhoneOff size={18} />
           <span>Raccrocher</span>

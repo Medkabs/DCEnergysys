@@ -1,7 +1,7 @@
 /* Screens required by the DC Energy procedure manual, on top of the existing modules. */
 import { useEffect, useState } from "react";
 import { dossierEnRetard, getAppConfig } from "@/store/appConfig";
-import { DATA, commit, persistProcedureState, scoped, useData } from "@/store/data";
+import { DATA, commit, persistCaisse, persistProcedureState, scoped, useData } from "@/store/data";
 import { isExecutiveConsult } from "@/store/positionAccess";
 import { currentDirection, currentPerson, currentProfile, go } from "@/store/session";
 // currentDirection() already resolves to acting-as for DG/DGA
@@ -106,22 +106,57 @@ function sauverProcedure() {
   });
 }
 
+const decaissementsCaisseEnCours = new Set<string>();
+
 /** Sortie de caisse liée à un décaissement. « Payé par banque » ne touche pas le solde. */
-export function sortieCaisseDecaissement(ref: string, montant: number, parBanque: boolean) {
+export async function sortieCaisseDecaissement(ref: string, montant: number, parBanque: boolean): Promise<boolean> {
   ensureManuel();
-  if (parBanque) return;
-  if (DATA.caisse.ouverture == null) {
-    toast("Le décaissement est enregistré. La caisse n'a pas de solde d'ouverture : le Contrôle Interne est alerté, le solde n'a pas bougé.");
-    return;
+  if (!ref || !Number.isFinite(montant) || montant <= 0) {
+    toast("Le montant ou la référence du décaissement est invalide.");
+    return false;
   }
-  DATA.caisse.mouvements.push({
-    sens: "sortie", libelle: `Décaissement ${ref}`, montant, date: DATA.today, iso: todayISOGuinee(),
-    par: currentPerson(), piece: true, dossier: ref,
-  });
-  commit();
-  void persistProcedureState().then((ok) => {
-    if (!ok) toast("Échec d'enregistrement de la sortie de caisse liée au décaissement — réessaie.");
-  });
+  if (parBanque) {
+    if (DATA.caisse.mouvements.some((m: any) => m.dossier === ref)) {
+      toast(`Un mouvement de caisse existe déjà pour ${ref} ; le paiement ne peut pas être requalifié en paiement bancaire.`);
+      return false;
+    }
+    return true;
+  }
+  if (decaissementsCaisseEnCours.has(ref)) {
+    toast(`La sortie de caisse liée à ${ref} est déjà en cours d'enregistrement.`);
+    return false;
+  }
+  decaissementsCaisseEnCours.add(ref);
+  try {
+    const mouvementsExistants = DATA.caisse.mouvements.filter((m: any) => m.dossier === ref);
+    if (mouvementsExistants.length > 1) {
+      toast(`Plusieurs mouvements de caisse existent déjà pour ${ref}. Vérifiez la caisse avant de confirmer.`);
+      return false;
+    }
+    const mouvementExistant = mouvementsExistants[0];
+    if (mouvementExistant) {
+      if (mouvementExistant.sens !== "sortie" || Number(mouvementExistant.montant) !== montant) {
+        toast(`Un mouvement de caisse incompatible existe déjà pour ${ref}. Vérifiez la caisse avant de confirmer.`);
+        return false;
+      }
+    } else {
+      if (DATA.caisse.ouverture == null) {
+        toast(`La sortie de caisse liée à ${ref} ne peut pas être enregistrée sans solde d'ouverture. Le statut reste inchangé.`);
+        return false;
+      }
+      DATA.caisse.mouvements.push({
+        sens: "sortie", libelle: `Décaissement ${ref}`, montant, date: DATA.today, iso: todayISOGuinee(),
+        par: currentPerson(), piece: true, dossier: ref,
+      });
+      commit();
+    }
+
+    const ok = await persistCaisse();
+    if (!ok) toast(`Échec d'enregistrement de la sortie de caisse liée à ${ref}. Le statut reste inchangé ; réessayez.`);
+    return ok;
+  } finally {
+    decaissementsCaisseEnCours.delete(ref);
+  }
 }
 
 function soldeCaisse(): number | null {

@@ -8,6 +8,18 @@ import { ACCEPT_DOCUMENTS, PJ, uploadAttachment } from "@/lib/documents";
 import { fmtGNF, todayISOGuinee, uid } from "@/lib/format";
 import { Modal, closeModal, openModal, promptDialog, toast } from "@/lib/ui";
 import { fromDbDemandeDecaissement } from "@/store/mappers";
+import { sortieCaisseDecaissement } from "@/modules/manuel/manuelViews";
+
+type MoyenPaiement = "especes" | "cheque" | "virement";
+const MOYENS_PAIEMENT: Record<MoyenPaiement, string> = {
+  especes: "Espèces",
+  cheque: "Chèque",
+  virement: "Virement",
+};
+function libelleMoyenPaiement(value: string | null | undefined, parBanque: boolean): string {
+  if (value === "especes" || value === "cheque" || value === "virement") return MOYENS_PAIEMENT[value];
+  return parBanque ? "Banque" : "Espèces";
+}
 
 const ROLES_VOIR_TOUT = new Set([
   "comptable",
@@ -110,39 +122,101 @@ async function refuserDemande(d: any) {
   );
 }
 
-async function marquerDecaissee(id: string, preuve: string) {
-  const d = (DATA.demandesDecaissement || []).find((item: any) => item.id === id);
-  if (!d || d.statut !== "attente_decaissement" || !isComptabiliteRole() || estMaDemande(d)) {
-    toast("Cette demande ne peut pas être marquée comme décaissée.");
-    return;
+const demandesDecaissementEnCours = new Set<string>();
+
+async function marquerDecaissee(id: string, preuve: string, moyenPaiement: MoyenPaiement, referencePaiement: string | null) {
+  if (demandesDecaissementEnCours.has(id)) return;
+  demandesDecaissementEnCours.add(id);
+  try {
+    const d = (DATA.demandesDecaissement || []).find((item: any) => item.id === id);
+    if (!d || d.statut !== "attente_decaissement" || !isComptabiliteRole() || estMaDemande(d)) {
+      toast("Cette demande ne peut pas être marquée comme décaissée.");
+      return;
+    }
+    if (!preuve) {
+      toast("Joignez une preuve du décaissement.");
+      return;
+    }
+    const parBanque = moyenPaiement !== "especes";
+    if (parBanque && !referencePaiement?.trim()) {
+      toast("Saisissez la référence bancaire du chèque ou du virement.");
+      return;
+    }
+    if (!(await sortieCaisseDecaissement(d.ref, Number(d.montant) || 0, parBanque))) return;
+
+    const decaissePar = currentPerson();
+    const decaisseLe = todayISOGuinee();
+    const ok = await changerStatut(
+      d,
+      "decaisse",
+      { preuve_decaissement: preuve, paye_par_banque: parBanque, moyen_paiement: moyenPaiement, reference_paiement: parBanque ? referencePaiement?.trim() : null },
+      { preuveDecaissement: preuve, decaissePar, decaisseLe, payeParBanque: parBanque, moyenPaiement, referencePaiement: parBanque ? referencePaiement?.trim() : null },
+      `${d.ref} marqué comme décaissé (${MOYENS_PAIEMENT[moyenPaiement]}).`,
+    );
+    if (ok) closeModal();
+  } catch (error) {
+    console.error("[confirmation du décaissement]", error);
+    toast("Le décaissement n'a pas pu être finalisé. Vérifiez son statut avant de réessayer.");
+  } finally {
+    demandesDecaissementEnCours.delete(id);
   }
-  if (!preuve) {
-    toast("Joignez une preuve du décaissement.");
-    return;
-  }
-  const decaissePar = currentPerson();
-  const decaisseLe = todayISOGuinee();
-  const ok = await changerStatut(
-    d,
-    "decaisse",
-    { preuve_decaissement: preuve },
-    { preuveDecaissement: preuve, decaissePar, decaisseLe },
-    `${d.ref} marqué comme décaissé.`,
-  );
-  if (ok) closeModal();
 }
 
 function PreuveDecaissementModal({ id }: { id: string }) {
-  const [preuve, setPreuve] = useState("");
-  const [uploading, setUploading] = useState(false);
   const d = (DATA.demandesDecaissement || []).find((item: any) => item.id === id);
+  const [preuve, setPreuve] = useState("");
+  const [referencePaiement, setReferencePaiement] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const mouvementCaisseExistant = d && DATA.caisse?.mouvements?.some((m: any) => m.dossier === d.ref && m.sens === "sortie");
+  const [moyenPaiement, setMoyenPaiement] = useState<MoyenPaiement | null>(() => mouvementCaisseExistant ? "especes" : null);
   if (!d) return null;
   return (
     <Modal title={`Confirmer le décaissement — ${d.ref}`} sub={`${d.raison} · ${fmtGNF(d.montant)}`} width={540}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
-        <button className="btn gold" disabled={!preuve || uploading} onClick={() => void marquerDecaissee(id, preuve)}>Marquer comme décaissée</button>
+        <button className="btn gold" disabled={!preuve || moyenPaiement === null || (moyenPaiement !== "especes" && !referencePaiement.trim()) || uploading || submitting}
+          onClick={() => {
+            if (moyenPaiement === null) return;
+            setSubmitting(true);
+            void marquerDecaissee(id, preuve, moyenPaiement, moyenPaiement === "especes" ? null : referencePaiement.trim()).finally(() => setSubmitting(false));
+          }}>
+          {submitting ? "Enregistrement..." : "Marquer comme décaissée"}
+        </button>
       </>}>
+      <div className="field-label" style={{ marginTop: 10 }}>Moyen de paiement <span style={{ color: "var(--red)" }}>*</span></div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input type="radio" name={`moyen-paiement-${id}`} checked={moyenPaiement === "especes"} onChange={() => setMoyenPaiement("especes")} />
+          Espèces — enregistrer une sortie de caisse
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input type="radio" name={`moyen-paiement-${id}`} checked={moyenPaiement === "cheque"} disabled={!!mouvementCaisseExistant}
+            onChange={() => setMoyenPaiement("cheque")} />
+          Chèque — sortie des banques
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input type="radio" name={`moyen-paiement-${id}`} checked={moyenPaiement === "virement"} disabled={!!mouvementCaisseExistant}
+            onChange={() => setMoyenPaiement("virement")} />
+          Virement — sortie des banques
+        </label>
+        {mouvementCaisseExistant ? <div className="rowsub">Une sortie de caisse existe déjà pour cette référence ; le moyen de paiement est fixé à espèces.</div> : null}
+      </div>
+      {moyenPaiement !== null && moyenPaiement !== "especes" ? (
+        <div style={{ marginBottom: 14 }}>
+          <label className="field-label" htmlFor={`reference-paiement-${id}`}>
+            Référence du {moyenPaiement === "cheque" ? "chèque" : "virement"} fournie par la banque <span style={{ color: "var(--red)" }}>*</span>
+          </label>
+          <input
+            id={`reference-paiement-${id}`}
+            className="field-input"
+            value={referencePaiement}
+            onChange={(event) => setReferencePaiement(event.target.value)}
+            placeholder={moyenPaiement === "cheque" ? "Numéro / référence du chèque" : "Référence de l'opération bancaire"}
+            required
+          />
+        </div>
+      ) : null}
       <div className="field-label" style={{ marginTop: 10 }}>Preuve du décaissement <span style={{ color: "var(--red)" }}>*</span></div>
       <label className="file-drop" style={{ marginBottom: 10 }}>
         <input type="file" accept={ACCEPT_DOCUMENTS} style={{ display: "none" }} disabled={uploading} onChange={async (event) => {
@@ -379,6 +453,8 @@ function ViewDemandeDecaissement({ mode }: { mode: "new" | "others" }) {
                     {d.controleValidePar ? <div className="rowsub">Contrôle : {d.controleValidePar}</div> : null}
                     {d.dgValidePar ? <div className="rowsub">DG/DGA : {d.dgValidePar}</div> : null}
                     {d.decaissePar ? <div className="rowsub">Décaissée par : {d.decaissePar}</div> : null}
+                    {d.statut === "decaisse" ? <div className="rowsub">Paiement : {libelleMoyenPaiement(d.moyenPaiement, d.payeParBanque)}</div> : null}
+                    {d.statut === "decaisse" && d.payeParBanque && d.referencePaiement ? <div className="rowsub">Référence bancaire : {d.referencePaiement}</div> : null}
                     {d.preuveDecaissement ? <div><PJ value={d.preuveDecaissement} /></div> : null}
                   </td>
                   <td><ActionsDemande demande={d} /></td>

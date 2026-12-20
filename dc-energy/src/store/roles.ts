@@ -142,6 +142,11 @@ function administrateurMenu(): MenuGroup[] {
 function compteParametres(): MenuGroup {
   return { group: "Compte", items: [{ id: "parametres", label: "Paramètres" }] };
 }
+function assurerParametresCompte(menu: MenuGroup[]): MenuGroup[] {
+  return menu.some((group) => group.items.some((item) => item.id === "parametres"))
+    ? menu
+    : [...menu, compteParametres()];
+}
 function achatsMenu(): MenuGroup[] {
   return [
     { group: "Pilotage", items: [
@@ -510,7 +515,9 @@ export function buildRole(
   const department = (rawDepartment === "transitaire" ? "operations" : rawDepartment) as Department | null;
   const menu = key === "administrateur" ? administrateurMenu() : def.menu();
   const executive = key === "dg" || key === "dga" || key === "administrateur";
-  const finalMenu = withDemandeDecaissement(withOrdresDG(withMonRh(menuForPosition(menu, positionLevel, department)), key), key);
+  const finalMenu = assurerParametresCompte(
+    withDemandeDecaissement(withOrdresDG(withMonRh(menuForPosition(menu, positionLevel, department)), key), key),
+  );
   return {
     key,
     roleBase: key,

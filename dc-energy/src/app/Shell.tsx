@@ -1205,7 +1205,7 @@ export function Shell() {
                 direction={["dg", "dga"].includes(role.key) ? role.direction : currentDirection() || role.direction}
                 hasAttente={hasAttente}
               />
-              <button type="button" className="crm-icon crm-icon-settings" title="Paramètres" onClick={() => go("parametres")}>
+              <button type="button" className="crm-icon crm-icon-settings" title="Paramètres" aria-label="Paramètres" onClick={() => go("parametres")}>
                 <Settings size={17} />
               </button>
               <UserMenu />
