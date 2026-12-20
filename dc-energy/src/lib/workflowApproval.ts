@@ -7,7 +7,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export type WorkflowStage =
   | "dg_confirmation"
   | "payment_authorization"
-  | "payment_confirmation"
   | "customer_order"
   | "employee"
   | "employment_contract"

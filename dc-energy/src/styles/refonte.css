@@ -849,35 +849,6 @@ button.msg-btn-gold:hover:not(:disabled):not(.appel-action-vocal):not(.appel-act
   animation: carte-in .5s cubic-bezier(.16, .84, .28, 1) backwards;
 }
 
-/* Décisions: denser dossier cards + 2-row horizontal scroll in Cartes mode */
-.decisions-page .table-wrap.as-cards tbody {
-  grid-auto-flow: column;
-  grid-template-columns: none;
-  grid-template-rows: repeat(2, minmax(0, auto));
-  grid-auto-columns: minmax(200px, 240px);
-  overflow-x: auto;
-  overflow-y: hidden;
-  gap: 10px;
-  padding-bottom: 8px;
-  scroll-snap-type: x proximity;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-}
-.decisions-page .table-wrap.as-cards tbody tr {
-  scroll-snap-align: start;
-  gap: 5px;
-  padding: 11px 12px 10px;
-  border-radius: 16px;
-}
-.decisions-page .table-wrap.as-cards tbody td:first-child {
-  padding-bottom: 6px;
-  margin-bottom: 0;
-  font-size: 13px;
-}
-.decisions-page .table-wrap.as-cards td {
-  gap: 10px;
-  font-size: 12.5px;
-}
 .decisions-page .table-wrap.as-cards td[data-label="Dossier"] .rowsub {
   text-align: left;
 }
@@ -886,13 +857,6 @@ button.msg-btn-gold:hover:not(:disabled):not(.appel-action-vocal):not(.appel-act
 }
 html[data-theme="dark"] .decisions-page .decision-alert-row td[data-label="Dossier"] .rowsub {
   color: #ff3333;
-}
-.decisions-page .table-wrap.as-cards td::before {
-  font-size: 10.5px;
-}
-.decisions-page .table-wrap.as-cards td:not(:first-child):last-child:has(button, a.btn) {
-  padding-top: 6px;
-  margin-top: 4px;
 }
 .table-wrap.as-cards tbody tr:nth-child(2) { animation-delay: .03s; }
 .table-wrap.as-cards tbody tr:nth-child(3) { animation-delay: .06s; }

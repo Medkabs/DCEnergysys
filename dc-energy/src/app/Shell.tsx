@@ -9,7 +9,7 @@ import {
 import { closeModal, Modal, openModal, toast } from "@/lib/ui";
 import { statutCommandeLabel, statutLabel } from "@/lib/statuts";
 import { DATA, commit, getDataVersion, scoped, useData } from "@/store/data";
-import { DIRECTION_LABELS, EXECUTIVE_DIRECTIONS, POSITION_LABELS, executiveDirectionLabel, type MenuItem } from "@/store/roles";
+import { DIRECTION_LABELS, EXECUTIVE_DIRECTIONS, POSITION_LABELS, executiveDirectionLabel, menuGroupKey, type MenuItem } from "@/store/roles";
 import { loadUserPrefs } from "@/store/appConfig";
 import { useAuth } from "@/contexts/AuthContext";
 import { activeView, currentDirection, currentPersonIdentity, go, goOwnProfile, returnToOwnProfile, useSession } from "@/store/session";
@@ -1135,8 +1135,8 @@ export function Shell() {
                     <>
                       <button type="button" className="crm-more-scrim" onClick={() => setDirOpen(null)} aria-label="Fermer" />
                       <div className="pill-menu dir-menu" role="menu">
-                        {groups.map((group) => (
-                          <div key={group.group} className="pill-section">
+                        {groups.map((group, index) => (
+                          <div key={menuGroupKey(group, index)} className="pill-section">
                             <p>{group.group}</p>
                             {group.items.map((item) => {
                               const Icon = iconFor(item.id.includes(":") ? item.id.split(":")[1] : item.id);
@@ -1208,8 +1208,8 @@ export function Shell() {
                     zIndex: 101,
                   }}
                 >
-                  {ownGroups.map((group) => (
-                    <div key={group.group} className="pill-section">
+                  {ownGroups.map((group, index) => (
+                    <div key={menuGroupKey(group, index)} className="pill-section">
                       <p>{group.group}</p>
                       {group.items.map((item) => {
                         const Icon = iconFor(item.id);
@@ -1294,8 +1294,8 @@ export function Shell() {
               role="menu"
               style={{ position: "fixed", left: menuPosition.left, top: menuPosition.top, right: "auto", zIndex: 101 }}
             >
-              {executiveMenuGroups.map((group) => (
-                <div key={group.group} className="pill-section">
+              {executiveMenuGroups.map((group, index) => (
+                <div key={menuGroupKey(group, index)} className="pill-section">
                   <p>{group.group}</p>
                   {group.items.map((item) => {
                     const itemId = item.id.includes(":") ? item.id.split(":")[1] : item.id;
@@ -1353,8 +1353,8 @@ export function Shell() {
               })}
             </div>
             <nav className="crm-drawer-nav">
-              {role.menu.map((group) => (
-                <div key={group.group} className="crm-drawer-group">
+              {role.menu.map((group, index) => (
+                <div key={menuGroupKey(group, index)} className="crm-drawer-group">
                   <div className="crm-drawer-label">{group.dir ? `${executiveDirectionLabel(group.dir)} — ${group.group}` : group.group}</div>
                   {group.items.map((item) => {
                     const Icon = iconFor(item.id);

@@ -705,7 +705,7 @@ tbody tr { transition: background .12s; }
 tbody tr:hover td { background: var(--row-hover); }
 tr:last-child td { border-bottom: none; }
 tr.empty-row:hover td { background: none; }
-.decision-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.decision-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .decision-actions .btn { margin: 0; }
 .decision-actions .btn:disabled { opacity: .4; cursor: not-allowed; }
 .decision-ack { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }

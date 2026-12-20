@@ -12,7 +12,7 @@ import {
   adminToggleActif as sessionToggleActif,
   useSession,
 } from "@/store/session";
-import { buildRole, DIRECTION_LABELS, ROLES_DISPONIBLES } from "@/store/roles";
+import { buildRole, DIRECTION_LABELS, menuGroupKey, ROLES_DISPONIBLES } from "@/store/roles";
 import type { Department, PositionLevel } from "@/types/auth";
 import { toast, openModal, closeModal, Modal, promptDialog, confirmDialog } from "@/lib/ui";
 import { TableWrap, EmptyRow, AsyncButton, Kpi, KpiGrid, MoneyInput, Panel } from "@/components/kit";
@@ -303,8 +303,8 @@ function RoleAccessPreview({ role }: { role: string }) {
     <div className="rowsub role-access-preview" style={{ marginTop: 8 }}>
       <b>Accès accordé — {info.label}</b>
       <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-        {info.menu.map((g) => (
-          <li key={g.group}><b>{g.group}</b> — {g.items.map((i) => i.label).join(", ")}</li>
+        {info.menu.map((g, index) => (
+          <li key={menuGroupKey(g, index)}><b>{g.group}</b> — {g.items.map((i) => i.label).join(", ")}</li>
         ))}
       </ul>
     </div>

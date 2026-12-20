@@ -228,14 +228,14 @@ function liveOperationsNotification(notification: PersistentNotification): { vie
     if (demande && isExecutive) {
       if (demande.statut === "attente_dg") {
         return {
-          view: "attente",
+          view: "da_confirmer",
           title: "Demande d'achat à confirmer par la DG",
           detail: "La demande attend votre confirmation par la Direction Générale.",
         };
       }
       if (demande.statut === "attente_validation_dg_fournisseur") {
         return {
-          view: "attente",
+          view: "fournisseur_achat_a_valider",
           title: "Fournisseur retenu à valider par la DG",
           detail: "Le fournisseur retenu attend votre validation.",
         };

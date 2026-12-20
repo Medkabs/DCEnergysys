@@ -3151,6 +3151,14 @@ export type Database = {
         }
         Returns: Json
       }
+      autoriser_paiement_partiel_atomique: {
+        Args: {
+          p_directive: string
+          p_id: string
+          p_pct: number
+        }
+        Returns: Json
+      }
       record_workflow_approval: {
         Args: {
           p_comment?: string

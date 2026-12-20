@@ -3,8 +3,7 @@ import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit, persistRestes, useData } from "@/store/data";
 import { currentIsDirector, requireDirector } from "@/store/positionAccess";
 import { currentPerson, currentProfile, currentRole } from "@/store/session";
-import { recordWorkflowApproval, workflowServerActive } from "@/lib/workflowApproval";
-import type { WorkflowStage } from "@/lib/workflowApproval";
+import { recordWorkflowApproval } from "@/lib/workflowApproval";
 import { dbUpdate, sb } from "@/lib/db";
 import { toast, openModal, closeModal, Modal, confirmerSuppression } from "@/lib/ui";
 import { uploadAttachment, PJ } from "@/lib/documents";
@@ -17,12 +16,6 @@ import { prevenirDG } from "@/lib/notifierDG";
 
 function apJustificationMin(): number {
   return Math.max(1, Number(getAppConfig().apJustificationEcartMin) || 12);
-}
-
-function poserVisaPaiement(p: any) {
-  p.decisionConfirmeePar = currentPerson();
-  p.decisionConfirmeeProfil = currentRole()?.label || "";
-  p.decisionConfirmeeLe = DATA.today;
 }
 
 function poserAutorisationPaiement(p: any, partiel?: { pct: number; directive: string; part: number }) {
@@ -107,7 +100,9 @@ export async function dgAutoriserPartiel(
     part,
   });
 
-  p.statut = "attente_dg";
+  p.statut = "autorisee";
+  p.jours = 0;
+  deposerReste(p);
 
   logValidation({
     dossier: p.ref,
@@ -116,7 +111,7 @@ export async function dgAutoriserPartiel(
     motif: directive,
   });
 
-  toast(`${p.ref} : ${pct} % autorisés. Un autre responsable DG/DGA doit confirmer.`);
+  toast(`${p.ref} : ${pct} % autorisés par un DG/DGA. Prête au paiement.`);
   commit();
 }
 import { supprimerDeCollection, PickFile, PiecesList } from "./helpers";
@@ -245,7 +240,7 @@ export async function dgAutoriserPaiement(id: any) {
   }
 
   if (p.decisionAutorisee) {
-    toast(`${p.ref} : le premier visa existe déjà. Un autre responsable doit confirmer.`);
+    toast(`${p.ref} est déjà autorisée par un DG/DGA.`);
     return;
   }
 
@@ -264,7 +259,9 @@ export async function dgAutoriserPaiement(id: any) {
   }
 
   poserAutorisationPaiement(p);
-  p.statut = "attente_dg";
+  p.statut = "autorisee";
+  p.jours = 0;
+  deposerReste(p);
 
   logValidation({
     dossier: p.ref,
@@ -272,66 +269,7 @@ export async function dgAutoriserPaiement(id: any) {
     montant: p.montant,
   });
 
-  toast(`${p.ref} autorisée. Un autre responsable DG ou DGA doit confirmer avant le paiement.`);
-  commit();
-}
-
-/** Second DG/DGA. The database refuses this when it is the same person who authorized. */
-export async function dgConfirmerPaiement(id: any) {
-  const p = DATA.paiements.find((x: any) => x.id === id);
-  if (!p) return;
-
-  if (!sb) {
-    toast("Connexion au serveur indisponible. Confirmation impossible.");
-    return;
-  }
-
-  if (p.statut !== "attente_dg" || !p.decisionAutorisee) {
-    toast(`${p.ref} : le premier visa DG/DGA est requis avant la confirmation.`);
-    return;
-  }
-
-  const profileId = currentProfile()?.id;
-
-  if (!p.decisionAutoriseeParId) {
-    toast(`${p.ref} : identité du premier approbateur absente. Recharge les données du dossier.`);
-    return;
-  }
-
-  if (profileId && p.decisionAutoriseeParId === profileId) {
-    toast(`${p.ref} : tu as posé le premier visa. Un autre responsable DG/DGA doit confirmer.`);
-    return;
-  }
-
-  const res = await recordWorkflowApproval({
-    table: "autorisations_paiement",
-    recordId: p.id,
-    recordRef: p.ref,
-    stage: "payment_confirmation",
-    decision: "approved",
-    comment: p.directive || "Double validation effectuée",
-  });
-
-  if (!res.ok) {
-    toast(res.message);
-    return;
-  }
-
-  poserVisaPaiement(p);
-  p.statut = "autorisee";
-  p.jours = 0;
-
-  // Le reste à payer est créé uniquement après le deuxième visa.
-  deposerReste(p);
-
-  logValidation({
-    dossier: p.ref,
-    action: "Confirmation de paiement",
-    montant: p.montantAutorise || p.montant,
-    motif: p.directive,
-  });
-
-  toast(`${p.ref} confirmée par un second responsable — prête à payer.`);
+  toast(`${p.ref} autorisée par un DG/DGA — prête à payer.`);
   commit();
 }
 
@@ -349,17 +287,11 @@ export async function dgRejeterPaiement(id: any) {
     return;
   }
 
-  const premierVisaExiste = p.decisionAutorisee === true;
-
-  const stage: WorkflowStage = premierVisaExiste
-    ? "payment_confirmation"
-    : "payment_authorization";
-
   const res = await recordWorkflowApproval({
     table: "autorisations_paiement",
     recordId: p.id,
     recordRef: p.ref,
-    stage,
+    stage: "payment_authorization",
     decision: "rejected",
     comment: "Refusée par la Direction Générale",
   });
@@ -621,44 +553,33 @@ function DGPaiementModal({ paiementId }: { paiementId: any }) {
             !pjVerifiee ||
             !lu ||
             !autorise ||
-            (
-              p.decisionAutorisee &&
-              p.decisionAutoriseeParId === currentProfile()?.id
-            )
+            p.statut !== "attente_dg" ||
+            p.decisionAutorisee
           }
           onClick={() => {
-          if (p.decisionAutorisee) {
+            if (p.decisionAutorisee || p.statut !== "attente_dg") return;
+
+            if (partiel) {
+              if (!(Number(pct) > 0 && Number(pct) < 100)) {
+                toast("Le pourcentage doit être compris entre 1 et 99.");
+                return;
+              }
+
+              if (!directive.includes(String(pct))) {
+                toast("La directive doit reprendre le pourcentage autorisé.");
+                return;
+              }
+            }
+
             closeModal();
-            void dgConfirmerPaiement(p.id);
-            return;
-          }
-          if (partiel) {
-            if (!(Number(pct) > 0 && Number(pct) < 100)) {
-              toast("Le pourcentage doit être compris entre 1 et 99.");
-              return;
+            if (partiel) {
+              void dgAutoriserPartiel(p.id, Number(pct), directive);
+            } else {
+              void dgAutoriserPaiement(p.id);
             }
-
-            if (!directive.includes(String(pct))) {
-              toast("La directive doit reprendre le pourcentage autorisé.");
-              return;
-            }
-          }
-
-          closeModal();
-          if (partiel) {
-            void dgAutoriserPartiel(p.id, Number(pct), directive);
-          } else {
-            void dgAutoriserPaiement(p.id);
-          }
-        }}
+          }}
         >
-          {p.decisionAutorisee
-            ? (
-                p.decisionAutoriseeParId === currentProfile()?.id
-                  ? "En attente de l'autre responsable"
-                  : "Confirmer"
-              )
-            : "Autoriser"}
+          {p.decisionAutorisee ? "Déjà autorisé" : "Autoriser"}
         </button>
       </>}
     >
@@ -671,12 +592,12 @@ function DGPaiementModal({ paiementId }: { paiementId: any }) {
         <div className="rowsub" style={{ color: "var(--red-dark)", marginBottom: 12 }}>⚠ Aucune pièce justificative jointe à ce dossier.</div>
       )}
       {p.ecart ? <EcartAlert p={p} /> : null}
-      {workflowServerActive() && p.decisionAutorisee ? (
+      {p.decisionAutorisee ? (
         <div className="rowsub" style={{ marginTop: 8 }}>
-          Autorisé par {p.decisionAutoriseePar || "un responsable"}. La confirmation doit être faite par l'autre responsable, DG ou DGA.
+          Autorisé par {p.decisionAutoriseePar || "un responsable"} — prêt au paiement.
         </div>
       ) : null}
-      {!(workflowServerActive() && p.decisionAutorisee) ? (
+      {!p.decisionAutorisee ? (
         <>
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, marginTop: 8 }}>
             <input type="checkbox" checked={partiel} onChange={(e) => setPartiel(e.target.checked)} /> Autoriser seulement une partie (directive DG)

@@ -18,6 +18,11 @@ export interface MenuGroup {
   dir?: string;
 }
 
+export function menuGroupKey(group: MenuGroup, index: number): string {
+  const itemIds = group.items.map((item) => item.id).join("|");
+  return `${group.dir || "general"}:${group.group}:${itemIds || index}`;
+}
+
 export type Direction =
   | "dg" | "achats" | "comptable" | "controle" | "commercial" | "operations"
   | "projets_marches" | "secretariat_general" | "rh";
