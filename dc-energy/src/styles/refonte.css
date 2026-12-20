@@ -372,20 +372,29 @@ html[data-theme="dark"] .da-av, html[data-theme="dark"] .crm-client-av {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  color: #b45309;
+  color: #d00000;
   font-weight: 750;
-  text-shadow: 0 0 7px rgba(234, 88, 12, .32);
-  animation: count-alert-glow 2.4s ease-in-out infinite alternate;
 }
 html[data-theme="dark"] .panel-head .count {
-  color: #ffb547;
-  text-shadow: 0 0 9px rgba(255, 154, 31, .45);
+  color: #ff3333;
 }
-@keyframes count-alert-glow {
-  to { text-shadow: 0 0 12px rgba(234, 88, 12, .6); }
+.panel-head .count::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+  animation: count-dot-pulse 1.2s ease-in-out infinite;
+}
+@keyframes count-dot-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .35; transform: scale(.75); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .panel-head .count { animation: none; }
+  .panel-head .count::before { animation: none; }
 }
 .layout2, .crm-layout, .crm-grid, .kpi-grid { gap: 16px; }
 
@@ -560,8 +569,8 @@ html[data-theme] .btn:not(.ghost) {
   background: var(--b-bg); color: var(--b-fg); border-color: var(--b-bd); box-shadow: var(--b-sh); text-shadow: none;
 }
 html[data-theme] .btn:not(.gold):not(.danger):not(.danger-solid) {
-  --b-bg-h: #0000ff; --b-fg-h: #fff; --b-bd-h: #0000ff;
-  --b-sh-h: 0 8px 22px rgba(0, 0, 255, .48);
+  --b-bg-h: var(--brand-blue); --b-fg-h: #fff; --b-bd-h: var(--brand-blue);
+  --b-sh-h: 0 0 0 4px rgba(22, 133, 192, .34), 0 12px 26px rgba(22, 133, 192, .62);
 }
 html[data-theme] .btn:hover:not(:disabled) {
   background: var(--b-bg-h); color: var(--b-fg-h); border-color: var(--b-bd-h); box-shadow: var(--b-sh-h);
@@ -572,7 +581,7 @@ html[data-theme] .btn:disabled,
 html[data-theme] .btn:disabled:hover { background: var(--b-bg); color: var(--b-fg); border-color: var(--b-bd); opacity: .45; box-shadow: none; transform: none; }
 html[data-theme] .btn svg,
 html[data-theme] .btn.gold svg { color: inherit; stroke: currentColor; }
-html[data-theme] .btn:focus-visible { border-color: var(--b-bd-h); box-shadow: var(--b-sh), 0 0 0 4px rgba(59, 130, 246, .28); }
+html[data-theme] .btn:focus-visible { border-color: var(--b-bd-h); box-shadow: var(--b-sh), 0 0 0 4px rgba(22, 133, 192, .28); }
 html[data-theme] .btn.ghost { --b-bd: var(--glass-bd); font-weight: 550; }
 html[data-theme] .btn.danger {
   --b-bg: var(--red-bg); --b-bg-h: var(--brand-red); --b-fg: var(--red-dark); --b-fg-h: #fff;
@@ -585,11 +594,11 @@ html[data-theme] .btn.danger-solid {
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 html[data-theme] .btn.validate-action:hover:not(:disabled) {
-  background: #0000ff; color: #fff; border-color: #0000ff;
-  box-shadow: 0 0 0 3px rgba(0, 0, 255, .2), 0 8px 20px rgba(0, 0, 255, .38);
+  background: var(--brand-blue); color: #fff; border-color: var(--brand-blue);
+  box-shadow: 0 0 0 4px rgba(22, 133, 192, .38), 0 12px 28px rgba(22, 133, 192, .65);
 }
 html[data-theme] .btn.validate-action:focus-visible {
-  border-color: #0000ff; box-shadow: 0 0 0 4px rgba(0, 0, 255, .28);
+  border-color: var(--brand-blue); box-shadow: 0 0 0 4px rgba(22, 133, 192, .28);
 }
 html[data-theme] .btn.sm { padding: 7px 13px; font-size: 12px; }
 html[data-theme] .btn.xs { padding: 4px 9px; font-size: 11px; }
@@ -618,6 +627,31 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
 .crm-icon:hover, .icon-btn:hover, .crm-user:hover, html[data-theme="dark"] .crm-user:hover {
   background: var(--glass-bg-h); color: var(--glass-ink); border-color: var(--glass-rim);
   box-shadow: var(--glass-sh), var(--glass-glow); transform: translateY(-2px);
+}
+button.msg-btn-gold:hover:not(:disabled):not(.appel-action-vocal):not(.appel-action-video) {
+  background: var(--brand-blue);
+  color: #fff;
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgba(22, 133, 192, .22), 0 8px 20px rgba(22, 133, 192, .38);
+}
+.msg-head-row .msg-btn-ghost-xs.msg-call-action-vocal,
+.msg-head-row .msg-btn-ghost-xs.msg-call-action-video {
+  color: #fff;
+  transition: background .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.msg-head-row .msg-btn-ghost-xs.msg-call-action-vocal { background: #15803d; border-color: #15803d; }
+.msg-head-row .msg-btn-ghost-xs.msg-call-action-vocal:hover:not(:disabled) {
+  background: #16a34a;
+  border-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, .22), 0 0 16px rgba(22, 163, 74, .58);
+  transform: translateY(-2px);
+}
+.msg-head-row .msg-btn-ghost-xs.msg-call-action-video { background: #0000ff; border-color: #0000ff; }
+.msg-head-row .msg-btn-ghost-xs.msg-call-action-video:hover:not(:disabled) {
+  background: #2929ff;
+  border-color: #2929ff;
+  box-shadow: 0 0 0 3px rgba(0, 0, 255, .22), 0 0 16px rgba(0, 0, 255, .65);
+  transform: translateY(-2px);
 }
 .crm-send:disabled, .msg-btn-gold:disabled, .msg-btn-gold-xs:disabled { opacity: .45; transform: none; box-shadow: none; }
 

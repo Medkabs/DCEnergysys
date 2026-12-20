@@ -868,10 +868,10 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
                     <>
                       <div className="msg-head-row">
                         <div className="msg-rowtitle">{titre}</div>
-                        <button className="msg-btn-ghost-xs" title="Appel vocal" onClick={() => void appeler("audio")}>
+                        <button className="msg-btn-ghost-xs msg-call-action-vocal" title="Appel vocal" onClick={() => void appeler("audio")}>
                           <Phone size={12} /> Appeler
                         </button>
-                        <button className="msg-btn-ghost-xs" title="Appel vidéo" onClick={() => void appeler("video")}>
+                        <button className="msg-btn-ghost-xs msg-call-action-video" title="Appel vidéo" onClick={() => void appeler("video")}>
                           <Video size={12} /> Vidéo
                         </button>
                         {currentGroup && (
