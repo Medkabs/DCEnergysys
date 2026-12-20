@@ -843,11 +843,11 @@ export function Shell() {
       rafraichirBadgeMessagerie();
     }, 45000);
     return () => clearInterval(i);
-  }, []);
+  }, [profile?.id]);
 
   useEffect(() => {
+    setAppelsManques(0);
     if (!profile?.id) {
-      setAppelsManques(0);
       return;
     }
     let active = true;

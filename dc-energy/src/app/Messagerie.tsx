@@ -45,17 +45,31 @@ function fichiersFor(id: string, fromRow?: MessageFichier[]) {
 }
 
 /* Unread ---------------------------------------------------------------- */
-let unread = { count: 0, channels: {} as Record<string, boolean>, conversations: [] as string[] };
+type MessagerieUnread = {
+  profileId: string;
+  count: number;
+  channels: Record<string, boolean>;
+  conversations: string[];
+};
+const EMPTY_MESSAGERIE_UNREAD: MessagerieUnread = {
+  profileId: "",
+  count: 0,
+  channels: {},
+  conversations: [],
+};
+let unread = EMPTY_MESSAGERIE_UNREAD;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
 export function useMessagerieUnread() {
+  const getSnapshot = () => unread.profileId === myId() ? unread : EMPTY_MESSAGERIE_UNREAD;
   return useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
-    () => unread,
+    getSnapshot,
+    getSnapshot,
   );
 }
 
@@ -65,12 +79,20 @@ function myId(): string {
 function me() {
   return currentRole()?.person || "";
 }
-const vuKey = (channel: string) => "dce_msg_vu__" + channel;
+const vuKey = (channel: string) => `dce_msg_vu__${myId()}__${channel}`;
+const ancienneVuKey = (channel: string) => "dce_msg_vu__" + channel;
 function marquerVu(channel: string) {
   localStorage.setItem(vuKey(channel), new Date().toISOString());
 }
 function dernierVu(channel: string) {
-  return localStorage.getItem(vuKey(channel)) || "1970-01-01T00:00:00Z";
+  const key = vuKey(channel);
+  const profileReadAt = localStorage.getItem(key);
+  if (profileReadAt) return profileReadAt;
+  const legacyReadAt = localStorage.getItem(ancienneVuKey(channel));
+  if (!legacyReadAt) return "1970-01-01T00:00:00Z";
+  localStorage.setItem(key, legacyReadAt);
+  localStorage.removeItem(ancienneVuKey(channel));
+  return legacyReadAt;
 }
 
 let groupsCache: ChatGroup[] = [];
@@ -174,7 +196,7 @@ export async function rafraichirBadgeMessagerie() {
         conversations.push(m.channel);
       }
     });
-    unread = { count, channels, conversations };
+    unread = { profileId: id, count, channels, conversations };
     DATA.messagerieNonLu = count;
     DATA.messagerieCanauxNonLus = channels;
     DATA.messagerieConversations = conversations;
