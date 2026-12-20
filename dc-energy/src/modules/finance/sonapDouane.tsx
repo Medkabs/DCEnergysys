@@ -308,7 +308,7 @@ export async function factureSonapSubmit() {
   const ftInserted = await dbInsert("factures_sonap", { ref: s.ref, produit: s.produit, regime_id: s.regimeId, quantite, montant_total: montantTotal, date_facture: s.dateFacture, filiale: FILIALE });
   const apInserted = await dbInsert("autorisations_paiement", {
     ref: apRef, dossier_ref: s.ref, fournisseur: "SONAP", filiale: FILIALE, categorie: "marchandises",
-    montant: montantTotal, statut: "attente_controle_interne", jours: 0, ecart: false,
+    montant: montantTotal, statut: "attente_controle_interne", jours: 0, ecart: 0,
   });
   if (!ftInserted || !apInserted) {
     openErrorBanner(`Échec de l'enregistrement de la facture SONAP sur la base. Rien n'a été validé — ouvrez la console du navigateur (F12) pour voir le message d'erreur exact, ou vérifiez les policies RLS sur "factures_sonap" et "autorisations_paiement".`);
@@ -320,7 +320,7 @@ export async function factureSonapSubmit() {
   DATA.facturesSonap.push(newF);
   const newAP = {
     id: apInserted.id || uid("p"), ref: apRef, dossierRef: s.ref, fournisseur: "SONAP", filiale: FILIALE,
-    categorie: "marchandises", montant: montantTotal, statut: "attente_controle_interne", jours: 0, ecart: false, motif: null,
+    categorie: "marchandises", montant: montantTotal, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: null,
   };
   DATA.paiements.push(newAP);
 
@@ -487,7 +487,7 @@ export async function decadePayer(id: string) {
 
   const apInserted = await dbInsert("autorisations_paiement", {
     ref: apRef, dossier_ref: d.periode, fournisseur: "Direction Générale des Douanes", filiale: FILIALE,
-    categorie: "transport", montant: d.droitsDus, statut: "attente_controle_interne", jours: 0, ecart: false,
+    categorie: "transport", montant: d.droitsDus, statut: "attente_controle_interne", jours: 0, ecart: 0,
   });
   if (!apInserted) {
     openErrorBanner(`Échec de l'enregistrement de l'autorisation de paiement pour la Douane. Rien n'a été validé — ouvrez la console du navigateur (F12) pour voir le message d'erreur exact, ou vérifiez la policy RLS sur "autorisations_paiement".`);
@@ -501,7 +501,7 @@ export async function decadePayer(id: string) {
 
   const newAP = {
     id: apInserted.id || uid("p"), ref: apRef, dossierRef: d.periode, fournisseur: "Direction Générale des Douanes", filiale: FILIALE,
-    categorie: "transport", montant: d.droitsDus, statut: "attente_controle_interne", jours: 0, ecart: false, motif: null,
+    categorie: "transport", montant: d.droitsDus, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: null,
   };
   DATA.paiements.push(newAP);
   d.statut = "payee";

@@ -380,13 +380,13 @@ export async function apManuelSubmit() {
   const piecesJointes = s.facturePhysique ? [{ nom: "Facture transporteur (physique)", fichier: s.facturePhysique }] : [];
   const newAP: any = {
     id: uid("p"), ref: apRef, dossierRef: apRef, fournisseur: nom, filiale: FILIALE, categorie: s.categorie,
-    montant, statut: "attente_controle_interne", jours: 0, ecart: false, motif: s.motif, piecesJointes,
+    montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: s.motif, piecesJointes,
     numeroFacture: s.numeroFacture, dateEmission: s.dateEmission, modalitePaiement: s.modalitePaiement,
     beneficiaireAdresse: s.beneficiaireAdresse, emisPar,
   };
   const apInserted = await dbInsert("autorisations_paiement", {
     ref: apRef, dossier_ref: apRef, fournisseur: nom, filiale: FILIALE, categorie: s.categorie,
-    montant, statut: "attente_controle_interne", jours: 0, ecart: false, motif: s.motif, pieces_jointes: piecesJointes,
+    montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: s.motif, pieces_jointes: piecesJointes,
     numero_facture: s.numeroFacture, date_emission: s.dateEmission, modalite_paiement: s.modalitePaiement,
     beneficiaire_adresse: s.beneficiaireAdresse, emis_par: emisPar,
   });
@@ -475,7 +475,7 @@ export async function factureTransportSubmit(selection: any[], apForm: any) {
     const apRef = await nextRefFrais("autorisations_paiement", "AP-2026-", DATA.paiements);
     const newAP: any = {
       id: uid("p"), ref: apRef, dossierRef: ref, fournisseur: nom, filiale: FILIALE, categorie,
-      montant, statut: "attente_controle_interne", jours: 0, ecart: false, motif: apForm.motif, piecesJointes,
+      montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: apForm.motif, piecesJointes,
       numeroFacture: apForm.numeroFacture, dateEmission: apForm.dateEmission, modalitePaiement: apForm.modalitePaiement,
       beneficiaireAdresse: apForm.beneficiaireAdresse, emisPar,
     };
@@ -483,7 +483,7 @@ export async function factureTransportSubmit(selection: any[], apForm: any) {
     const ftInserted = await dbInsert("factures_transport", { ref, bl_ref: blRefOfficiel, client: c.client, transporteur: nom, montant, categorie, destination, quantite, prix_litre: prixLitre, filiale: FILIALE });
     const apInserted = await dbInsert("autorisations_paiement", {
       ref: apRef, dossier_ref: ref, fournisseur: nom, filiale: FILIALE, categorie,
-      montant, statut: "attente_controle_interne", jours: 0, ecart: false, motif: apForm.motif, pieces_jointes: piecesJointes,
+      montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: apForm.motif, pieces_jointes: piecesJointes,
       numero_facture: apForm.numeroFacture, date_emission: apForm.dateEmission, modalite_paiement: apForm.modalitePaiement,
       beneficiaire_adresse: apForm.beneficiaireAdresse, emis_par: emisPar,
     });

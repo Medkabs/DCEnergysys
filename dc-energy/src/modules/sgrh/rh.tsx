@@ -2381,7 +2381,7 @@ export async function paieTransmettre(id: string) {
   const ref = await nextRefFrais("autorisations_paiement", "AP-2026-", DATA.paiements);
   const newPaiement: any = {
     id: uid("p"), ref, dossierRef: b.ref, fournisseur: b.employeNom, filiale: findEmploye(b.employeRef)?.filiale || FILIALE, categorie: "salaire",
-    montant: b.salaireNet, statut: "attente_controle_interne", jours: 0, ecart: false, motif: null,
+    montant: b.salaireNet, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: null,
   };
   DATA.paiements = DATA.paiements || [];
   DATA.paiements.push(newPaiement);
@@ -2392,7 +2392,7 @@ export async function paieTransmettre(id: string) {
   });
   dbInsert("autorisations_paiement", {
     ref, dossier_ref: b.ref, fournisseur: newPaiement.fournisseur, filiale: newPaiement.filiale, categorie: "salaire",
-    montant: newPaiement.montant, statut: "attente_controle_interne", jours: 0, ecart: false,
+    montant: newPaiement.montant, statut: "attente_controle_interne", jours: 0, ecart: 0,
   }).then((inserted) => {
     if (inserted) { newPaiement.id = inserted.id; commit(); }
     else {
