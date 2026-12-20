@@ -288,11 +288,43 @@ html[data-theme="light"] .intro-logo::before { opacity: .35; }
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: radial-gradient(ellipse 70% 30% at 50% 0%, var(--card-hi), transparent 70%);
 }
+.auth-card::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 1; pointer-events: none;
+  background:
+    linear-gradient(180deg, transparent, var(--rim) 30%, var(--rim) 70%, transparent) left top 34% / 1.5px 44% no-repeat,
+    linear-gradient(180deg, transparent, var(--rim) 30%, var(--rim) 70%, transparent) right top 34% / 1.5px 44% no-repeat;
+  filter: drop-shadow(0 0 16px rgba(59, 130, 246, .55));
+}
+@property --auth-rim-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
 .auth-card > * { position: relative; }
-.auth-rim { position: absolute !important; top: 34%; height: 44%; width: 1.5px; border-radius: 2px; background: linear-gradient(180deg, transparent, var(--rim) 30%, var(--rim) 70%, transparent); box-shadow: 0 0 16px 1px rgba(59, 130, 246, .55); }
-.auth-rim.l { left: -1px; }
-.auth-rim.r { right: -1px; }
+.auth-rim {
+  position: absolute !important; inset: 0; z-index: 2;
+  width: auto; height: auto; border-radius: inherit; padding: 1.5px;
+  pointer-events: none;
+  background: conic-gradient(
+    from calc(var(--auth-rim-angle) + var(--auth-rim-offset)),
+    transparent 0deg 288deg,
+    rgba(59, 130, 246, .12) 302deg,
+    rgba(59, 130, 246, .55) 314deg,
+    var(--rim) 324deg,
+    rgba(59, 130, 246, .55) 334deg,
+    rgba(59, 130, 246, .12) 348deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 5px rgba(59, 130, 246, .65));
+  animation: auth-rim-lap 5s linear infinite;
+}
+.auth-rim.l { --auth-rim-offset: 0deg; }
+.auth-rim.r { --auth-rim-offset: 180deg; animation-direction: reverse; }
 @keyframes auth-rise { from { opacity: 0; transform: translateY(28px) scale(.98); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes auth-rim-lap { to { --auth-rim-angle: 360deg; } }
 
 .auth-logo { display: block; height: 78px; width: auto; margin: 0 auto 18px; filter: var(--logo-shadow); }
 .auth-card h1 { margin: 0 0 10px; font-size: 46px; font-weight: 500; letter-spacing: -.04em; line-height: 1.02; color: var(--ink); }
@@ -497,5 +529,5 @@ html.tv-on #root { animation: tv-on .9s ease-out both; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auth-glow, .auth-card, .auth-splash img, .auth-splash-bar::after, .boot-ring { animation: none; }
+  .auth-glow, .auth-card, .auth-rim, .auth-splash img, .auth-splash-bar::after, .boot-ring { animation: none; }
 }
