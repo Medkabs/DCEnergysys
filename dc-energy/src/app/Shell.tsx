@@ -22,6 +22,7 @@ import { marquerNotificationLue, traiterNotificationPersistante } from "@/store/
 import { useDeviceAlerts } from "@/lib/deviceNotifications";
 import { resolveSearchTarget, runGlobalSearch } from "./globalSearch";
 import { AppelsHost, AppelsPickerHost, openAppelsPicker } from "./Appels";
+import { APPEL_LOG_UPDATED_EVENT, compterAppelsManques } from "@/lib/appelLogs";
 import { MessagerieHost, openMessagerieModal, rafraichirBadgeMessagerie, useMessagerieUnread } from "./Messagerie";
 import { getNavSeenVersion, markViewSeen, subscribeNavSeen } from "./navSeen";
 import { toggleTheme, useTheme } from "./theme";
@@ -810,6 +811,7 @@ export function Shell() {
   const dataVersion = getDataVersion();
   useNavSeenTick();
   const unread = useMessagerieUnread();
+  const [appelsManques, setAppelsManques] = useState(0);
   const theme = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [modsOpen, setModsOpen] = useState(false);
@@ -842,6 +844,42 @@ export function Shell() {
     }, 45000);
     return () => clearInterval(i);
   }, []);
+
+  useEffect(() => {
+    if (!profile?.id) {
+      setAppelsManques(0);
+      return;
+    }
+    let active = true;
+    let loading = false;
+    const refresh = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const count = await compterAppelsManques(profile.id);
+        if (active) setAppelsManques(count);
+      } catch (error) {
+        console.error("[missed call badge]", error);
+      } finally {
+        loading = false;
+      }
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    void refresh();
+    const interval = setInterval(refreshWhenVisible, 45000);
+    window.addEventListener("focus", refreshWhenVisible);
+    window.addEventListener(APPEL_LOG_UPDATED_EVENT, refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenVisible);
+      window.removeEventListener(APPEL_LOG_UPDATED_EVENT, refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [profile?.id]);
 
   useEffect(() => {
     if (!OUVERT_PAR_LIEN_RECUPERATION || recuperationOuverte) return;
@@ -1188,8 +1226,15 @@ export function Shell() {
                 <MessageSquare size={17} />
                 {unread.count > 0 && <span className="dot">{unread.count}</span>}
               </button>
-              <button type="button" className="crm-icon" title="Appels (vocal, vidéo, groupe)" onClick={openAppelsPicker}>
+              <button
+                type="button"
+                className={`crm-icon${appelsManques > 0 ? " has-unread" : ""}`}
+                title={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
+                aria-label={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
+                onClick={openAppelsPicker}
+              >
                 <Phone size={17} />
+                {appelsManques > 0 && <span className="dot">{appelsManques}</span>}
               </button>
               <AideNavButton onClick={tuto.openAide} />
               <button

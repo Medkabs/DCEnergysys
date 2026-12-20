@@ -405,13 +405,13 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
       ? "Impossible de charger les profils. Ferme et rouvre la messagerie pour réessayer."
       : "Aucun autre compte actif. Une fiche Employé seule ne peut pas recevoir de message : demande à un administrateur de créer son compte.";
 
-  const open = async (ch: string) => {
+  const open = async (ch: string, pane: "list" | "thread" = "thread") => {
     setEditing(null);
     setPicker("none");
     setChannel(ch);
     setPendingFiles([]);
     setRenaming(false);
-    setMobilePane("thread");
+    setMobilePane(pane);
     await chargerMessages(ch);
     marquerVu(ch);
     rafraichirBadgeMessagerie();
@@ -432,12 +432,11 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
       setChatGroups(await chargerGroupes());
       await rafraichirBadgeMessagerie();
       const unreadChannels = Object.keys(unread.channels);
-      const cible = ouvrirSur || unreadChannels[0] || GROUP_CHANNEL;
-      await open(cible);
+      const cibleDemandee = ouvrirSur;
+      const cible = cibleDemandee || unreadChannels[0] || GROUP_CHANNEL;
+      const mobile = window.matchMedia("(max-width: 720px)").matches;
+      await open(cible, mobile && !cibleDemandee ? "list" : "thread");
       ouvrirSur = null;
-      if (typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches) {
-        setMobilePane("list");
-      }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -991,9 +990,15 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
 
 let setOpenExternal: ((v: boolean) => void) | null = null;
 let ouvrirSur: string | null = null;
+let messagerieOuvertureDemandee = false;
+
+function demanderOuvertureMessagerie(open: boolean) {
+  messagerieOuvertureDemandee = open;
+  setOpenExternal?.(open);
+}
 
 export function openMessagerieModal() {
-  setOpenExternal?.(true);
+  demanderOuvertureMessagerie(true);
 }
 
 /** Opens a direct conversation with another account. */
@@ -1001,19 +1006,23 @@ export function ouvrirConversation(profileId: string) {
   const me = currentProfile()?.id || "";
   if (!me || !profileId || me === profileId) return;
   ouvrirSur = "DM:" + [me, profileId].sort().join("|");
-  setOpenExternal?.(false);
-  setTimeout(() => setOpenExternal?.(true), 0);
+  demanderOuvertureMessagerie(false);
+  setTimeout(() => demanderOuvertureMessagerie(true), 0);
 }
 
 /** Mounted once in Shell — owns open state for the portal modal. */
 export function MessagerieHost() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(messagerieOuvertureDemandee);
   useEffect(() => {
-    setOpenExternal = setOpen;
+    setOpenExternal = (value) => {
+      messagerieOuvertureDemandee = value;
+      setOpen(value);
+    };
+    if (messagerieOuvertureDemandee) setOpen(true);
     return () => {
       setOpenExternal = null;
     };
   }, []);
   if (!open) return null;
-  return <MessagerieModal onClose={() => setOpen(false)} />;
+  return <MessagerieModal onClose={() => demanderOuvertureMessagerie(false)} />;
 }

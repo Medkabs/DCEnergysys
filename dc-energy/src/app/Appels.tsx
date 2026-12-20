@@ -1,7 +1,7 @@
 /* Interface des appels : sonnerie, fenêtre d'appel (audio / vidéo / groupe) et annuaire pour lancer un appel. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Calendar, Check, Clock, Maximize2, Mic, MicOff, Minus, Phone, PhoneOff, Trash2, UserPlus, Users, Video, VideoOff, X } from "lucide-react";
+import { Calendar, Check, Clock, Maximize2, Mic, MicOff, Minus, Phone, PhoneOff, Trash2, UserPlus, Users, Video, VideoOff, Volume2, X } from "lucide-react";
 import {
   accepterAppel, appelSnapshot, appelSubscribe, appelsSupportes, basculerCamera, basculerMicro, inviterAppel,
   installerAppels, desinstallerAppels, lancerAppel, refuserAppel, terminerAppel, type AppelKind, type AppelPeer,
@@ -33,9 +33,37 @@ function obtenirContexteSonnerie(): AudioContext {
 function deverrouillerAudioSonnerie() {
   try {
     const context = obtenirContexteSonnerie();
-    if (context.state === "suspended") {
+    if (context.state !== "running") {
       void context.resume().catch((error) => console.warn("[appel ringtone] audio unlock", error));
     }
+  } catch (error) {
+    console.warn("[appel ringtone] audio unlock", error);
+  }
+}
+
+function jouerSonnerie(context: AudioContext) {
+  [0, 0.55].forEach((delai) => {
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, context.currentTime + delai);
+    gain.gain.exponentialRampToValueAtTime(0.24, context.currentTime + delai + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + delai + 0.42);
+    for (const frequence of [440, 480]) {
+      const oscillateur = context.createOscillator();
+      oscillateur.frequency.value = frequence;
+      oscillateur.connect(gain);
+      oscillateur.start(context.currentTime + delai);
+      oscillateur.stop(context.currentTime + delai + 0.44);
+    }
+    gain.connect(context.destination);
+  });
+}
+
+function activerSonnerie() {
+  try {
+    const context = obtenirContexteSonnerie();
+    void context.resume().then(() => {
+      if (context.state === "running") jouerSonnerie(context);
+    }).catch((error) => console.warn("[appel ringtone] audio unlock", error));
   } catch (error) {
     console.warn("[appel ringtone] audio unlock", error);
   }
@@ -50,38 +78,45 @@ function annuaire(): Personne[] {
 
 /* Sonnerie -------------------------------------------------------------- */
 function useSonnerie(actif: boolean) {
+  const [bloquee, setBloquee] = useState(false);
   useEffect(() => {
-    if (!actif) return;
+    if (!actif) {
+      setBloquee(false);
+      return;
+    }
+    let active = true;
     let ctx: AudioContext;
     let timer: ReturnType<typeof setInterval> | null = null;
     const bip = () => {
       try {
         ctx = obtenirContexteSonnerie();
         if (ctx.state !== "running") {
-          void ctx.resume().catch((error) => console.warn("[appel ringtone] audio resume", error));
+          setBloquee(true);
+          void ctx.resume().then(() => {
+            if (!active) return;
+            if (ctx?.state === "running") {
+              setBloquee(false);
+              jouerSonnerie(ctx);
+            } else {
+              setBloquee(true);
+            }
+          }).catch((error) => console.warn("[appel ringtone] audio resume", error));
           return;
         }
-        [0, 0.35].forEach((delai) => {
-          const o = ctx!.createOscillator();
-          const g = ctx!.createGain();
-          o.frequency.value = 760;
-          g.gain.setValueAtTime(0.0001, ctx!.currentTime + delai);
-          g.gain.exponentialRampToValueAtTime(0.18, ctx!.currentTime + delai + 0.03);
-          g.gain.exponentialRampToValueAtTime(0.0001, ctx!.currentTime + delai + 0.28);
-          o.connect(g).connect(ctx!.destination);
-          o.start(ctx!.currentTime + delai);
-          o.stop(ctx!.currentTime + delai + 0.3);
-        });
+        setBloquee(false);
+        jouerSonnerie(ctx);
       } catch (error) {
         console.warn("[appel ringtone] playback", error);
       }
     };
     bip();
-    timer = setInterval(bip, 2200);
+    timer = setInterval(bip, 3000);
     return () => {
+      active = false;
       if (timer) clearInterval(timer);
     };
   }, [actif]);
+  return bloquee;
 }
 
 /* Tuile vidéo ------------------------------------------------------------ */
@@ -143,15 +178,15 @@ export function AppelsHost() {
   }, [profil?.id]);
 
   useEffect(() => {
-    window.addEventListener("pointerdown", deverrouillerAudioSonnerie, { passive: true });
-    window.addEventListener("keydown", deverrouillerAudioSonnerie);
+    window.addEventListener("pointerdown", deverrouillerAudioSonnerie, { capture: true, passive: true });
+    window.addEventListener("keydown", deverrouillerAudioSonnerie, true);
     return () => {
-      window.removeEventListener("pointerdown", deverrouillerAudioSonnerie);
-      window.removeEventListener("keydown", deverrouillerAudioSonnerie);
+      window.removeEventListener("pointerdown", deverrouillerAudioSonnerie, true);
+      window.removeEventListener("keydown", deverrouillerAudioSonnerie, true);
     };
   }, []);
 
-  useSonnerie(a.phase === "entrant" || a.phase === "sortant");
+  const sonnerieBloquee = useSonnerie(a.phase === "entrant" || a.phase === "sortant");
   useEffect(() => {
     if (a.phase === "idle") {
       setAjout(false);
@@ -186,6 +221,11 @@ export function AppelsHost() {
           </span>
         </div>
         <button type="button" className="appel-btn refuser" onClick={refuserAppel} title="Refuser"><PhoneOff size={18} /></button>
+        {sonnerieBloquee && (
+          <button type="button" className="appel-btn activer-sonnerie" onClick={activerSonnerie} title="Activer la sonnerie" aria-label="Activer la sonnerie">
+            <Volume2 size={18} />
+          </button>
+        )}
         <button type="button" className="appel-btn accepter" onClick={() => void accepterAppel()} title="Répondre">
           {video ? <Video size={18} /> : <Phone size={18} />}
         </button>

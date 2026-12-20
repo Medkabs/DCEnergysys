@@ -3,6 +3,17 @@ import type { Database } from "@/lib/database.types";
 
 export type AppelLog = Database["public"]["Tables"]["appel_logs"]["Row"];
 export type AppelLogStatus = "ringing" | "missed" | "declined" | "answered" | "completed";
+export const APPEL_LOG_UPDATED_EVENT = "dce:appel-log-updated";
+
+export async function compterAppelsManques(profileId: string): Promise<number> {
+  const { count, error } = await sb
+    .from("appel_logs")
+    .select("id", { count: "exact", head: true })
+    .eq("callee_profile_id", profileId)
+    .eq("status", "missed");
+  if (error) throw new Error(error.message);
+  return count || 0;
+}
 
 export async function chargerJournalAppels(): Promise<AppelLog[]> {
   const { data, error } = await sb
@@ -63,6 +74,7 @@ export async function mettreAJourJournalAppel(input: {
   if (input.onlyIfStatus) query = query.eq("status", input.onlyIfStatus);
   const { error } = await query;
   if (error) throw new Error(error.message);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(APPEL_LOG_UPDATED_EVENT));
 }
 
 export async function marquerAppelRecu(input: {
@@ -77,4 +89,5 @@ export async function marquerAppelRecu(input: {
     .eq("callee_profile_id", input.calleeId)
     .eq("status", "ringing");
   if (error) throw new Error(error.message);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(APPEL_LOG_UPDATED_EVENT));
 }
