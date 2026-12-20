@@ -1855,7 +1855,7 @@ html[data-theme="dark"] .crm-client-av {
 .hbar-fill { height: 100%; border-radius: 999px; transition: width .4s ease; }
 .donut-wrap { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; justify-content: center; padding: 8px 0; }
 .donut-svg { flex-shrink: 0; }
-.donut-center-val { font-size: 16px; font-weight: 800; fill: var(--navy-800); font-family: var(--font); }
+.donut-center-val { font-size: 16px; font-weight: 800; fill: var(--text-1); font-family: var(--font); }
 .donut-center-sub { font-size: 10px; fill: var(--text-3); font-family: var(--font); }
 .donut-legend { display: flex; flex-direction: column; gap: 10px; min-width: 160px; }
 .donut-leg-row { display: flex; gap: 10px; align-items: flex-start; }

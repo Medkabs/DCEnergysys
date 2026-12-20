@@ -121,7 +121,7 @@ function CpForm() {
       <div className="rowsub" style={{ marginTop: -8, marginBottom: 12 }}>RCCM et NIF apparaissent sur la facture imprimée du client.</div>
       <Grid cols={2} style={{ marginBottom: 14 }}>
         <Field label="Activité rattachée">
-          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--navy-800)", paddingTop: 6 }}>{currentFiliale()}</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-1)", paddingTop: 6 }}>{currentFiliale()}</div>
         </Field>
         <Field label={<>Seuil de créance (GNF) {star("seuilCredit")}</>} error={!!err.seuilCredit}>
           <MoneyInput className="field-input" style={err.seuilCredit ? { borderColor: "var(--red)" } : undefined} value={cpDraft.seuilCredit || ""} onValueChange={(value) => cpSetField("seuilCredit", value)} placeholder="0" />

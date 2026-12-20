@@ -235,7 +235,7 @@ export function ViewExpressionBesoin({ showTracking = true }: { showTracking?: b
 
         <div style={{ marginBottom: 14 }}>
           <div className="field-label">Service demandeur</div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--navy-800)" }}>{currentRole()?.label}</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-1)" }}>{currentRole()?.label}</div>
         </div>
 
         <div style={{ marginBottom: 14 }}>
@@ -245,7 +245,7 @@ export function ViewExpressionBesoin({ showTracking = true }: { showTracking?: b
 
         <div style={{ marginBottom: 14 }}>
           <div className="field-label">Activité</div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--navy-800)" }}>{currentFiliale()}</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-1)" }}>{currentFiliale()}</div>
         </div>
 
         <div style={{ marginBottom: 14 }}>
