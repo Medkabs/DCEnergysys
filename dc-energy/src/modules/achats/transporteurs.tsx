@@ -728,7 +728,7 @@ export function fournisseurEnregistrerComptable(id: any) {
   const prev = { statut: t.statut, comptableEnregistrePar: t.comptableEnregistrePar, comptableEnregistreLe: t.comptableEnregistreLe };
   t.statut = "actif";
   t.comptableEnregistrePar = currentPerson();
-  t.comptableEnregistreLe = DATA.today;
+  t.comptableEnregistreLe = new Date().toISOString();
   toast(`${t.nom} enregistré et activé.`);
   commit();
   dbUpdate("fournisseurs_transport", t.id, { statut: "actif", comptable_enregistre_par: t.comptableEnregistrePar, comptable_enregistre_le: t.comptableEnregistreLe }, "id").then((ok) => {
