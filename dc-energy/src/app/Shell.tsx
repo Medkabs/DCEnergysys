@@ -1383,7 +1383,7 @@ export function Shell() {
       )}
 
       <div className="crm-main">
-        <main className={`crm-content ${isOverview ? "overview" : ""}`} key={view}>
+        <main className={`crm-content ${isOverview ? "overview" : ""} ${view === "tresorerie" ? "tresorerie-content" : ""}`} key={view}>
           {isExecutive && activeDir ? (
             <div className="ordre-dg-banner" role="status" style={{ borderColor: "var(--gold, #c9a227)" }}>
               <div className="ordre-dg-head">
