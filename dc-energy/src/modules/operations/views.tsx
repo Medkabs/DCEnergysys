@@ -6,7 +6,7 @@ import { getAppConfig } from "@/store/appConfig";
 import { currentPerson } from "@/store/session";
 import { PJ } from "@/lib/documents";
 import { fmtGNF, fmtLitres } from "@/lib/format";
-import { TypeTag, ctStatutLabel, ctStatutColor } from "@/lib/statuts";
+import { TypeTag, ctStatutLabel, ctStatutColor, statutTagClass } from "@/lib/statuts";
 import { Panel, KpiGrid, Kpi, EmptyRow, Empty, Greet, Distrib, TableWrap } from "@/components/kit";
 import {
   openAssignerModal, openBLModal, operationsLivrer, blMarquerLiquidee, blMarquerChargee, blAnnulerLiquidation,
@@ -245,7 +245,7 @@ export function ViewOperations_suiviBL() {
               else action = <span className="rowsub">{ct.dateLivraison}</span>;
               return (
                 <tr key={c.id + "-" + idx}>
-                  <td><span className="tag" style={{ color: ctStatutColor(ct), background: "var(--gray-50)" }}>{ctStatutLabel(ct)}</span></td>
+                  <td><span className={`tag ${statutTagClass(ct.statut || (ct.livre ? "livree" : "en_attente"))}`} style={{ color: ctStatutColor(ct), background: "var(--gray-50)" }}>{ctStatutLabel(ct)}</span></td>
                   <td className="ref">
                     {ct.numeroBLReel ? ct.numeroBLReel : <span style={{ color: "var(--gold-dark)" }}>⚠ n° BL réel non renseigné</span>}
                     {ct.blSigneUrl ? <div className="rowsub" style={{ marginTop: 2 }}><PJ value={ct.blSigneUrl} /></div> : null}
@@ -692,7 +692,7 @@ export function ViewDG_intentionsAValider() {
                   <td className="amount">{fmtLitres(it.quantite)}</td>
                   <td className="rowsub">{it.justification}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => intentionValiderDG(it.id)}>Valider</button>{" "}
+                    <button className="btn gold sm validate-action" onClick={() => intentionValiderDG(it.id)}>Valider</button>{" "}
                     <button className="btn danger sm" onClick={() => intentionRejeterDG(it.id)}>Rejeter</button>
                   </td>
                 </tr>

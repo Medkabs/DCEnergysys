@@ -331,7 +331,7 @@ export function ViewRH_dossiers() {
                   <td>
                     {e.statutValidationDG === "attente_dg" && decideurDG() ? (
                       <>
-                        <button className="btn gold sm" onClick={() => void rhValiderEmploye(e.id, true)}>Valider (DG)</button>{" "}
+                        <button className="btn gold sm validate-action" onClick={() => void rhValiderEmploye(e.id, true)}>Valider (DG)</button>{" "}
                         <button className="btn danger sm" onClick={() => void rhValiderEmploye(e.id, false)}>Rejeter</button>{" "}
                       </>
                     ) : null}
@@ -738,7 +738,7 @@ export function ViewDG_employesAValider() {
                   <td><EmployeeChangeSummary employee={e} /></td>
                   <td className="rowsub">{e.modificationEnAttente.controleValidePar || "—"}</td>
                   <td>
-                    <AsyncButton className="btn gold sm" onClick={() => resoudreModificationEmploye(e.id, "dg", "approved")}>Valider</AsyncButton>{" "}
+                    <AsyncButton className="btn gold sm validate-action" onClick={() => resoudreModificationEmploye(e.id, "dg", "approved")}>Valider</AsyncButton>{" "}
                     <button className="btn danger sm" onClick={() => openRejetModificationEmployeModal(e.id, "dg")}>Rejeter</button>
                   </td>
                 </tr>
@@ -763,7 +763,7 @@ export function ViewDG_employesAValider() {
                   <td className="amount">{fmtGNF(e.salaireBase)}</td>
                   <td className="rowsub">{e.controleValidePar || "—"}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => void rhValiderEmploye(e.id, true)}>Valider</button>{" "}
+                    <button className="btn gold sm validate-action" onClick={() => void rhValiderEmploye(e.id, true)}>Valider</button>{" "}
                     <button className="btn danger sm" onClick={() => void rhValiderEmploye(e.id, false)}>Rejeter</button>
                   </td>
                 </tr>
@@ -838,7 +838,7 @@ export function ViewControle_employesAValider() {
                   <td>{e.filiale}</td>
                   <td className="amount">{fmtGNF(e.salaireBase)}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => void controleValiderEmploye(e.id)}>Valider</button>{" "}
+                    <button className="btn gold sm validate-action" onClick={() => void controleValiderEmploye(e.id)}>Valider</button>{" "}
                     <button className="btn danger sm" onClick={() => openRejetEmployeModal(e.id)}>Rejeter</button>
                   </td>
                 </tr>
@@ -1144,7 +1144,7 @@ export function ViewRH_contrats() {
                   <td>
                     {(c.statut === "attente_dg" || c.statut === "attente_controle_interne") && decideurDG() ? (
                       <>
-                        <button className="btn gold sm" onClick={() => void dgValiderContratTravail(c.id)}>Valider (DG)</button>{" "}
+                        <button className="btn gold sm validate-action" onClick={() => void dgValiderContratTravail(c.id)}>Valider (DG)</button>{" "}
                         <button className="btn danger sm" onClick={() => openRejetContratTravailModal(c.id, "dg")}>Rejeter</button>{" "}
                       </>
                     ) : null}
@@ -1482,7 +1482,7 @@ export function ViewControle_contratsTravailAValider() {
                 <td className="rowsub">{c.dateDebut}</td>
                 <td className="rowsub">{c.dateFin || "Indéterminé"}</td>
                 <td>
-                  <button className="btn gold sm" onClick={() => controleValiderContratTravail(c.id)}>Valider</button>{" "}
+                  <button className="btn gold sm validate-action" onClick={() => controleValiderContratTravail(c.id)}>Valider</button>{" "}
                   <button className="btn danger sm" onClick={() => openRejetContratTravailModal(c.id, "controle")}>Rejeter</button>
                 </td>
               </tr>
@@ -1523,7 +1523,7 @@ export function ViewDG_contratsTravailAValider() {
                   <td className="rowsub">{c.dateDebut}</td>
                   <td className="rowsub">{c.controleValidePar || "—"}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => dgValiderContratTravail(c.id)}>Valider</button>{" "}
+                    <button className="btn gold sm validate-action" onClick={() => dgValiderContratTravail(c.id)}>Valider</button>{" "}
                     <button className="btn danger sm" onClick={() => openRejetContratTravailModal(c.id, "dg")}>Rejeter</button>
                   </td>
                 </tr>
@@ -1598,7 +1598,7 @@ export function ViewRH_conges() {
                 <td>
                   {(c.statut === "attente_dg" || c.statut === "attente_controle_interne") && decideurDG() ? (
                     <>
-                      <button className="btn gold sm" onClick={() => void congeValider(c.id, true)}>Valider (DG)</button>{" "}
+                      <button className="btn gold sm validate-action" onClick={() => void congeValider(c.id, true)}>Valider (DG)</button>{" "}
                       <button className="btn danger sm" onClick={() => void congeValider(c.id, false)}>Rejeter</button>
                     </>
                   ) : null}
@@ -1713,7 +1713,7 @@ export function ViewDG_congesAValider() {
                   <td className="rowsub">{c.motif || "—"}</td>
                   <td className="rowsub">{c.creePar || "—"}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => void congeValider(c.id, true)}>Valider</button>{" "}
+                    <button className="btn gold sm validate-action" onClick={() => void congeValider(c.id, true)}>Valider</button>{" "}
                     <button className="btn danger sm" onClick={() => void congeValider(c.id, false)}>Rejeter</button>
                   </td>
                 </tr>

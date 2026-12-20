@@ -3,7 +3,7 @@ import { scoped, useData } from "@/store/data";
 import { PJ } from "@/lib/documents";
 import { fmtGNF, fmtLitres, parseLitres } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
-import { Late, TypeTag, statutCommandeLabel } from "@/lib/statuts";
+import { Late, TypeTag, statutCommandeLabel, statutTagClass } from "@/lib/statuts";
 import { EmptyRow, Panel, TableWrap } from "@/components/kit";
 import { blReelsTexte } from "@/modules/shared";
 import { toast } from "@/lib/ui";
@@ -57,7 +57,7 @@ export function ViewCommercial_commandesClients() {
                   <td><TypeTag type={c.type} /></td>
                   <td className="amount">{fmtGNF(c.montant)}</td>
                   <td>
-                    <button className="btn gold" onClick={() => commercialValiderCommande(c.id)}>Valider</button>{" "}
+                    <button className="btn gold validate-action" onClick={() => commercialValiderCommande(c.id)}>Valider</button>{" "}
                     <button className="btn ghost sm" onClick={() => openCommandeClientEditModal(c.id)}>Modifier</button>{" "}
                     <button className="btn danger sm" onClick={() => openRejectCommandeModal(c.id, "commercial")}>Rejeter</button>{" "}
                     <button className="btn danger sm" onClick={() => supprimerCommandeClient(c.id)}>Supprimer</button>
@@ -84,7 +84,7 @@ export function ViewCommercial_commandesClients() {
                   <td className="amount">{fmtGNF(c.montant)}</td>
                   <td>{c.pieceJointe ? <Chip value={c.pieceJointe} /> : <span className="rowsub">—</span>}</td>
                   <td>
-                    <span className={`tag ${refusee(c.statut) ? "" : "tag-neutral"}`} style={refusee(c.statut) ? { color: "var(--red-dark)", background: "var(--red-bg)" } : undefined}>{statutCommandeLabel(c.statut)}</span>
+                    <span className={`tag ${statutTagClass(c.statut)}`} style={refusee(c.statut) ? { color: "var(--red-dark)", background: "var(--red-bg)" } : undefined}>{statutCommandeLabel(c.statut)}</span>
                     {(c.statut === "rupture_stock" || refusee(c.statut)) && c.motif ? <div className="rowsub" style={{ color: "var(--red-dark)" }}>{c.motif}</div> : null}
                   </td>
                   <td>
@@ -178,7 +178,7 @@ export function ViewComptable_commandesClientsSeuil() {
       <Panel title="Commandes clients — vérification du seuil de créance" count={`${list.length} commande${pl(list.length)} validées par le Commercial`}>
         {sousSeuil.length > 0 ? (
           <div className="row wrap" style={{ gap: 8, marginBottom: 12 }}>
-            <button type="button" className="btn gold sm" onClick={validerTousSousSeuil}>
+            <button type="button" className="btn gold sm validate-action" onClick={validerTousSousSeuil}>
               Valider d’un coup les {sousSeuil.length} sous seuil
             </button>
             <span className="rowsub">Les dépassements restent à examiner un par un, avec justification, puis validation DG/DGA.</span>
@@ -209,7 +209,7 @@ export function ViewComptable_commandesClientsSeuil() {
                   <td className="amount">{fmtGNF(c.montant)}</td>
                   <td className="rowsub">{c.comptableSeuilValidePar}{c.justificationSeuil ? <div>Justification : {c.justificationSeuil}</div> : null}</td>
                   <td className="rowsub">{c.comptableSeuilValideLe || "—"}</td>
-                  <td><span className="tag tag-neutral">{statutCommandeLabel(c.statut)}</span></td>
+                  <td><span className={`tag ${statutTagClass(c.statut)}`}>{statutCommandeLabel(c.statut)}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -393,7 +393,7 @@ export function ViewControle_commandesClientsAValider() {
                     <td>
                       {bloques.length > 0
                         ? <button className="btn ghost sm" disabled title="Transporteur bloqué — quitus fiscal expiré">Bloqué</button>
-                        : <button className="btn gold sm" onClick={() => controleValiderCommandeClientVente(c.id)}>Valider</button>}{" "}
+                        : <button className="btn gold sm validate-action" onClick={() => controleValiderCommandeClientVente(c.id)}>Valider</button>}{" "}
                       <button className="btn danger sm" onClick={() => openRejectCommandeModal(c.id, "controle")}>Rejeter</button>
                     </td>
                   </tr>
@@ -413,7 +413,7 @@ export function ViewControle_commandesClientsAValider() {
                 <tr key={c.id}>
                   <td className="ref">{c.ref}</td><td className="rowsub">{c.dateCreation || "—"}</td><td>{c.client}</td>
                   <td className="rowsub">{c.controleValidePar || "—"}</td>
-                  <td><span className="tag tag-neutral">{statutCommandeLabel(c.statut)}</span></td>
+                  <td><span className={`tag ${statutTagClass(c.statut)}`}>{statutCommandeLabel(c.statut)}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -481,7 +481,7 @@ export function ViewDG_commandesAValider() {
                 <tr key={c.id}>
                   <td className="ref">{c.ref}</td><td className="rowsub">{c.dateCreation || "—"}</td><td className="rowsub">{blReelsTexte(c) || "—"}</td>
                   <td className="rowsub">{c.numeroBlBc || "—"}</td><td>{c.client}</td><td className="rowsub">{c.valideParDgDga || "—"}</td>
-                  <td><span className="tag tag-neutral">{statutCommandeLabel(c.statut)}</span></td>
+                  <td><span className={`tag ${statutTagClass(c.statut)}`}>{statutCommandeLabel(c.statut)}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -514,10 +514,10 @@ export function ViewDG_commandesVueEnsemble() {
                 <td className="rowsub">{c.numeroBlBc || "—"}</td>
                 <td className="rowsub">{c.equipe || "—"}</td>
                 <td className="amount">{fmtGNF(c.montant)}</td>
-                <td><span className="tag tag-neutral">{statutCommandeLabel(c.statut)}</span></td>
+                <td><span className={`tag ${statutTagClass(c.statut)}`}>{statutCommandeLabel(c.statut)}</span></td>
                 <td>
                   {c.statut === "attente_controle_interne_vente" ? <button className="btn gold sm" onClick={() => openMigrerCommandeModal(c.id)}>Migrer vers le nouveau circuit</button>
-                    : c.statut === "attente_dg_final" ? <button className="btn gold sm" onClick={() => dgValiderCommandeClient(c.id)}>Valider</button> : null}
+                    : c.statut === "attente_dg_final" ? <button className="btn gold sm validate-action" onClick={() => dgValiderCommandeClient(c.id)}>Valider</button> : null}
                 </td>
               </tr>
             ))}

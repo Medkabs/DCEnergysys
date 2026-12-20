@@ -285,16 +285,6 @@ export async function envoyerAuxRoles(roles: string[], contenu: string): Promise
   return destinataires.length;
 }
 
-/** L'appel manqué reste dans Appels, pas dans la messagerie. */
-export async function posterAppelManque(_input: {
-  de: { id: string; nom: string };
-  vers: { id: string; nom: string };
-  kind: AppelKind;
-  roomId: string;
-}): Promise<void> {
-  return;
-}
-
 /** DM simple (invitation réunion, etc.). */
 export async function envoyerDm(profileId: string, contenu: string): Promise<void> {
   if (!profileId || !contenu.trim()) return;

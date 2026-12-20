@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AlertTriangle, Building2, ClipboardList, Wallet } from "lucide-react";
 import { DATA, useData, scoped, currentFiliale } from "@/store/data";
 import { listAlerts } from "@/app/badges";
@@ -106,6 +106,7 @@ export function ViewDG_dashboardActivite() {
     titre: string;
     sub: string;
     montant: number | null;
+    montantAffiche?: ReactNode;
     jours: number;
     id?: string;
     autorisee?: boolean;
@@ -150,17 +151,25 @@ export function ViewDG_dashboardActivite() {
   ]);
   const otherRows: DecisionRow[] = listAlerts(alertDir)
     .filter((item) => !moneyIds.has(item.id) && !MONEY_VIEWS.has(item.view))
-    .map((item) => ({
-      key: item.id,
-      type: item.detail.split(" · ")[0] || "Validation",
-      ref: item.title,
-      titre: item.title,
-      sub: item.detail,
-      montant: null,
-      jours: 0,
-      view: item.view,
-      inline: false,
-    }));
+    .map((item) => {
+      const sourceTable = item.target?.sourceTable ?? item.notification?.source_table;
+      const sourceId = item.target?.sourceId ?? item.notification?.source_id;
+      const demande = sourceTable === "demandes_achat" && sourceId
+        ? demandes.find((d: any) => String(d.id) === sourceId)
+        : undefined;
+      return {
+        key: item.id,
+        type: "Validation",
+        ref: item.title,
+        titre: item.title,
+        sub: item.detail,
+        montant: demande?.montant ?? null,
+        montantAffiche: demande ? montantDemandeAchat(demande) : undefined,
+        jours: 0,
+        view: item.view,
+        inline: false,
+      };
+    });
 
   const rows = [...moneyRows, ...otherRows].sort((a, b) => b.jours - a.jours);
   const totalAttente = rows.length;
@@ -191,11 +200,11 @@ export function ViewDG_dashboardActivite() {
                 <tbody>
                   {rows.length === 0 ? <EmptyRow cols={5}>Aucun dossier en attente. Tout est traité.</EmptyRow> : null}
                   {rows.map((r) => (
-                    <tr key={r.key}>
+                    <tr key={r.key} className={r.inline ? undefined : "decision-alert-row"}>
                       <td className="ref">{r.ref}</td>
                       <td>
-                        <div className="rowtitle">{r.titre}</div>
-                        <div className="rowsub">{r.sub}</div>
+                        {r.titre !== r.ref ? <div className="rowtitle">{r.titre}</div> : null}
+                        {r.sub ? <div className="rowsub">{r.sub}</div> : null}
                         {dossierEnRetard(r.jours) ? <div className="lateflag">En attente depuis {r.jours} jour{r.jours > 1 ? "s" : ""}</div> : null}
                         {r.inline && r.autorisee && r.id ? <div className="decision-visa">{visaTexte(dossierDe(r.type, r.id))}</div> : null}
                       </td>
@@ -204,7 +213,7 @@ export function ViewDG_dashboardActivite() {
                           {TYPE_LABEL[r.type] || r.type}
                         </span>
                       </td>
-                      <td className="amount">{r.montant == null ? "—" : fmtGNF(r.montant)}</td>
+                      <td className="amount">{r.montantAffiche ?? (r.montant == null ? "—" : fmtGNF(r.montant))}</td>
                       <td>
                         {r.inline && r.id ? (
                           <DecisionActions {...decisionHandlers({ type: r.type, id: r.id })} />
@@ -340,7 +349,7 @@ function FournisseurDecisionModal({ demandeId }: { demandeId: string }) {
         <>
           <button className="btn ghost" onClick={closeModal}>Fermer</button>
           <button className="btn danger sm" onClick={() => { closeModal(); void dgRejeterFournisseurAchat(d.id); }}>Rejeter</button>
-          <button className="btn gold" disabled={!lu || !autorise} onClick={() => { closeModal(); dgValiderFournisseurAchat(d.id); }}>Valider</button>
+          <button className="btn gold validate-action" disabled={!lu || !autorise} onClick={() => { closeModal(); dgValiderFournisseurAchat(d.id); }}>Valider</button>
         </>
       }
     >
@@ -381,7 +390,7 @@ function CommandeDecisionModal({ commandeId }: { commandeId: string }) {
         <>
           <button className="btn ghost" onClick={closeModal}>Fermer</button>
           <button className="btn danger sm" onClick={() => { closeModal(); void import("@/modules/ventes/modals").then((m) => m.openRejectCommandeModal(c.id, "dg")); }}>Rejeter</button>
-          <button className="btn gold" disabled={!lu || !autorise} onClick={() => { closeModal(); void import("@/modules/ventes/actions").then((m) => m.dgValiderCommandeClient(c.id)); }}>Valider</button>
+          <button className="btn gold validate-action" disabled={!lu || !autorise} onClick={() => { closeModal(); void import("@/modules/ventes/actions").then((m) => m.dgValiderCommandeClient(c.id)); }}>Valider</button>
         </>
       }
     >
@@ -805,7 +814,7 @@ export function ViewDG_transitaire() {
   list = list.slice().sort((a, b) => Number(isLate(b.c, b.ct)) - Number(isLate(a.c, a.ct)) || (Number(b.c.jours) || 0) - (Number(a.c.jours) || 0));
 
   const statutTag = (st: string) => {
-    if (st === "livre") return <span className="tag" style={{ background: "var(--green-bg)", color: "var(--green-dark)" }}>Livré</span>;
+    if (st === "livre") return <span className="tag tag-complete">Livré</span>;
     if (st === "en_route") return <span className="tag" style={{ background: "var(--gold2-bg)", color: "var(--gold2-dark)" }}>En route</span>;
     return <span className="tag" style={{ background: "var(--red-bg)", color: "var(--red-dark)" }}>À charger</span>;
   };

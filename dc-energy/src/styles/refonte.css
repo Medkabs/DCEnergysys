@@ -234,6 +234,22 @@ html[data-theme="dark"] .pill-menu button.on, html[data-theme="dark"] .crm-drawe
 html[data-theme="dark"] .crm-icon .dot, html[data-theme="dark"] .icon-btn .dot {
   background: var(--brand-red); border-color: transparent; font-weight: 600;
 }
+.crm-icon.has-alerts,
+.crm-icon.has-unread {
+  color: #f97316;
+  border-color: #f97316;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, .18), 0 0 14px rgba(249, 115, 22, .3);
+}
+html[data-theme="dark"] .crm-icon.has-alerts,
+html[data-theme="dark"] .crm-icon.has-unread { color: #ffb547; border-color: #ffb547; }
+.crm-icon.has-alerts:hover { box-shadow: 0 0 0 3px rgba(249, 115, 22, .18), 0 0 14px rgba(249, 115, 22, .3); }
+html[data-theme="dark"] .crm-icon.has-alerts:hover {
+  color: #ffb547;
+  border-color: #ffb547;
+  box-shadow: 0 0 0 3px rgba(255, 181, 71, .2), 0 0 14px rgba(255, 181, 71, .36);
+}
+.crm-icon.has-unread .dot { background: #f97316; box-shadow: 0 0 0 3px rgba(249, 115, 22, .22); }
+html[data-theme="dark"] .crm-icon.has-unread .dot { background: #ffb547; }
 .search, html[data-theme="dark"] .search {
   background: var(--card); border: 1px solid var(--card-border);
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
@@ -351,7 +367,25 @@ html[data-theme="dark"] .da-av, html[data-theme="dark"] .crm-client-av {
 .panel-head { margin-bottom: 16px; }
 .panel-head h3 { font-size: 16px; font-weight: 600; letter-spacing: -.025em; }
 .panel-head .count, html[data-theme="dark"] .panel-head .count {
-  background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; padding: 3px 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #b45309;
+  font-weight: 750;
+  text-shadow: 0 0 7px rgba(234, 88, 12, .32);
+  animation: count-alert-glow 2.4s ease-in-out infinite alternate;
+}
+html[data-theme="dark"] .panel-head .count {
+  color: #ffb547;
+  text-shadow: 0 0 9px rgba(255, 154, 31, .45);
+}
+@keyframes count-alert-glow {
+  to { text-shadow: 0 0 12px rgba(234, 88, 12, .6); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-head .count { animation: none; }
 }
 .layout2, .crm-layout, .crm-grid, .kpi-grid { gap: 16px; }
 
@@ -490,7 +524,20 @@ tbody tr:hover td:last-child { border-top-right-radius: 14px; border-bottom-righ
   padding: 4px 11px; font-size: 11.5px; font-weight: 550; letter-spacing: -.005em;
 }
 .tag::before { display: none; }
-.tag, .tag-neutral { background: transparent; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--divider); }
+.tag, .tag-neutral {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  color: #b00020 !important;
+  box-shadow: none !important;
+}
+html[data-theme="dark"] .tag,
+html[data-theme="dark"] .tag-neutral {
+  color: #ff3333 !important;
+}
+.tag.tag-complete { color: var(--green-dark) !important; }
+html[data-theme="dark"] .tag.tag-complete { color: var(--green-dark) !important; }
 .tag-immobilisations, .tag-consommations, .tag-fournitures, .tag-marchandises, .tag-transport,
 .tag-green, .tag-ok, .tag-success, .tag-red, .tag-danger, .tag-blue, .tag-info,
 .tag-gold, .tag-warn, .tag-warning, .tag-purple { box-shadow: none; }
@@ -536,6 +583,13 @@ html[data-theme] .btn.danger-solid {
   --b-bg: var(--brand-red); --b-bg-h: #b8161d; --b-fg: #fff; --b-fg-h: #fff;
   --b-bd: transparent; --b-bd-h: transparent; --b-sh: 0 10px 20px -12px rgba(209, 29, 36, .6); --b-sh-h: var(--b-sh);
   backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+html[data-theme] .btn.validate-action:hover:not(:disabled) {
+  background: #0000ff; color: #fff; border-color: #0000ff;
+  box-shadow: 0 0 0 3px rgba(0, 0, 255, .2), 0 8px 20px rgba(0, 0, 255, .38);
+}
+html[data-theme] .btn.validate-action:focus-visible {
+  border-color: #0000ff; box-shadow: 0 0 0 4px rgba(0, 0, 255, .28);
 }
 html[data-theme] .btn.sm { padding: 7px 13px; font-size: 12px; }
 html[data-theme] .btn.xs { padding: 4px 9px; font-size: 11px; }
@@ -708,6 +762,15 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
   gap: 10px;
   font-size: 12.5px;
 }
+.decisions-page .table-wrap.as-cards td[data-label="Dossier"] .rowsub {
+  text-align: left;
+}
+.decisions-page .decision-alert-row td[data-label="Dossier"] .rowsub {
+  color: #b00020;
+}
+html[data-theme="dark"] .decisions-page .decision-alert-row td[data-label="Dossier"] .rowsub {
+  color: #ff3333;
+}
 .decisions-page .table-wrap.as-cards td::before {
   font-size: 10.5px;
 }
@@ -763,9 +826,10 @@ html[data-theme="dark"] .msg-btn-gold:hover, html[data-theme="dark"] .msg-btn-go
 .table-wrap.as-cards td .rowtitle,
 .table-wrap.as-cards td .rowsub,
 .table-wrap.as-cards td .amount,
-.table-wrap.as-cards td .tag {
+.table-wrap.as-cards td .tag,
+.table-wrap.as-cards td .badge-type {
   white-space: normal;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .table-wrap.as-cards tbody td:first-child {
   display: block; text-align: left; padding-bottom: 10px; margin-bottom: 2px;
@@ -959,7 +1023,7 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
   margin: 0 0 14px; padding: 10px 14px; border-radius: 16px;
   border: 1px solid var(--accent-soft, rgba(30,167,242,.35)); background: var(--accent-soft, rgba(30,167,242,.10));
 }
-.ordre-dg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ordre-dg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .ordre-dg-head .btn { margin-left: auto; }
 .ordre-dg-count { background: var(--accent-ink, #0d6eaa); color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; }
 .ordre-dg-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px dashed var(--divider, rgba(0,0,0,.1)); flex-wrap: wrap; }
@@ -973,6 +1037,7 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
 .appel-entrant-txt { display: flex; flex-direction: column; min-width: 120px; }
 .appel-entrant-txt span { font-size: 12px; opacity: .7; }
 .appel-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; background: rgba(120,120,130,.22); color: inherit; }
+.appel-fenetre .appel-btn.raccrocher { width: auto; min-width: 44px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font: inherit; font-size: 12px; font-weight: 650; white-space: nowrap; }
 .appel-btn.off { background: #8a2626; color: #fff; }
 .appel-btn.refuser { background: #d93636; color: #fff; }
 .appel-btn.accepter { background: #1fa257; color: #fff; }
@@ -1002,11 +1067,73 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
 .appel-picker { width: min(520px, calc(100vw - 24px)); max-height: 85vh; display: flex; flex-direction: column; }
 .appel-picker-liste { overflow: auto; flex: 1; padding: 0 16px; min-height: 120px; }
 .appel-picker-ligne { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--divider); cursor: pointer; }
-.appel-picker-pied { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; gap: 10px; flex-wrap: wrap; }
+.appel-picker-pied { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; gap: 10px; flex-wrap: wrap; flex-shrink: 0; }
+@media (max-width: 640px) {
+  .msg-modal.appel-picker { max-height: 100vh; max-height: 100dvh; }
+  .appel-picker-liste { min-height: 0; }
+  .appel-picker-pied { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+}
 .appel-alerte { margin: 8px 16px 0; padding: 8px 12px; border-radius: 10px; background: rgba(217,54,54,.14); font-size: 12.5px; }
 .appel-onglets { display: flex; gap: 6px; padding: 8px 16px 0; }
 .appel-onglets button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider); background: transparent; color: inherit; font: inherit; cursor: pointer; font-size: 13px; }
-.appel-onglets button.actif { background: rgba(201,162,39,.16); border-color: rgba(201,162,39,.45); }
+.appel-onglets button.actif { background: #15803d; border-color: #15803d; color: #fff; }
+.appel-onglets button[data-onglet="reunions"].actif { background: #c2410c; border-color: #c2410c; }
+.appel-onglets button[data-onglet="journal"].actif { background: #7e22ce; border-color: #7e22ce; }
+.appel-journal-filtres { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
+.appel-journal-filtres button {
+  padding: 5px 10px;
+  border: 1px solid var(--divider);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.appel-journal-filtres button.actif { background: #b00020; border-color: #b00020; color: #fff; }
+.appel-journal-filtres button[data-filtre="tous"].actif { background: transparent; border-color: currentColor; color: inherit; }
+.appel-journal-filtres button[data-filtre="recus"].actif { background: #0000ff; border-color: #0000ff; }
+.appel-journal-filtres button[data-filtre="emis"].actif { background: #15803d; border-color: #15803d; }
+.appel-onglets button.actif,
+.appel-journal-filtres button.actif { outline: 1px solid #fff; outline-offset: 1px; }
+.appel-picker-pied .msg-btn-gold.appel-action-vocal,
+.appel-picker-pied .msg-btn-gold.appel-action-video {
+  transition: filter .18s ease, box-shadow .18s ease, transform .18s ease, background .18s ease;
+}
+.appel-picker-pied .msg-btn-gold.appel-action-vocal {
+  background: #15803d;
+  border-color: #15803d;
+  color: #fff;
+}
+.appel-picker-pied .msg-btn-gold.appel-action-vocal:hover:not(:disabled) {
+  background: #16a34a;
+  border-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, .22), 0 0 18px rgba(22, 163, 74, .58);
+  filter: brightness(1.08);
+  transform: translateY(-2px);
+}
+.appel-picker-pied .msg-btn-gold.appel-action-video {
+  background: #0000ff;
+  border-color: #0000ff;
+  color: #fff;
+}
+.appel-picker-pied .msg-btn-gold.appel-action-video:hover:not(:disabled) {
+  background: #2929ff;
+  border-color: #2929ff;
+  box-shadow: 0 0 0 3px rgba(0, 0, 255, .22), 0 0 18px rgba(0, 0, 255, .65);
+  transform: translateY(-2px);
+}
+.appel-journal { display: flex; flex: 1; flex-direction: column; gap: 0; min-height: 0; overflow: auto; padding: 10px 16px 16px; }
+.appel-journal-ligne { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-bottom: 1px solid var(--divider); }
+.appel-journal-icone { display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: rgba(255,255,255,.06); color: var(--text-2); }
+.appel-journal-ligne.manque .appel-journal-icone { background: rgba(249,115,22,.14); color: #f97316; }
+.appel-journal-contact { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.appel-journal-contact b { overflow-wrap: anywhere; }
+.appel-journal-contact span, .appel-journal-ligne time { color: var(--text-3); font-size: 12px; }
+.appel-journal-ligne time { flex: 0 0 auto; text-align: right; white-space: nowrap; }
+.appel-journal-contact .appel-journal-statut.alerte { color: #b00020; font-weight: 700; }
+html[data-theme="dark"] .appel-journal-contact .appel-journal-statut.alerte { color: #ff3333; }
+.appel-journal-erreur { overflow-wrap: anywhere; }
 .appel-reunions { overflow: auto; padding: 10px 16px 16px; display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; }
 .appel-reu-form { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--divider); }
 .appel-reu-titre { font-size: 12.5px; font-weight: 600; letter-spacing: .02em; opacity: .85; }
@@ -1022,12 +1149,19 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
 @media (max-width: 560px) {
   .appel-reu-grille { grid-template-columns: 1fr; }
 }
+@media (max-width: 640px) {
+  .appel-onglets { flex-wrap: wrap; }
+  .appel-onglets button { flex: 1 1 calc(50% - 6px); }
+  .appel-journal-ligne { align-items: flex-start; }
+  .appel-journal-ligne time { flex-basis: 88px; white-space: normal; }
+}
 @media (max-width: 600px) {
   .appel-fenetre.video { border-radius: 16px; padding: 8px; gap: 8px; }
   .appel-fenetre.video .appel-tuile { border-radius: 12px; }
   .appel-fenetre.video .appel-nom { left: 4px; right: 4px; bottom: 4px; font-size: 10px; white-space: normal; }
   .appel-fenetre.video .appel-actions { gap: 8px; }
   .appel-fenetre.video .appel-btn { width: 40px; height: 40px; }
+  .appel-fenetre.video .appel-btn.raccrocher { width: auto; min-width: 40px; }
 }
 
 @media (max-width: 640px) {

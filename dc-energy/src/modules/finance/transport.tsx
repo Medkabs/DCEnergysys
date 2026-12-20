@@ -107,7 +107,7 @@ export function ViewComptable_facturesTransport() {
                     <td className="amount">{fmtGNF(f.montant)}</td>
                     <td>
                       {paiement
-                        ? <span className="tag tag-neutral">{paiement.statut === "payee" ? "Payée" : paiement.statut}</span>
+                        ? <span className={`tag ${paiement.statut === "payee" ? "tag-complete" : "tag-neutral"}`}>{paiement.statut === "payee" ? "Payée" : paiement.statut}</span>
                         : <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>Chez les Achats — en attente de paiement</span>}
                     </td>
                     <td><button className="btn ghost sm" onClick={() => imprimerFactureTransport(f.ref)}><Printer size={14} /> Imprimer</button></td>

@@ -83,6 +83,7 @@ declare
     'suppressions_demandes',
     'caisse_comptages',
     'password_reset_requests',
+    'appel_logs',
     'audit_log'
   ];
 begin

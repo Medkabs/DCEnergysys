@@ -3,7 +3,7 @@ import { DATA, scoped, useData } from "@/store/data";
 import { FILIALE } from "@/lib/config";
 import { PJ, ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { fmtGNF } from "@/lib/format";
-import { statutDecaissementLabel, statutLabel } from "@/lib/statuts";
+import { statutDecaissementLabel, statutLabel, statutTagClass } from "@/lib/statuts";
 import { DIRECTION_LABELS } from "@/store/roles";
 import { canRequestDeletion } from "@/lib/deletionRequests";
 import { EmptyRow, Panel, TableWrap } from "@/components/kit";
@@ -86,7 +86,7 @@ export function ViewDecaissement() {
     <>
       <div className="panel" style={{ maxWidth: 640 }}>
         <div className="panel-head"><h3>Décaissement</h3></div>
-        <div className="rowsub" style={{ marginBottom: 16 }}>Réservé aux charges liées à l'État — Douane, Commissions, Impôts, Transport pour dépôt de dossiers. Circuit dédié : Comptabilité → DG/DGA → retour à la Comptabilité pour décaissement. Ne passe jamais par les Achats.</div>
+        <div className="rowsub" style={{ marginBottom: 16 }}>Réservé aux charges liées à l'État — Douane, Commissions, Impôts, Transport pour dépôt de dossiers. Circuit dédié : Comptabilité → Contrôle interne → DG/DGA → retour à la Comptabilité pour décaissement. Ne passe jamais par les Achats.</div>
 
         <div style={{ marginBottom: 14 }}>
           <div className="field-label">Identité du demandeur {req(err.demandeur)}</div>
@@ -188,7 +188,7 @@ export function suiviDecaissementPanel() {
                 <td><div className="rowtitle">{d.objet}</div><div className="rowsub">{d.demandeur || ""}</div></td>
                 <td><span className="tag tag-neutral">{d.filiale || "—"}</span></td>
                 <td className="rowsub">{d.dateCreation || "—"}</td>
-                <td><span className="tag tag-neutral">{statutDecaissementLabel(d.statut)}</span></td>
+                <td><span className={`tag ${statutTagClass(d.statut)}`}>{statutDecaissementLabel(d.statut)}</span></td>
               </tr>
             ))}
           </tbody>
@@ -283,7 +283,7 @@ export function ViewControle_decaissementsAVerifier() {
                   <td className="amount">{fmtGNF(d.montant)}</td>
                   <td className="rowsub">{d.controleVerifiePar}</td>
                   <td className="rowsub">{d.controleVerifieLe || "—"}</td>
-                  <td><span className="tag tag-neutral">{statutLabel(d.statut)}</span></td>
+                  <td><span className={`tag ${statutTagClass(d.statut)}`}>{statutLabel(d.statut)}</span></td>
                   <td><button className="btn ghost sm" onClick={() => decaissementHistoriqueModal(d.id)}>Historique</button></td>
                 </tr>
               ))}
@@ -404,7 +404,7 @@ export function ViewDG_decaissementsAValider() {
                   <td className="rowsub">{pjCell(d.pieceJointe)}</td>
                   <td className="amount">{fmtGNF(d.montant)}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => dgValiderDecaissement(d.id)}>Valider</button>{" "}
+                    <button className="btn gold sm validate-action" onClick={() => dgValiderDecaissement(d.id)}>Valider</button>{" "}
                     <button className="btn danger sm" onClick={() => dgRejeterDecaissement(d.id)}>Refuser</button>{" "}
                     <button className="btn ghost sm" onClick={() => decaissementHistoriqueModal(d.id)}>Historique</button>
                   </td>
@@ -429,7 +429,7 @@ export function ViewDG_decaissementsAValider() {
                   <td className="amount">{fmtGNF(d.montant)}</td>
                   <td className="rowsub">{d.dgValidePar}</td>
                   <td className="rowsub">{d.dgValideLe || "—"}</td>
-                  <td><span className="tag tag-neutral">{statutLabel(d.statut)}</span></td>
+                  <td><span className={`tag ${statutTagClass(d.statut)}`}>{statutLabel(d.statut)}</span></td>
                   <td><button className="btn ghost sm" onClick={() => decaissementHistoriqueModal(d.id)}>Historique</button></td>
                 </tr>
               ))}

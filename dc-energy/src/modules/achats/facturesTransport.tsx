@@ -139,7 +139,7 @@ export function ViewAchats_facturesTransport() {
                     <td className="amount">{fmtGNF(f.montant)}</td>
                     <td>
                       {paiement
-                        ? <span className="tag tag-neutral">{paiement.statut === "payee" ? "Payée" : statutLabel(paiement.statut)}</span>
+                        ? <span className={`tag ${paiement.statut === "payee" ? "tag-complete" : "tag-neutral"}`}>{paiement.statut === "payee" ? "Payée" : statutLabel(paiement.statut)}</span>
                         : <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>En attente de paiement</span>}
                     </td>
                     <td>

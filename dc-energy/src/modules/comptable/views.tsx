@@ -265,7 +265,7 @@ export function ViewComptable_facturesClients() {
                   ) : c.statut === "a_facturer" ? (
                     <span className="tag tag-neutral">À imprimer</span>
                   ) : c.statut === "encaissee" ? (
-                    <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Encaissée</span>
+                    <span className="tag tag-complete">Encaissée</span>
                   ) : (
                     <span className="tag tag-neutral">À payer</span>
                   )}
@@ -325,7 +325,7 @@ export function ViewCommercial_facturesClients() {
                   <td className="amount">{fmtGNF(reste)}</td>
                   <td>
                     {encaissee ? (
-                      <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>
+                      <span className="tag tag-complete">
                         Encaissée {c.dateEncaissement || ""}
                       </span>
                     ) : signale ? (
@@ -391,7 +391,7 @@ export function ViewComptable_recouvrement({ consultation = false }: { consultat
                 <td>
                   {c.statut === "encaissee" ? (
                     <>
-                      <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Encaissée {c.dateEncaissement || ""}</span>
+                      <span className="tag tag-complete">Encaissée {c.dateEncaissement || ""}</span>
                       {c.pieceJointePaiement ? <div className="rowsub" style={{ marginTop: 4 }}>Chèques · <PreuvesCheques value={c.pieceJointePaiement} /></div> : null}
                       {c.recuBanque ? <div className="rowsub" style={{ marginTop: 4 }}>Reçu de la Banque · <PJ value={c.recuBanque} /></div> : null}
                     </>

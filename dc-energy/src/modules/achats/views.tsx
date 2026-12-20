@@ -36,7 +36,7 @@ function BtnImprimerEB({ d, label }: { d: any; label?: string }) {
 
 /** Action button for a request in progress: validation, then direct supplier selection by Achats. */
 export function achatsActionBtn(d: any): ReactNode {
-  if (d.statut === "attente_achats") return <button className="btn gold" onClick={() => achatsValider(d.id)}>Valider — transmettre au DG</button>;
+  if (d.statut === "attente_achats") return <button className="btn gold validate-action" onClick={() => achatsValider(d.id)}>Valider — transmettre au DG</button>;
   if (d.statut === "consultation_fournisseurs") return <button className="btn gold" onClick={() => openConsultationModal(d.id)}>Sélectionner le fournisseur</button>;
   return null;
 }
@@ -410,7 +410,7 @@ export function ViewDG_fournisseurAchatAValider() {
                   <td>{o.factureFichier ? <PJ value={o.factureFichier} /> : "—"}</td>
                   <td className="rowsub">{d.controleValideFournisseurPar || "—"}{d.controleValideFournisseurLe ? ` — ${d.controleValideFournisseurLe}` : ""}</td>
                   <td>
-                    <button className="btn gold sm" onClick={() => dgValiderFournisseurAchat(d.id)}>Valider &amp; émettre le BC</button>{" "}
+                    <button className="btn gold sm validate-action" onClick={() => dgValiderFournisseurAchat(d.id)}>Valider &amp; émettre le BC</button>{" "}
                     <button className="btn danger sm" onClick={() => dgRejeterFournisseurAchat(d.id)}>Refuser</button>
                   </td>
                 </tr>

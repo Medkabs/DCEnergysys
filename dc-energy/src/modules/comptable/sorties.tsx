@@ -151,7 +151,7 @@ export function ViewDG_sortiesAValider() {
     >
       <Table rows={rows} actions={(s) => (
         <>
-          <button className="btn gold sm" onClick={() => void validerDG(s)}>Valider la sortie</button>{" "}
+          <button className="btn gold sm validate-action" onClick={() => void validerDG(s)}>Valider la sortie</button>{" "}
           <button className="btn danger sm" onClick={() => void refuser(s, "dg")}>Refuser</button>
         </>
       )} />

@@ -182,14 +182,15 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .flatMap((notification) => {
       if (status === "active" && notification.view === "controle_gapd" && notification.source_table === "gapd_dossiers") return [];
-      const live = status === "active" ? liveOperationsNotification(notification) : {
+      const live: { view: string; detail: string; title?: string } | null = status === "active" ? liveOperationsNotification(notification) : {
         view: notification.view || "attente",
         detail: notification.body || "Dossier à consulter.",
       };
       if (!live) return [];
+      const title = live.title || notification.title || "Notification persistante";
       return [{
         id: `notification-${notification.id}`,
-        title: notification.title || "Notification persistante",
+        title,
         detail: live.detail,
         view: live.view,
         target: {
@@ -198,8 +199,8 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
             || (notification.source_table === "dce_ordres_dg" && notification.dedupe_key?.startsWith("ordre-dg:")
               ? notification.dedupe_key.slice("ordre-dg:".length)
               : undefined),
-          ref: notification.source_table === "dce_ordres_dg" ? undefined : notification.title || undefined,
-          title: notification.title || "Notification persistante",
+          ref: notification.source_table === "dce_ordres_dg" ? undefined : title,
+          title,
           detail: live.detail,
         },
         notification,
@@ -208,7 +209,7 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
 }
 
 /** Recale une notification Opérations sur l'état réel de la commande, pour que le badge « À prendre » suive la liste. */
-function liveOperationsNotification(notification: PersistentNotification): { view: string; detail: string } | null {
+function liveOperationsNotification(notification: PersistentNotification): { view: string; detail: string; title?: string } | null {
   const storedView = notification.view || "attente";
   const detail = notification.body || "Dossier à consulter.";
   if (notification.source_table === "demandes_decaissement") {
@@ -223,15 +224,26 @@ function liveOperationsNotification(notification: PersistentNotification): { vie
   if (notification.source_table === "demandes_achat" && notification.source_id) {
     const demande = (DATA.demandes || []).find((d: any) => String(d.id) === String(notification.source_id));
     const roleKey = currentRole()?.key;
-    if (
-      demande
-      && ["dg", "dga", "administrateur"].includes(roleKey || "")
-      && ["attente_achats", "consultation_fournisseurs"].includes(demande.statut)
-    ) {
-      return {
-        view: "achats:attente",
-        detail: "La demande est actuellement à traiter par la Direction des Achats.",
-      };
+    const isExecutive = roleKey === "dg" || roleKey === "dga";
+    if (demande && isExecutive) {
+      if (demande.statut === "attente_dg") {
+        return {
+          view: "attente",
+          title: "Demande d'achat à confirmer par la DG",
+          detail: "La demande attend votre confirmation par la Direction Générale.",
+        };
+      }
+      if (demande.statut === "attente_validation_dg_fournisseur") {
+        return {
+          view: "attente",
+          title: "Fournisseur retenu à valider par la DG",
+          detail: "Le fournisseur retenu attend votre validation.",
+        };
+      }
+      return null;
+    }
+    if (demande && ["attente_achats", "consultation_fournisseurs"].includes(demande.statut)) {
+      return null;
     }
   }
 
@@ -450,9 +462,9 @@ function listAlertsBase(direction: string): AppAlert[] {
   }
   if (direction === "dg") {
     for (const d of demandes) {
-      if (d.statut === "attente_dg") alert(items, `da-${d.id}`, d.ref, "Demande d'achat à confirmer", "da_confirmer");
+      if (d.statut === "attente_dg") alert(items, `da-${d.id}`, d.ref, "Demande d'achat à confirmer", "attente");
       if (d.statut === "attente_validation_dg_fournisseur") {
-        alert(items, `fournisseur-${d.id}`, d.ref, "Fournisseur retenu à valider", "fournisseur_achat_a_valider");
+        alert(items, `fournisseur-${d.id}`, d.ref, "Fournisseur retenu à valider", "attente");
       }
     }
     for (const p of paiements) if (p.statut === "attente_dg") alert(items, `ap-${p.id}`, p.ref, "Autorisation de paiement à valider", "ap_autoriser");

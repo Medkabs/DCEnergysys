@@ -1,7 +1,7 @@
 /* Interface des appels : sonnerie, fenêtre d'appel (audio / vidéo / groupe) et annuaire pour lancer un appel. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Calendar, Check, Mic, MicOff, Phone, PhoneOff, Trash2, UserPlus, Users, Video, VideoOff, X } from "lucide-react";
+import { Calendar, Check, Clock, Mic, MicOff, Phone, PhoneOff, Trash2, UserPlus, Users, Video, VideoOff, X } from "lucide-react";
 import {
   accepterAppel, appelSnapshot, appelSubscribe, appelsSupportes, basculerCamera, basculerMicro, inviterAppel,
   installerAppels, desinstallerAppels, lancerAppel, refuserAppel, terminerAppel, type AppelKind, type AppelPeer,
@@ -11,6 +11,7 @@ import {
   type Reunion, type ReunionReponse,
 } from "@/lib/reunions";
 import { makeInitials } from "@/lib/format";
+import { chargerJournalAppels, type AppelLog } from "@/lib/appelLogs";
 import { DATA, loadProfiles, useData } from "@/store/data";
 import { roleShortLabel } from "@/store/roles";
 import { currentProfile, currentRole } from "@/store/session";
@@ -184,8 +185,9 @@ export function AppelsHost() {
         <button type="button" className="appel-btn" onClick={() => setAjout((v) => !v)} title="Ajouter quelqu'un à l'appel">
           <UserPlus size={18} />
         </button>
-        <button type="button" className="appel-btn refuser" onClick={() => void terminerAppel()} title="Raccrocher">
+        <button type="button" className="appel-btn refuser raccrocher" onClick={() => void terminerAppel()} title="Raccrocher" aria-label="Raccrocher">
           <PhoneOff size={18} />
+          <span>Raccrocher</span>
         </button>
       </div>
     </div>,
@@ -230,10 +232,15 @@ function toLocalInputValue(d = new Date()): string {
 function AppelsPicker({ onClose }: { onClose: () => void }) {
   const data = useData();
   const me = currentProfile()?.id || "";
-  const [onglet, setOnglet] = useState<"appeler" | "reunions">("appeler");
+  const [onglet, setOnglet] = useState<"appeler" | "reunions" | "journal">("appeler");
+  const [filtreJournal, setFiltreJournal] = useState<"tous" | "recus" | "emis" | "manques" | "refuses">("tous");
   const [sel, setSel] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [chargement, setChargement] = useState(true);
+  const [chargementJournal, setChargementJournal] = useState(false);
+  const [erreurJournal, setErreurJournal] = useState("");
+  const [journal, setJournal] = useState<AppelLog[]>([]);
+  const [actualisationJournal, setActualisationJournal] = useState(0);
   const [titre, setTitre] = useState("");
   const [debut, setDebut] = useState(() => {
     const d = new Date(Date.now() + 60 * 60_000);
@@ -254,6 +261,27 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
     [data.profilesComptes, q],
   );
   const reunions = useMemo(() => reunionsAVenir(), [data.reunions, me]);
+  useEffect(() => {
+    if (onglet !== "journal") return;
+    let active = true;
+    setChargementJournal(true);
+    setErreurJournal("");
+    void chargerJournalAppels()
+      .then((rows) => { if (active) setJournal(rows); })
+      .catch((error) => {
+        console.error("[appel history load]", error);
+        if (active) setErreurJournal(error instanceof Error ? error.message : "Le journal d'appels est indisponible.");
+      })
+      .finally(() => { if (active) setChargementJournal(false); });
+    return () => { active = false; };
+  }, [onglet, me, actualisationJournal]);
+  const journalAffiche = journal.filter((row) => {
+    if (filtreJournal === "recus") return row.callee_profile_id === me;
+    if (filtreJournal === "emis") return row.caller_profile_id === me;
+    if (filtreJournal === "manques") return row.status === "missed";
+    if (filtreJournal === "refuses") return row.status === "declined";
+    return true;
+  });
 
   const lancer = async (kind: AppelKind) => {
     const cibles = annuaire().filter((p) => sel.includes(p.id)).map((p) => ({ id: p.id, nom: p.nom }));
@@ -294,16 +322,21 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
         <div className="msg-modal-header">
           <div>
             <h3>Appels & réunions</h3>
-            <div className="msg-sub">Appel immédiat ou réunion planifiée avec confirmation des participants</div>
+            <div className="msg-sub">
+              {onglet === "journal" ? "Journal complet : reçus, émis, manqués, refusés et terminés" : "Appels, réunions et appels manqués"}
+            </div>
           </div>
           <button className="msg-close" onClick={onClose} aria-label="Fermer"><X size={18} /></button>
         </div>
         <div className="appel-onglets">
-          <button type="button" className={onglet === "appeler" ? "actif" : ""} onClick={() => setOnglet("appeler")}>
+          <button type="button" data-onglet="appeler" className={onglet === "appeler" ? "actif" : ""} onClick={() => setOnglet("appeler")}>
             <Phone size={14} /> Appeler
           </button>
-          <button type="button" className={onglet === "reunions" ? "actif" : ""} onClick={() => setOnglet("reunions")}>
+          <button type="button" data-onglet="reunions" className={onglet === "reunions" ? "actif" : ""} onClick={() => setOnglet("reunions")}>
             <Calendar size={14} /> Réunions
+          </button>
+          <button type="button" data-onglet="journal" title="Journal d'appels" className={onglet === "journal" ? "actif" : ""} onClick={() => setOnglet("journal")}>
+            <Clock size={14} /> Journal
           </button>
         </div>
         {!appelsSupportes() && <div className="appel-alerte">Ce navigateur ne permet pas les appels (micro / https requis).</div>}
@@ -325,9 +358,77 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
             <div className="appel-picker-pied">
               <span className="msg-rowsub"><Users size={12} /> {sel.length} sélectionné{sel.length > 1 ? "s" : ""}</span>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button className="msg-btn-gold" disabled={!sel.length} onClick={() => void lancer("audio")}><Phone size={14} /> Appel vocal</button>
-                <button className="msg-btn-gold" disabled={!sel.length} onClick={() => void lancer("video")}><Video size={14} /> Appel vidéo</button>
+                <button type="button" className="msg-btn-gold appel-action-vocal" disabled={!sel.length} onClick={() => void lancer("audio")}><Phone size={14} /> Appel vocal</button>
+                <button type="button" className="msg-btn-gold appel-action-video" disabled={!sel.length} onClick={() => void lancer("video")}><Video size={14} /> Appel vidéo</button>
               </div>
+            </div>
+          </>
+        )}
+
+        {onglet === "journal" && (
+          <>
+            <div className="appel-journal-filtres" role="group" aria-label="Filtrer le journal d'appels">
+              {([
+                ["tous", "Tous"],
+                ["recus", "Reçus"],
+                ["emis", "Émis"],
+                ["manques", "Manqués"],
+                ["refuses", "Refusés"],
+              ] as const).map(([filtre, label]) => (
+                <button
+                  key={filtre}
+                  type="button"
+                  data-filtre={filtre}
+                  className={filtreJournal === filtre ? "actif" : ""}
+                  aria-pressed={filtreJournal === filtre}
+                  onClick={() => setFiltreJournal(filtre)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="appel-journal" aria-live="polite">
+              {chargementJournal && <div className="msg-empty">Chargement du journal…</div>}
+              {!chargementJournal && erreurJournal && (
+                <div className="msg-empty appel-journal-erreur" role="alert">
+                  Journal indisponible : {erreurJournal}
+                  <button type="button" className="msg-btn-ghost-xs" onClick={() => setActualisationJournal((version) => version + 1)}>Réessayer</button>
+                </div>
+              )}
+              {!chargementJournal && !erreurJournal && journalAffiche.length === 0 && (
+                <div className="msg-empty">
+                  {filtreJournal === "manques" ? "Aucun appel manqué."
+                    : filtreJournal === "recus" ? "Aucun appel reçu."
+                      : filtreJournal === "emis" ? "Aucun appel émis."
+                        : filtreJournal === "refuses" ? "Aucun appel refusé."
+                          : "Aucun appel dans l'historique."}
+                </div>
+              )}
+              {!chargementJournal && !erreurJournal && journalAffiche.map((row) => {
+                const entrant = row.callee_profile_id === me;
+                const nom = entrant ? row.caller_name : row.callee_name;
+                const statutAlerte = row.status === "missed" || row.status === "declined";
+                const statut = row.status === "missed" ? "Manqué"
+                  : row.status === "declined" ? "Refusé"
+                    : row.status === "completed" ? "Terminé"
+                      : row.status === "answered" ? "Répondu"
+                        : "Sonnerie";
+                return (
+                  <div key={row.id} className={`appel-journal-ligne${row.status === "missed" ? " manque" : ""}`}>
+                    <span className="appel-journal-icone">
+                      {row.status === "missed" ? <PhoneOff size={16} /> : row.kind === "video" ? <Video size={16} /> : <Phone size={16} />}
+                    </span>
+                    <span className="appel-journal-contact">
+                      <b>{nom || "Correspondant"}</b>
+                      <span>
+                        {entrant ? "Appel reçu" : "Appel émis"} · {row.kind === "video" ? "Vidéo" : "Vocal"} ·
+                        <span className={`appel-journal-statut${statutAlerte ? " alerte" : ""}`}>{statut}</span>
+                      </span>
+                    </span>
+                    <time>{formatDebut(row.started_at)}</time>
+                  </div>
+                );
+              })}
             </div>
           </>
         )}

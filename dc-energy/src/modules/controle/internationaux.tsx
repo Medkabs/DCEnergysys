@@ -303,7 +303,7 @@ export function ViewIntlPrix() {
                   <td><Statut s={r.statut} /></td>
                   <td>
                     {isControle() && r.statut === "attente_controle" ? <><button className="btn gold sm" onClick={() => void viser(r)}>Viser</button>{" "}<button className="btn danger sm" onClick={() => void refuser(r)}>Refuser</button></> : null}
-                    {isPM() && r.statut === "attente_dpm" ? <><button className="btn gold sm" onClick={() => void valider(r)}>Valider</button>{" "}<button className="btn danger sm" onClick={() => void refuser(r)}>Refuser</button></> : null}
+                    {isPM() && r.statut === "attente_dpm" ? <><button className="btn gold sm validate-action" onClick={() => void valider(r)}>Valider</button>{" "}<button className="btn danger sm" onClick={() => void refuser(r)}>Refuser</button></> : null}
                   </td>
                 </tr>
               );

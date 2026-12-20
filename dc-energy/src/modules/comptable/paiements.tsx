@@ -139,7 +139,7 @@ export function comptableActionBtn(p: any) {
         </>
       );
     }
-    return <button className="btn gold" onClick={() => comptableValider(p.id)}>Valider</button>;
+    return <button className="btn gold validate-action" onClick={() => comptableValider(p.id)}>Valider</button>;
   }
   if (p.statut === "autorisee") return <button className="btn gold" onClick={() => openConfirmerPaiementModal(p.id)}>Payer</button>;
   return null;
@@ -294,7 +294,7 @@ export async function dgRejeterPaiement(id: any) {
 }
 
 export function paiementStatutBadge(p: any) {
-  if (p.statut === "payee") return <span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Payée</span>;
+  if (p.statut === "payee") return <span className="tag tag-complete">Payée</span>;
   if (p.jours >= 5) return <span className="tag" style={{ color: "var(--red-dark)", background: "var(--red-bg)" }}>Échue ({p.jours}j)</span>;
   return <span className="tag tag-neutral">{statutLabel(p.statut)}</span>;
 }

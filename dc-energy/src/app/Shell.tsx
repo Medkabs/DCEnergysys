@@ -1,4 +1,4 @@
-import { Component, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   Archive, Banknote, Bell, Briefcase, Building2, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, FileSpreadsheet,
@@ -12,7 +12,7 @@ import { DATA, commit, getDataVersion, scoped, useData } from "@/store/data";
 import { DIRECTION_LABELS, EXECUTIVE_DIRECTIONS, POSITION_LABELS, executiveDirectionLabel, type MenuItem } from "@/store/roles";
 import { loadUserPrefs } from "@/store/appConfig";
 import { useAuth } from "@/contexts/AuthContext";
-import { activeView, currentDirection, currentPersonIdentity, go, useSession } from "@/store/session";
+import { activeView, currentDirection, currentPersonIdentity, go, goOwnProfile, returnToOwnProfile, useSession } from "@/store/session";
 import { eteindreEtDeconnecter } from "./tvOff";
 import { OUVERT_PAR_LIEN_RECUPERATION } from "@/lib/supabase";
 import { ChangePasswordModal, NouveauMotDePasseApresLienModal } from "./MotDePasse";
@@ -588,13 +588,39 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
+  useLayoutEffect(() => {
+    if (!open || window.innerWidth > 640) return;
+    const positionPanel = () => {
+      const anchor = ref.current?.getBoundingClientRect();
+      const panel = panelRef.current;
+      if (!anchor || !panel) return;
+      const margin = 12;
+      const left = Math.max(margin, Math.min(
+        anchor.right - panel.offsetWidth,
+        window.innerWidth - panel.offsetWidth - margin,
+      ));
+      panel.style.left = `${left}px`;
+      panel.style.top = `${anchor.bottom + 8}px`;
+    };
+    positionPanel();
+    window.addEventListener("resize", positionPanel);
+    window.addEventListener("scroll", positionPanel, true);
+    return () => {
+      window.removeEventListener("resize", positionPanel);
+      window.removeEventListener("scroll", positionPanel, true);
+    };
+  }, [open]);
   // Closed: count only. Open: reuse cached listAlerts for the panel.
-  const count = alertCount(direction);
+  const pendingCount = alertCount(direction);
+  const unreadCount = listAlerts(direction).filter(
+    (item) => Boolean(item.notification && !item.notification.read_at),
+  ).length;
   const items = open ? (showHistory ? listNotificationHistory() : listAlerts(direction)) : null;
 
   const ouvrirAlerte = (item: AppAlert) => {
@@ -644,17 +670,21 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
     <div className="alerts-anchor" ref={ref}>
       <button
         type="button"
-        className="crm-icon"
-        title={count > 0 ? `${count} activité${count > 1 ? "s" : ""} en attente` : "Alertes"}
-        aria-label="Alertes"
+        className={`crm-icon${unreadCount > 0 ? " has-alerts has-unread" : ""}`}
+        title={unreadCount > 0
+          ? `${unreadCount} notification${unreadCount > 1 ? "s" : ""} non lue${unreadCount > 1 ? "s" : ""}`
+          : pendingCount > 0 ? `${pendingCount} activité${pendingCount > 1 ? "s" : ""} en attente` : "Alertes"}
+        aria-label={unreadCount > 0
+          ? `Alertes, ${unreadCount} notification${unreadCount > 1 ? "s" : ""} non lue${unreadCount > 1 ? "s" : ""}`
+          : pendingCount > 0 ? `Alertes, ${pendingCount} activité${pendingCount > 1 ? "s" : ""} en attente` : "Alertes"}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
         <Bell size={17} />
-        {count > 0 && <span className="dot">{count}</span>}
+        {unreadCount > 0 && <span className="dot">{unreadCount}</span>}
       </button>
       {open && items && (
-        <div className="dropdown alerts" role="menu">
+        <div className="dropdown alerts" ref={panelRef} role="menu">
           <div className="dd-head">
             <div className="rowtitle">Alertes</div>
             <div className="rowsub">{showHistory ? `${items.length} notification${items.length === 1 ? "" : "s"} traitée${items.length === 1 ? "" : "s"}` : items.length ? `${items.length} activité${items.length > 1 ? "s" : ""} en attente` : "Aucune activité en attente"}</div>
@@ -664,22 +694,28 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
             <button type="button" className={showHistory ? "active" : ""} onClick={() => setShowHistory(true)}>Historique</button>
           </div>
           {items.length === 0 && <div className="alert-empty">{showHistory ? "Aucune notification traitée." : "Rien n'attend votre action pour le moment."}</div>}
-          {items.map((item) => (
-            <div key={item.id} className="alert-entry">
-              <button type="button" className="alert-row" role="menuitem" onClick={() => ouvrirAlerte(item)}>
-                <span>
-                  <div className="rowtitle">{item.title}</div>
-                  <div className="rowsub">{item.detail}</div>
-                </span>
-              </button>
-              {!showHistory && item.notification?.status === "active" &&
-                (item.notification.type === "workflow" || item.notification.type === "ordre_dg") && (
-                <button type="button" className="btn ghost sm alert-process" onClick={() => void traiterAlerte(item)}>
-                  Marquer comme traitée
+          {items.map((item) => {
+            const unread = !showHistory && Boolean(item.notification && !item.notification.read_at);
+            return (
+              <div key={item.id} className={`alert-entry${unread ? " is-unread" : ""}`}>
+                <button type="button" className={`alert-row${unread ? " is-unread" : ""}`} role="menuitem" onClick={() => ouvrirAlerte(item)}>
+                  <span className="alert-copy">
+                    <span className="alert-title-line">
+                      <span className="rowtitle">{item.title}</span>
+                      {unread ? <span className="alert-unread-label">Non lue</span> : null}
+                    </span>
+                    <span className="rowsub">{item.detail}</span>
+                  </span>
                 </button>
-              )}
-            </div>
-          ))}
+                {!showHistory && item.notification?.status === "active" &&
+                  (item.notification.type === "workflow" || item.notification.type === "ordre_dg") && (
+                  <button type="button" className="btn ghost sm alert-process" onClick={() => void traiterAlerte(item)}>
+                    Marquer comme traitée
+                  </button>
+                )}
+              </div>
+            );
+          })}
           {!showHistory && hasAttente && items.length > 0 && (
             <button type="button" onClick={() => { setOpen(false); go("attente"); }}>Voir toute la file</button>
           )}
@@ -693,7 +729,7 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
 }
 
 function UserMenu() {
-  const { role, profile } = useSession();
+  const { role, profile, actingAs } = useSession();
   const { profile: authProfile } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -721,6 +757,11 @@ function UserMenu() {
       {open && (
         <div className="dropdown" onClick={(e) => e.stopPropagation()}>
           <div className="dd-head"><div className="rowtitle">{person}</div><div className="rowsub">{profile?.email}{dbRole ? ` · ${authProfile?.role}` : ""}</div></div>
+          {actingAs && (
+            <button onClick={() => { setOpen(false); returnToOwnProfile(); }}>
+              <LayoutDashboard size={15} /> Retour au profil {role.key === "dga" ? "DGA" : role.key === "dg" ? "DG" : "administrateur"}
+            </button>
+          )}
           <button onClick={() => { setOpen(false); openModal(<ChangePasswordModal />); }}><KeyRound size={15} /> Changer mon mot de passe</button>
           <button onClick={() => { setOpen(false); go("parametres"); }}><Settings size={15} /> Paramètres</button>
           {role.key === "administrateur" && (
@@ -896,8 +937,9 @@ export function Shell() {
   const activeTab =
     tabs.find((t) => t.id === view || t.match?.includes(view))?.id || (view === "dashboard" ? "dashboard" : "");
 
-  const navigateTo = (id: string) => {
-    if (menuItems.some((i) => i.id === id) || id === "dashboard") go(id);
+  const navigateTo = (id: string, ownProfile = false) => {
+    if (ownProfile && isExecutive) goOwnProfile(id);
+    else if (menuItems.some((i) => i.id === id) || id === "dashboard") go(id);
     else {
       const tab = tabs.find((t) => t.id === id);
       go(menuItems.find((i) => tab?.match?.includes(i.id))?.id || "dashboard");
@@ -961,7 +1003,7 @@ export function Shell() {
             <Menu size={18} />
           </button>
 
-          <button type="button" className="crm-brand-mark" onClick={() => navigateTo("dashboard")} aria-label="DC Energy">
+          <button type="button" className="crm-brand-mark" onClick={() => navigateTo("dashboard", isExecutive)} aria-label="DC Energy">
             <BrandLogo height={52} clear />
           </button>
 
@@ -990,7 +1032,7 @@ export function Shell() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => navigateTo(tab.id)}
+                  onClick={() => navigateTo(tab.id, isExecutive)}
                   className={`nav-pill ${active ? "on" : ""}`}
                 >
                   {tab.label}
@@ -1122,7 +1164,7 @@ export function Shell() {
                             key={item.id}
                             type="button"
                             role="menuitem"
-                            onClick={() => navigateTo(item.id)}
+                            onClick={() => navigateTo(item.id, isExecutive && !dirOpen)}
                             className={view === item.id ? "on" : ""}
                           >
                             <Icon size={14} className="pill-ic" />
@@ -1159,7 +1201,10 @@ export function Shell() {
               >
                 {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
               </button>
-              <AlertsBell direction={currentDirection() || role.direction} hasAttente={hasAttente} />
+              <AlertsBell
+                direction={["dg", "dga"].includes(role.key) ? role.direction : currentDirection() || role.direction}
+                hasAttente={hasAttente}
+              />
               <button type="button" className="crm-icon crm-icon-settings" title="Paramètres" onClick={() => go("parametres")}>
                 <Settings size={17} />
               </button>
@@ -1193,7 +1238,7 @@ export function Shell() {
                         key={item.id}
                         type="button"
                         role="menuitem"
-                        onClick={() => navigateTo(item.id)}
+                        onClick={() => navigateTo(item.id, isExecutive && !dirOpen)}
                         className={view === item.id ? "on" : ""}
                       >
                         <Icon size={14} className="pill-ic" />
@@ -1230,7 +1275,7 @@ export function Shell() {
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => navigateTo(tab.id)}
+                    onClick={() => navigateTo(tab.id, isExecutive)}
                     className={`crm-drawer-tab ${activeTab === tab.id ? "active" : ""}`}
                   >
                     {tab.label}
@@ -1251,7 +1296,7 @@ export function Shell() {
                         key={item.id}
                         type="button"
                         className={view === item.id ? "active" : ""}
-                        onClick={() => navigateTo(item.id)}
+                        onClick={() => navigateTo(item.id, isExecutive && !group.dir)}
                         title={item.label}
                       >
                         <span className="crm-drawer-ic"><Icon size={14} /></span>
@@ -1276,6 +1321,9 @@ export function Shell() {
                 <span className="rowsub" style={{ marginLeft: 8 }}>
                   Les actions seront signées « {currentPersonIdentity()} ({role.key === "dga" ? "DGA" : "DG"} agissant pour {DIRECTION_LABELS[activeDir] || executiveDirectionLabel(activeDir)}) »
                 </span>
+                <button type="button" className="btn ghost sm" onClick={returnToOwnProfile}>
+                  Retour au profil {role.key === "dga" ? "DGA" : "DG"}
+                </button>
               </div>
             </div>
           ) : null}

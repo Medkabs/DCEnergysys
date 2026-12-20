@@ -159,6 +159,19 @@ export function go(view: string, params: any = null) {
   if (location.hash !== "#/" + target) history.replaceState(null, "", "#/" + target);
   document.querySelector(".main-scroll")?.scrollTo({ top: 0 });
 }
+
+export function goOwnProfile(view: string, params: any = null) {
+  if (!state.role || !isExecutiveRole(state.role.key) || view.includes(":")) return;
+  set({ view, params, actingAs: null });
+  if (location.hash !== "#/" + view) history.replaceState(null, "", "#/" + view);
+  document.querySelector(".main-scroll")?.scrollTo({ top: 0 });
+}
+
+export function returnToOwnProfile() {
+  if (!state.actingAs) return;
+  goOwnProfile("dashboard");
+}
+
 export const switchView = go;
 export function activeView(): string { return state.view; }
 

@@ -1,6 +1,6 @@
 /*
  * Appels audio / vidéo, individuels et de groupe (WebRTC en maillage).
- * Signalisation : canaux « broadcast » Supabase Realtime (aucune table, aucune migration).
+ * Signalisation : canaux « broadcast » Supabase Realtime ; historique : table appel_logs.
  *  - appel-inbox:<profil>  : sonnerie (invitation, annulation, refus) d'un utilisateur
  *  - appel-room:<salle>    : échanges SDP / ICE entre les participants d'une salle
  * Le média passe directement de poste à poste (STUN public ; TURN optionnel via VITE_TURN_*).
@@ -8,6 +8,7 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { sb } from "@/lib/db";
 import { toast } from "@/lib/ui";
+import { creerJournauxAppel, marquerAppelRecu, mettreAJourJournalAppel } from "@/lib/appelLogs";
 
 export type AppelKind = "audio" | "video";
 export type AppelPeer = { id: string; nom: string; stream: MediaStream | null; etat: "connexion" | "connecte" | "echec" };
@@ -63,6 +64,14 @@ let moi = { id: "", nom: "" };
 const senders = new Map<string, { ch: RealtimeChannel; ready: Promise<void> }>();
 let timeoutSonnerie: ReturnType<typeof setTimeout> | null = null;
 let aDejaEuUnPair = false;
+const pairsConnectes = new Set<string>();
+
+function journaliserSansBloquer(operation: Promise<void>) {
+  void operation.catch((error) => {
+    console.error("[appel history]", error);
+    toast("L'historique d'appel n'a pas pu être enregistré.");
+  });
+}
 
 export function appelsSupportes() {
   return typeof RTCPeerConnection !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
@@ -78,7 +87,7 @@ export function installerAppels(id: string, nom: string) {
     .on("broadcast", { event: "invite" }, ({ payload }) => recevoirInvitation(payload))
     .on("broadcast", { event: "cancel" }, ({ payload }) => {
       if (etat.phase === "entrant" && etat.roomId === payload?.roomId) {
-        // L'appelant journalise l'appel manqué ; ici on affiche seulement.
+        journaliserSansBloquer(marquerAppelRecu({ roomId: etat.roomId, calleeId: moi.id, status: "missed" }));
         toast(`Appel manqué de ${etat.de?.nom || "—"}.`);
         reinitialiser();
       }
@@ -90,6 +99,17 @@ export function installerAppels(id: string, nom: string) {
         : payload?.manque
           ? `${payload?.nom || "Un correspondant"} n'a pas répondu.`
           : `${payload?.nom || "Un correspondant"} a refusé l'appel.`);
+      if (payload?.id) {
+        journaliserSansBloquer(mettreAJourJournalAppel({
+          roomId: etat.roomId,
+          callerId: moi.id,
+          calleeIds: [payload.id],
+          status: payload.manque ? "missed" : "declined",
+          endedAt: new Date().toISOString(),
+          durationSeconds: 0,
+          onlyIfStatus: "ringing",
+        }));
+      }
       const restants = etat.invites.filter((i) => i.id !== payload?.id);
       set({ invites: restants });
       if (etat.phase === "sortant" && restants.length === 0 && !aDejaEuUnPair) {
@@ -197,7 +217,15 @@ function creerPeer(id: string, nom: string): PeerEntry {
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === "connected") {
       aDejaEuUnPair = true;
+      pairsConnectes.add(id);
       majPeer(id, nom, { etat: "connecte" });
+      journaliserSansBloquer(mettreAJourJournalAppel({
+        roomId: etat.roomId,
+        callerId: moi.id,
+        calleeIds: [id],
+        status: "answered",
+        onlyIfStatus: "ringing",
+      }));
       if (etat.phase === "sortant") {
         if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
         set({ phase: "actif", debut: Date.now() });
@@ -281,7 +309,7 @@ function recevoirInvitation(p: any) {
       toast(`Appel manqué de ${etat.de?.nom || "—"}.`);
       if (etat.de) {
         void envoyerInbox(etat.de.id, "decline", { roomId: etat.roomId, id: moi.id, nom: moi.nom, manque: true });
-        void journaliserManque(etat.de, { id: moi.id, nom: moi.nom }, etat.kind, etat.roomId);
+        journaliserSansBloquer(marquerAppelRecu({ roomId: etat.roomId, calleeId: moi.id, status: "missed" }));
       }
       reinitialiser();
     }
@@ -304,6 +332,20 @@ export async function lancerAppel(cibles: { id: string; nom: string }[], kind: A
   const roomId = crypto.randomUUID();
   const groupe = liste.length > 1;
   const titreAffiche = titre || (groupe ? `Appel de groupe (${liste.length + 1})` : liste[0].nom);
+  const startedAt = new Date().toISOString();
+  try {
+    await creerJournauxAppel({
+      roomId,
+      caller: { id: moi.id, nom: moi.nom },
+      callees: liste,
+      kind: cap.kind,
+      startedAt,
+    });
+  } catch (error) {
+    console.error("[appel history]", error);
+    toast("L'appel est lancé, mais son historique n'a pas pu être enregistré.");
+  }
+  pairsConnectes.clear();
   aDejaEuUnPair = false;
   set({ ...IDLE, phase: "sortant", roomId, kind: cap.kind, titre: titreAffiche, invites: liste, local: cap.stream, de: { id: moi.id, nom: moi.nom } });
   entrerSalle(roomId);
@@ -320,30 +362,22 @@ export async function lancerAppel(cibles: { id: string; nom: string }[], kind: A
   return true;
 }
 
-async function journaliserManque(
-  de: { id: string; nom: string },
-  vers: { id: string; nom: string },
-  kind: AppelKind,
-  roomId: string,
-) {
-  try {
-    const { posterAppelManque } = await import("@/app/Messagerie");
-    await posterAppelManque({ de, vers, kind, roomId });
-  } catch (err) {
-    console.warn("[appel] journal manque", err);
-  }
-}
-
 /** Fin d'appel sortant sans personne connectée → manqués + annulation des sonneries. */
 async function cloreAppelSansReponse() {
   if (etat.phase !== "sortant") { await terminerAppel(); return; }
   const roomId = etat.roomId;
-  const kind = etat.kind;
-  const de = { id: moi.id, nom: moi.nom };
-  const sansReponse = etat.invites.filter((i) => i.id !== moi.id && !etat.peers.some((p) => p.id === i.id));
+  const sansReponse = etat.invites.filter((i) => i.id !== moi.id && !pairsConnectes.has(i.id));
+  journaliserSansBloquer(mettreAJourJournalAppel({
+    roomId,
+    callerId: moi.id,
+    calleeIds: sansReponse.map((i) => i.id),
+    status: "missed",
+    endedAt: new Date().toISOString(),
+    durationSeconds: 0,
+    onlyIfStatus: "ringing",
+  }));
   for (const i of sansReponse) {
     void envoyerInbox(i.id, "cancel", { roomId });
-    void journaliserManque(de, i, kind, roomId);
   }
   reinitialiser();
 }
@@ -357,6 +391,15 @@ export async function inviterAppel(cibles: { id: string; nom: string }[]) {
       roomId: etat.roomId, kind: etat.kind, titre: etat.titre, de: { id: moi.id, nom: moi.nom },
       invites: [...etat.invites, ...nouveaux, { id: moi.id, nom: moi.nom }],
     });
+  }
+  if (nouveaux.length) {
+    journaliserSansBloquer(creerJournauxAppel({
+      roomId: etat.roomId,
+      caller: { id: moi.id, nom: moi.nom },
+      callees: nouveaux,
+      kind: etat.kind,
+      startedAt: new Date().toISOString(),
+    }));
   }
   set({ invites: [...etat.invites, ...nouveaux.filter((n) => !etat.invites.some((i) => i.id === n.id))] });
   if (nouveaux.length) toast(`Invitation envoyée à ${nouveaux.map((n) => n.nom).join(", ")}.`);
@@ -374,6 +417,7 @@ export async function accepterAppel() {
 
 export function refuserAppel() {
   if (etat.phase !== "entrant") return;
+  journaliserSansBloquer(marquerAppelRecu({ roomId: etat.roomId, calleeId: moi.id, status: "declined" }));
   if (etat.de?.id) void envoyerInbox(etat.de.id, "decline", { roomId: etat.roomId, id: moi.id, nom: moi.nom });
   reinitialiser();
 }
@@ -384,6 +428,36 @@ export async function terminerAppel() {
     await cloreAppelSansReponse();
     return;
   }
+  const callerId = etat.de?.id || moi.id;
+  const callerIsMe = callerId === moi.id;
+  const roomId = etat.roomId;
+  const invitees = callerIsMe
+    ? etat.invites.filter((i) => i.id !== callerId).map((i) => i.id)
+    : [moi.id];
+  const answered = callerIsMe ? invitees.filter((id) => pairsConnectes.has(id)) : invitees;
+  const missed = callerIsMe ? invitees.filter((id) => !pairsConnectes.has(id)) : [];
+  const endedAt = new Date().toISOString();
+  const durationSeconds = etat.debut ? Math.max(0, Math.floor((Date.now() - etat.debut) / 1000)) : 0;
+  journaliserSansBloquer(Promise.all([
+    mettreAJourJournalAppel({
+      roomId,
+      callerId,
+      calleeIds: answered,
+      status: "completed",
+      endedAt,
+      durationSeconds,
+      onlyIfStatus: callerIsMe ? "answered" : undefined,
+    }),
+    mettreAJourJournalAppel({
+      roomId,
+      callerId,
+      calleeIds: missed,
+      status: "missed",
+      endedAt,
+      durationSeconds: 0,
+      onlyIfStatus: "ringing",
+    }),
+  ]).then(() => undefined));
   if (room) {
     try { await room.send({ type: "broadcast", event: "bye", payload: { id: moi.id } }); } catch { /* salle fermée */ }
   }
@@ -403,6 +477,7 @@ function reinitialiser() {
   if (room) void sb.removeChannel(room);
   room = null;
   aDejaEuUnPair = false;
+  pairsConnectes.clear();
   set({ ...IDLE });
 }
 

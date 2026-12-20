@@ -30,7 +30,7 @@ export const BANQUE_STATUT_ENCAISSEMENT: Record<string, { l: string; bg: string;
 };
 export function banqueStatutBadge(statut: string, map: Record<string, { l: string; bg: string; c: string }>) {
   const x = map[statut] || map.en_cours;
-  return <span className="tag" style={{ background: x.bg, color: x.c }}>{x.l}</span>;
+  return <span className={`tag ${["decaisse", "encaisse"].includes(statut) ? "tag-complete" : ""}`} style={{ background: x.bg, color: x.c }}>{x.l}</span>;
 }
 
 function tableBanque(collection: string) {
@@ -888,7 +888,7 @@ export function ViewControle_rapprochementsAValider() {
                   <td className="rowsub">{r.observations || "—"}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <button className="btn ghost sm" onClick={() => openRapprochementDetail(r.id)}>Détail</button>{" "}
-                    <button className="btn gold sm" onClick={() => controleValiderRapprochement(r.id)}>Valider</button>{" "}
+                    <button className="btn gold sm validate-action" onClick={() => controleValiderRapprochement(r.id)}>Valider</button>{" "}
                     <button className="btn danger sm" onClick={() => controleRejeterRapprochement(r.id)}>Rejeter</button>
                   </td>
                 </tr>

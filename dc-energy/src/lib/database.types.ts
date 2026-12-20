@@ -14,6 +14,48 @@ export type Database = {
   }
   public: {
     Tables: {
+      appel_logs: {
+        Row: {
+          callee_name: string
+          callee_profile_id: string
+          caller_name: string
+          caller_profile_id: string
+          duration_seconds: number
+          ended_at: string | null
+          id: string
+          kind: string
+          room_id: string
+          started_at: string
+          status: string
+        }
+        Insert: {
+          callee_name: string
+          callee_profile_id: string
+          caller_name: string
+          caller_profile_id: string
+          duration_seconds?: number
+          ended_at?: string | null
+          id?: string
+          kind: string
+          room_id: string
+          started_at?: string
+          status?: string
+        }
+        Update: {
+          callee_name?: string
+          callee_profile_id?: string
+          caller_name?: string
+          caller_profile_id?: string
+          duration_seconds?: number
+          ended_at?: string | null
+          id?: string
+          kind?: string
+          room_id?: string
+          started_at?: string
+          status?: string
+        }
+        Relationships: []
+      }
       anomalies: {
         Row: {
           action: string | null

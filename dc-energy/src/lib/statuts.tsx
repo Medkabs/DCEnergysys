@@ -69,7 +69,8 @@ export function statutLabel(s: string): string {
   return m[s] || s;
 }
 export function statutTagClass(s: string): string {
-  if (["cloture_achat", "transmis_paiement", "decaisse", "payee", "autorisee"].includes(s)) return "tag-marchandises";
+  if (["decaisse", "payee", "livree", "liquidee"].includes(s)) return "tag-complete";
+  if (["cloture_achat", "transmis_paiement", "autorisee"].includes(s)) return "tag-marchandises";
   if (["attente_achats", "attente_dg", "attente_comptable", "attente_comptable_pm", "attente_controle", "attente_controle_interne", "attente_decaissement", "consultation_fournisseurs", "attente_achats_justificatif"].includes(s)) return "tag-transport";
   return "tag-neutral";
 }

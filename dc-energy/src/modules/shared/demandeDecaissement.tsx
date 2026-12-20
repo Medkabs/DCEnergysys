@@ -192,7 +192,7 @@ function ActionsDemande({ demande }: { demande: any }) {
   if (!canApprove && !canPay) return <span className="rowsub">—</span>;
   return (
     <>
-      {canApprove ? <button className="btn gold sm" onClick={() => void validerEtape(demande)}>Valider</button> : null}{" "}
+      {canApprove ? <button className="btn gold sm validate-action" onClick={() => void validerEtape(demande)}>Valider</button> : null}{" "}
       {canApprove ? <button className="btn danger sm" onClick={() => void refuserDemande(demande)}>Refuser</button> : null}
       {canPay ? <button className="btn gold sm" onClick={() => openModal(<PreuveDecaissementModal id={demande.id} />)}>Décaisser</button> : null}
     </>
@@ -374,7 +374,7 @@ function ViewDemandeDecaissement({ mode }: { mode: "new" | "others" }) {
                   <td className="amount">{fmtGNF(d.montant)}</td>
                   <td>{(d.piecesJointes || []).length ? (d.piecesJointes as string[]).map((piece, index) => <div key={`${d.id}-pj-${index}`}><PJ value={piece} /></div>) : <span className="rowsub">Aucun</span>}</td>
                   <td>
-                    <span className={`tag ${d.statut === "refusee" ? "tag-danger" : d.statut === "decaisse" ? "tag-marchandises" : "tag-transport"}`}>{STATUTS[d.statut] || d.statut}</span>
+                    <span className={`tag ${d.statut === "refusee" ? "tag-danger" : d.statut === "decaisse" ? "tag-complete" : "tag-transport"}`}>{STATUTS[d.statut] || d.statut}</span>
                     {d.comptableValidePar ? <div className="rowsub">Comptabilité : {d.comptableValidePar}</div> : null}
                     {d.controleValidePar ? <div className="rowsub">Contrôle : {d.controleValidePar}</div> : null}
                     {d.dgValidePar ? <div className="rowsub">DG/DGA : {d.dgValidePar}</div> : null}

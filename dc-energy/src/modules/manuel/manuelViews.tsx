@@ -592,7 +592,7 @@ export function ViewApprosCaisse({ decide = false }: { decide?: boolean }) {
                       <button className="btn danger sm" type="button" onClick={() => void deciderAppro(a, false)}>Refuser</button>
                     </>
                   )}
-                  {!decide && a.statut === "accordee" && <button className="btn gold sm" type="button" onClick={() => receptionner(a)}>Confirmer la réception</button>}
+                  {!decide && a.statut === "accordee" && <button className="btn gold sm validate-action" type="button" onClick={() => receptionner(a)}>Confirmer la réception</button>}
                 </td>
               </tr>
             ))}
@@ -1254,7 +1254,7 @@ export function ViewBonsCharges() {
                   <td className="rowsub">{ct.plaque}</td>
                   <td className="rowsub">{ct.chauffeur}</td>
                   <td>
-                    <span className="tag" style={{
+                    <span className={`tag ${ct.statut === "livree" ? "tag-complete" : "tag-neutral"}`} style={{
                       background: ct.statut === "livree" ? "var(--green-bg)" : "var(--gold2-bg)",
                       color: ct.statut === "livree" ? "var(--green-dark)" : "var(--gold2-dark)",
                     }}>

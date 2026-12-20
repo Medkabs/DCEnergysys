@@ -413,10 +413,14 @@ html[data-theme="dark"] .banner-bell { background: linear-gradient(180deg, #e6eb
 html[data-theme="dark"] .banner-bell[aria-checked="true"] { color: #fff; }
 .alerts-anchor { position: relative; }
 .dropdown.alerts {
-  width: min(360px, calc(100vw - 24px));
+  width: min(360px, calc(100vw - 48px));
+  min-width: 0;
   max-height: min(420px, calc(100vh - 88px));
   overflow: auto;
   padding: 0;
+}
+@media (max-width: 640px) {
+  .dropdown.alerts { position: fixed; right: auto; }
 }
 .dropdown.alerts .dd-head {
   position: sticky; top: 0; background: var(--surface-solid); z-index: 1; margin-bottom: 0;
@@ -431,11 +435,40 @@ html[data-theme="dark"] .dropdown.alerts .alert-entry { border-color: #1c2028; }
 html[data-theme="dark"] .dropdown.alerts .alert-tabs button.active { background: #161920; }
 .dropdown.alerts .alert-empty { padding: 14px 14px 16px; font-size: 13px; color: var(--text-3); }
 .dropdown.alerts button.alert-row { align-items: flex-start; border-radius: 0; }
+.dropdown.alerts button.alert-row.is-unread {
+  border: 1px solid #f97316 !important;
+  border-left-width: 3px !important;
+  border-radius: 8px;
+  background: rgba(249, 115, 22, .09);
+  box-shadow: 0 0 0 1px rgba(249, 115, 22, .14), 0 0 12px rgba(249, 115, 22, .16);
+}
+.dropdown.alerts button.alert-row.is-unread:hover {
+  border-color: #f97316 !important;
+  background: rgba(249, 115, 22, .15);
+}
+.dropdown.alerts .alert-copy { flex: 1; min-width: 0; }
+.dropdown.alerts .alert-title-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.dropdown.alerts .alert-row.is-unread .rowtitle { font-weight: 750; }
+.dropdown.alerts .alert-unread-label {
+  flex: 0 0 auto; color: #c2410c; font-size: 10px; font-weight: 800;
+  letter-spacing: .03em; text-transform: uppercase;
+}
 .dropdown.alerts button.alert-row .rowtitle { white-space: normal; }
 .dropdown.alerts .alert-device {
   border-top: 1px solid #eceef3; color: var(--text-2); font-size: 12.5px;
 }
 html[data-theme="dark"] .dropdown.alerts .alert-device { border-top-color: #1c2028; }
+html[data-theme="dark"] .dropdown.alerts button.alert-row.is-unread {
+  border-color: #ffb547 !important;
+  border-left-width: 3px !important;
+  background: rgba(249, 115, 22, .13);
+  box-shadow: 0 0 0 1px rgba(255, 181, 71, .18), 0 0 14px rgba(255, 181, 71, .2);
+}
+html[data-theme="dark"] .dropdown.alerts button.alert-row.is-unread:hover {
+  border-color: #ffb547 !important;
+  background: rgba(249, 115, 22, .2);
+}
+html[data-theme="dark"] .dropdown.alerts .alert-unread-label { color: #ffb547; }
 
 .crm-main { flex: 1; min-height: 0; min-width: 0; max-width: 100%; overflow: auto; }
 .crm-content { padding: 18px 22px 48px; max-width: 1440px; margin: 0 auto; animation: fadein .25s ease; }

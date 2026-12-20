@@ -339,7 +339,7 @@ export function decadeStatutBadge(d: any) {
     payee: { l: "Payée", bg: "var(--green-bg)", c: "var(--green-dark)" },
   };
   const x = m[d.statut] || m.a_declarer;
-  return <Tag bg={x.bg} color={x.c}>{x.l}</Tag>;
+  return <Tag bg={x.bg} color={x.c} className={d.statut === "payee" ? "tag-complete" : ""}>{x.l}</Tag>;
 }
 
 export function ViewComptable_decadeDouane() {
