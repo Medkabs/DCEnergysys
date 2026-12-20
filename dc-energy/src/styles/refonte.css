@@ -974,6 +974,10 @@ html[data-theme="dark"] .decisions-page .decision-alert-row td[data-label="Dossi
 .table-wrap.as-cards a.btn {
   flex: 1 1 8rem; min-width: 0; white-space: normal; height: auto; line-height: 1.25;
 }
+.table-wrap.as-cards .bc-print-actions > .btn {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
 .table-wrap.as-cards td > * { min-width: 0; }
 .table-wrap.as-cards td:empty { display: none; }
 @media (prefers-reduced-motion: reduce) {

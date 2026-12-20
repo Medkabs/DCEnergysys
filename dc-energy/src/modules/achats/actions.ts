@@ -1,6 +1,7 @@
 import { DATA, commit } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
-import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
+import { dbInsert, dbSelect, dbUpdate, nextRefFrais } from "@/lib/db";
+import { fromDbPaiement } from "@/store/mappers";
 import { closeModal, promptDialog, toast } from "@/lib/ui";
 import { prevenirDG } from "@/lib/notifierDG";
 import { uploadAttachment, printHtml } from "@/lib/documents";
@@ -13,6 +14,7 @@ import { recordWorkflowApproval, workflowServerActive } from "@/lib/workflowAppr
 import { canRequestDeletion, submitDeletionRequest } from "@/lib/deletionRequests";
 
 const findDemande = (id: any) => (DATA.demandes || []).find((x: any) => x.id === id);
+const receptionsFactureEnCours = new Set<string>();
 
 export async function supprimerDemandeAchat(id: any) {
   const d = findDemande(id);
@@ -309,30 +311,69 @@ export function imprimerBonCommande(ref: string) {
 export async function achatsReceptionFacture(id: any) {
   const d = findDemande(id);
   if (!d || !d.offreRetenue) return;
-  const montantFacture = d.offreRetenue.montant;
-  const ref = await nextRefFrais("autorisations_paiement", "AP-2026-", DATA.paiements);
-  const newPaiement: any = {
-    id: uid("p"), ref, dossierRef: d.ref, fournisseur: d.offreRetenue.fournisseur, filiale: d.filiale || FILIALE, categorie: d.categorie,
-    montant: montantFacture, statut: "attente_controle_interne", jours: 0, ecart: false, motif: null,
-  };
-  DATA.paiements.push(newPaiement);
-  const prevStatutDemande = d.statut, prevCloturePar = d.cloturePar, prevClotureLe = d.clotureLe;
-  d.statut = "cloture_achat";
-  d.cloturePar = currentPerson(); d.clotureLe = todayISOGuinee();
-  toast(`Facture définitive reçue pour ${d.ref} — autorisation de paiement générée automatiquement, transmise au Contrôle Interne.`);
-  commit();
-  dbUpdate("demandes_achat", d.ref, { statut: d.statut, cloture_par: d.cloturePar, cloture_le: d.clotureLe }).then((ok) => {
-    if (!ok) { d.statut = prevStatutDemande; d.cloturePar = prevCloturePar; d.clotureLe = prevClotureLe; toast(`Échec — la clôture de ${d.ref} n'a pas été enregistrée, réessaie.`); commit(); }
-  });
-  const inserted = await dbInsert("autorisations_paiement", {
-    ref, dossier_ref: d.ref, fournisseur: newPaiement.fournisseur, filiale: newPaiement.filiale, categorie: newPaiement.categorie,
-    montant: newPaiement.montant, statut: "attente_controle_interne", jours: 0, ecart: false,
-  });
-  if (inserted) { newPaiement.id = inserted.id; commit(); }
-  else {
-    DATA.paiements = (DATA.paiements || []).filter((x: any) => x !== newPaiement);
-    toast(`Échec de l'enregistrement de l'autorisation ${ref} — réessaie de soumettre la réception de facture.`);
+  if (d.statut !== "bc_emis") {
+    toast(`${d.ref} n'est plus en attente de réception de facture.`);
+    return;
+  }
+  if (receptionsFactureEnCours.has(d.ref)) {
+    toast(`La réception de facture de ${d.ref} est déjà en cours.`);
+    return;
+  }
+
+  receptionsFactureEnCours.add(d.ref);
+  try {
+    const existing = await dbSelect("autorisations_paiement", { eq: { dossier_ref: d.ref }, limit: 2 });
+    if (existing.error) {
+      console.error(`[autorisations_paiement] failed to check existing payment for ${d.ref}: ${existing.error.message}`);
+      toast(`Impossible de vérifier si une autorisation existe déjà pour ${d.ref}. Réessaie.`);
+      return;
+    }
+
+    const existingRows = existing.data || [];
+    if (existingRows.length > 1) {
+      toast(`Plusieurs autorisations de paiement existent déjà pour ${d.ref}. La demande reste ouverte pour vérification.`);
+      return;
+    }
+
+    let paiement: any = existingRows.length === 1 ? fromDbPaiement(existingRows[0]) : null;
+    if (!paiement) {
+      const ref = await nextRefFrais("autorisations_paiement", "AP-2026-", DATA.paiements);
+      const newPaiement: any = {
+        id: uid("p"), ref, dossierRef: d.ref, fournisseur: d.offreRetenue.fournisseur, filiale: d.filiale || FILIALE, categorie: d.categorie,
+        montant: d.offreRetenue.montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: null,
+      };
+      const inserted = await dbInsert("autorisations_paiement", {
+        ref, dossier_ref: d.ref, fournisseur: newPaiement.fournisseur, filiale: newPaiement.filiale, categorie: newPaiement.categorie,
+        montant: newPaiement.montant, statut: "attente_controle_interne", jours: 0, ecart: 0,
+      });
+      if (!inserted) return;
+      paiement = { ...newPaiement, id: inserted.id };
+    }
+
+    const localIndex = (DATA.paiements || []).findIndex((p: any) => p.dossierRef === d.ref);
+    if (localIndex >= 0) DATA.paiements[localIndex] = paiement;
+    else DATA.paiements.push(paiement);
     commit();
+
+    const cloturePar = currentPerson();
+    const clotureLe = todayISOGuinee();
+    const updated = await dbUpdate("demandes_achat", d.ref, {
+      statut: "cloture_achat",
+      cloture_par: cloturePar,
+      cloture_le: clotureLe,
+    });
+    if (!updated) {
+      toast(`L'autorisation ${paiement.ref} est enregistrée, mais ${d.ref} reste ouvert. Réessaie pour clôturer sans créer une autre autorisation.`);
+      return;
+    }
+
+    d.statut = "cloture_achat";
+    d.cloturePar = cloturePar;
+    d.clotureLe = clotureLe;
+    toast(`Facture définitive reçue pour ${d.ref} — autorisation ${paiement.ref} transmise au Contrôle Interne.`);
+    commit();
+  } finally {
+    receptionsFactureEnCours.delete(d.ref);
   }
 }
 

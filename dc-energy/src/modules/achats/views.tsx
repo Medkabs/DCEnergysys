@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Download, FileText, Paperclip, PlusCircle, Printer, Contact } from "lucide-react";
 import { scoped, useData } from "@/store/data";
-import { currentPerson, go } from "@/store/session";
+import { currentPerson, currentRole, go } from "@/store/session";
 import { openFournisseurAutreModal } from "./transporteurs";
 import { PJ, ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { fmtGNF, fmtM } from "@/lib/format";
@@ -56,15 +56,17 @@ export function receptionActionBtn(d: any): ReactNode {
   return <button className="btn ghost sm" onClick={() => achatsReceptionFacture(d.id)}>Recevoir la facture fournisseur</button>;
 }
 
-export function bcFichierCell(d: any): ReactNode {
+export function bcFichierCell(d: any, canManage = true): ReactNode {
   const uploading = bcUploading === d.id;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
       {d.bcFichier ? <span className="rowsub"><PJ value={d.bcFichier} /></span> : <span className="rowsub" style={{ color: "var(--text-2)" }}>Aucun document</span>}
-      <label className="btn ghost sm" style={{ cursor: "pointer", margin: 0 }}>
-        {uploading ? "Envoi..." : d.bcFichier ? "Remplacer" : "Joindre le BC"}
-        <input type="file" accept={ACCEPT_DOCUMENTS} style={{ display: "none" }} disabled={uploading} onChange={(e) => achatsBcFileChange(d.id, e.target)} />
-      </label>
+      {canManage ? (
+        <label className="btn ghost sm" style={{ cursor: "pointer", margin: 0 }}>
+          {uploading ? "Envoi..." : d.bcFichier ? "Remplacer" : "Joindre le BC"}
+          <input type="file" accept={ACCEPT_DOCUMENTS} style={{ display: "none" }} disabled={uploading} onChange={(e) => achatsBcFileChange(d.id, e.target)} />
+        </label>
+      ) : null}
     </div>
   );
 }
@@ -282,41 +284,80 @@ export function ViewAchats_filtreType({ type }: { type: "local" | "international
 
 export function ViewAchats_bc() {
   const data = useData();
-  const list = scoped(data.demandes || []).filter((d: any) => d.statut === "bc_emis" || d.statut === "cloture_achat");
+  const canManage = ["achats", "administrateur"].includes(currentRole()?.key);
+  const demandes = scoped(data.demandes || []);
+  const list = demandes.filter((d: any) => d.statut === "bc_emis" || d.statut === "cloture_achat");
+  const pendingStatuses = new Set([
+    "attente_achats",
+    "attente_dg",
+    "consultation_fournisseurs",
+    "attente_validation_fournisseur",
+    "attente_validation_dg_fournisseur",
+  ]);
+  const pending = demandes.filter((d: any) => pendingStatuses.has(d.statut));
   return (
-    <Panel title="Bons de commande émis" count={`${list.length} dossiers`}>
-      <TableWrap>
-        <table>
-          <thead><tr><th>Référence</th><th>Dossier</th><th>Filiale</th><th>Date d'émission</th><th>Fournisseur retenu</th><th>Montant</th><th>Document BC</th><th>Statut</th><th></th></tr></thead>
-          <tbody>
-            {list.length === 0 ? <EmptyRow cols={9}>Aucun bon de commande émis pour l'instant.</EmptyRow> : null}
-            {list.map((d: any) => (
-              <tr key={d.id}>
-                <td className="ref">{d.ref}</td>
-                <td>
-                  <div className="rowtitle">{d.titre}</div>
-                  {d.receptionCommentaire ? <div className="rowsub" style={{ marginTop: 4 }}><FileText size={12} /> {d.receptionCommentaire}</div> : null}
-                  {d.receptionBlFichier ? <div className="rowsub" style={{ marginTop: 4 }}><Paperclip size={12} /> BL : <PJ value={d.receptionBlFichier} /></div> : null}
-                </td>
-                <td><span className="tag tag-neutral">{d.filiale || "—"}</span></td>
-                <td className="rowsub">{d.dateCreation || d.dateBesoin || "—"}</td>
-                <td>{d.offreRetenue ? d.offreRetenue.fournisseur : "—"}</td>
-                <td className="amount">{fmtGNF(d.offreRetenue ? d.offreRetenue.montant : d.montant)}</td>
-                <td>
-                  {bcFichierCell(d)}
-                  <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
-                    <button className="btn ghost sm" onClick={() => imprimerBonCommande(d.ref)}>Imprimer le BC</button>
-                    <BtnImprimerEB d={d} label="Imprimer l'expression de besoin" />
-                  </div>
-                </td>
-                <td>{receptionStatutTag(d)}</td>
-                <td>{receptionActionBtn(d)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableWrap>
-    </Panel>
+    <>
+      <Panel title="Bons de commande émis" count={`${list.length} dossiers`}>
+        <TableWrap>
+          <table>
+            <thead><tr><th>Référence</th><th>Dossier</th><th>Filiale</th><th>Date d'émission</th><th>Fournisseur retenu</th><th>Montant</th><th>Document BC</th><th>Statut</th><th></th></tr></thead>
+            <tbody>
+              {list.length === 0 ? <EmptyRow cols={9}>Aucun bon de commande émis pour l'instant.</EmptyRow> : null}
+              {list.map((d: any) => (
+                <tr key={d.id}>
+                  <td className="ref">{d.ref}</td>
+                  <td>
+                    <div className="rowtitle">{d.titre}</div>
+                    {d.receptionCommentaire ? <div className="rowsub" style={{ marginTop: 4 }}><FileText size={12} /> {d.receptionCommentaire}</div> : null}
+                    {d.receptionBlFichier ? <div className="rowsub" style={{ marginTop: 4 }}><Paperclip size={12} /> BL : <PJ value={d.receptionBlFichier} /></div> : null}
+                  </td>
+                  <td><span className="tag tag-neutral">{d.filiale || "—"}</span></td>
+                  <td className="rowsub">{d.dateCreation || d.dateBesoin || "—"}</td>
+                  <td>{d.offreRetenue ? d.offreRetenue.fournisseur : "—"}</td>
+                  <td className="amount">{fmtGNF(d.offreRetenue ? d.offreRetenue.montant : d.montant)}</td>
+                  <td>
+                    {bcFichierCell(d, canManage)}
+                    <div className="bc-print-actions" style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                      <button className="btn ghost sm" onClick={() => imprimerBonCommande(d.ref)}>Imprimer le BC</button>
+                      <BtnImprimerEB d={d} label="Imprimer l'expression de besoin" />
+                    </div>
+                  </td>
+                  <td>{receptionStatutTag(d)}</td>
+                  <td>{canManage ? receptionActionBtn(d) : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Panel>
+      <Panel
+        title="Demandes en cours — BC non émis"
+        count={`${pending.length} dossiers`}
+        sub="Ces demandes attendent une validation ou la sélection du fournisseur avant l'émission du bon de commande."
+      >
+        <TableWrap>
+          <table>
+            <thead><tr><th>Référence</th><th>Dossier</th><th>Filiale</th><th>Fournisseur retenu</th><th>Montant</th><th>Étape actuelle</th></tr></thead>
+            <tbody>
+              {pending.length === 0 ? <EmptyRow cols={6}>Aucune demande en attente d'émission d'un bon de commande.</EmptyRow> : null}
+              {pending.map((d: any) => (
+                <tr key={d.id}>
+                  <td className="ref">{d.ref}</td>
+                  <td>
+                    <div className="rowtitle">{d.titre}</div>
+                    <div className="rowsub">{d.dateCreation || d.dateBesoin || "—"}</div>
+                  </td>
+                  <td><span className="tag tag-neutral">{d.filiale || "—"}</span></td>
+                  <td>{d.offreRetenue ? d.offreRetenue.fournisseur : "—"}</td>
+                  <td className="amount">{fmtGNF(d.offreRetenue ? d.offreRetenue.montant : d.montant)}</td>
+                  <td><span className={`tag ${demandeStatutDetailleClass(d)}`}>{statutLabel(d.statut)}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Panel>
+    </>
   );
 }
 
