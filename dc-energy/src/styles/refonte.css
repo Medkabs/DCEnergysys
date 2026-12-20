@@ -327,11 +327,11 @@ html[data-theme="dark"] .crm-icon.has-alerts .dot { background: #ffb547; }
 .crm-icon.has-unread .dot { background: var(--brand-red); box-shadow: 0 0 0 3px rgba(217, 54, 54, .22); }
 .crm-icon.has-unread-blue,
 .crm-icon.has-unread-blue:hover {
-  color: #3b72b5;
-  border-color: #3b72b5;
-  box-shadow: 0 0 0 3px rgba(59, 114, 181, .14), 0 0 14px rgba(59, 114, 181, .22);
+  color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgba(22, 133, 192, .14), 0 0 14px rgba(22, 133, 192, .22);
 }
-.crm-icon.has-unread-blue .dot { background: #3b72b5; box-shadow: 0 0 0 3px rgba(59, 114, 181, .18); }
+.crm-icon.has-unread-blue .dot { background: var(--brand-blue); box-shadow: 0 0 0 3px rgba(22, 133, 192, .18); }
 .search, html[data-theme="dark"] .search {
   background: var(--card); border: 1px solid var(--card-border);
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
