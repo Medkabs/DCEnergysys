@@ -276,22 +276,34 @@ html[data-theme="dark"] .pill-menu button.on, html[data-theme="dark"] .crm-drawe
 html[data-theme="dark"] .crm-icon .dot, html[data-theme="dark"] .icon-btn .dot {
   background: var(--brand-red); border-color: transparent; font-weight: 600;
 }
-.crm-icon.has-alerts,
-.crm-icon.has-unread {
+.crm-icon.has-alerts {
   color: #f97316;
   border-color: #f97316;
   box-shadow: 0 0 0 3px rgba(249, 115, 22, .18), 0 0 14px rgba(249, 115, 22, .3);
 }
-html[data-theme="dark"] .crm-icon.has-alerts,
-html[data-theme="dark"] .crm-icon.has-unread { color: #ffb547; border-color: #ffb547; }
+html[data-theme="dark"] .crm-icon.has-alerts { color: #ffb547; border-color: #ffb547; }
 .crm-icon.has-alerts:hover { box-shadow: 0 0 0 3px rgba(249, 115, 22, .18), 0 0 14px rgba(249, 115, 22, .3); }
 html[data-theme="dark"] .crm-icon.has-alerts:hover {
   color: #ffb547;
   border-color: #ffb547;
   box-shadow: 0 0 0 3px rgba(255, 181, 71, .2), 0 0 14px rgba(255, 181, 71, .36);
 }
-.crm-icon.has-unread .dot { background: #f97316; box-shadow: 0 0 0 3px rgba(249, 115, 22, .22); }
-html[data-theme="dark"] .crm-icon.has-unread .dot { background: #ffb547; }
+.crm-icon.has-alerts .dot { background: #f97316; box-shadow: 0 0 0 3px rgba(249, 115, 22, .22); }
+html[data-theme="dark"] .crm-icon.has-alerts .dot { background: #ffb547; }
+.crm-icon.has-unread,
+.crm-icon.has-unread:hover {
+  color: var(--brand-red);
+  border-color: var(--brand-red);
+  box-shadow: 0 0 0 3px rgba(217, 54, 54, .18), 0 0 14px rgba(217, 54, 54, .3);
+}
+.crm-icon.has-unread .dot { background: var(--brand-red); box-shadow: 0 0 0 3px rgba(217, 54, 54, .22); }
+.crm-icon.has-unread-blue,
+.crm-icon.has-unread-blue:hover {
+  color: #0000ff;
+  border-color: #0000ff;
+  box-shadow: 0 0 0 3px rgba(0, 0, 255, .16), 0 0 14px rgba(0, 0, 255, .28);
+}
+.crm-icon.has-unread-blue .dot { background: #0000ff; box-shadow: 0 0 0 3px rgba(0, 0, 255, .2); }
 .search, html[data-theme="dark"] .search {
   background: var(--card); border: 1px solid var(--card-border);
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
@@ -1173,6 +1185,7 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
 .appel-alerte { margin: 8px 16px 0; padding: 8px 12px; border-radius: 10px; background: rgba(217,54,54,.14); font-size: 12.5px; }
 .appel-onglets { display: flex; gap: 6px; padding: 8px 16px 0; }
 .appel-onglets button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider); background: transparent; color: inherit; font: inherit; cursor: pointer; font-size: 13px; }
+.appel-notification-badge { min-width: 17px; height: 17px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: #dc2626; color: #fff; font-size: 10px; font-weight: 700; line-height: 1; }
 .appel-onglets button.actif { background: #15803d; border-color: #15803d; color: #fff; }
 .appel-onglets button[data-onglet="reunions"].actif { background: #c2410c; border-color: #c2410c; }
 .appel-onglets button[data-onglet="journal"].actif { background: #7e22ce; border-color: #7e22ce; }

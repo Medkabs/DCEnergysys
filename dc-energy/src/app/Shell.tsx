@@ -671,7 +671,7 @@ function AlertsBell({ direction, hasAttente }: { direction: string; hasAttente: 
     <div className="alerts-anchor" ref={ref}>
       <button
         type="button"
-        className={`crm-icon${unreadCount > 0 ? " has-alerts has-unread" : ""}`}
+        className={`crm-icon${unreadCount > 0 ? " has-alerts" : ""}`}
         title={unreadCount > 0
           ? `${unreadCount} notification${unreadCount > 1 ? "s" : ""} non lue${unreadCount > 1 ? "s" : ""}`
           : pendingCount > 0 ? `${pendingCount} activité${pendingCount > 1 ? "s" : ""} en attente` : "Alertes"}
@@ -852,31 +852,50 @@ export function Shell() {
     }
     let active = true;
     let loading = false;
+    let refreshPending = false;
+    let requestId = 0;
     const refresh = async () => {
-      if (loading) return;
+      if (loading) {
+        refreshPending = true;
+        return;
+      }
       loading = true;
+      const currentRequestId = ++requestId;
       try {
         const count = await compterAppelsManques(profile.id);
-        if (active) setAppelsManques(count);
+        if (active && currentRequestId === requestId) setAppelsManques(count);
       } catch (error) {
         console.error("[missed call badge]", error);
       } finally {
         loading = false;
+        if (active && refreshPending) {
+          refreshPending = false;
+          void refresh();
+        }
       }
     };
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
+    const onAppelLogUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ missedCallsRead?: boolean }>).detail;
+      if (detail?.missedCallsRead) {
+        requestId++;
+        setAppelsManques(0);
+      } else {
+        refreshWhenVisible();
+      }
+    };
     void refresh();
     const interval = setInterval(refreshWhenVisible, 45000);
     window.addEventListener("focus", refreshWhenVisible);
-    window.addEventListener(APPEL_LOG_UPDATED_EVENT, refreshWhenVisible);
+    window.addEventListener(APPEL_LOG_UPDATED_EVENT, onAppelLogUpdated);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       active = false;
       clearInterval(interval);
       window.removeEventListener("focus", refreshWhenVisible);
-      window.removeEventListener(APPEL_LOG_UPDATED_EVENT, refreshWhenVisible);
+      window.removeEventListener(APPEL_LOG_UPDATED_EVENT, onAppelLogUpdated);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [profile?.id]);
@@ -1222,15 +1241,21 @@ export function Shell() {
           <div className={`topnav-tools ${searchOpen ? "searching" : ""}`}>
             <GlobalSearch searchOpen={searchOpen} setSearchOpen={setSearchOpen} />
             <div className="topnav-tools-rest">
-              <button type="button" className="crm-icon" title="Messagerie" onClick={openMessagerieModal}>
+              <button
+                type="button"
+                className={`crm-icon${unread.count > 0 ? " has-unread-blue" : ""}`}
+                title={unread.count > 0 ? `${unread.count} nouveau${unread.count > 1 ? "x" : ""} message${unread.count > 1 ? "s" : ""}` : "Messagerie"}
+                aria-label={unread.count > 0 ? `Messagerie, ${unread.count} message${unread.count > 1 ? "s" : ""} non lu${unread.count > 1 ? "s" : ""}` : "Messagerie"}
+                onClick={openMessagerieModal}
+              >
                 <MessageSquare size={17} />
                 {unread.count > 0 && <span className="dot">{unread.count}</span>}
               </button>
               <button
                 type="button"
                 className={`crm-icon${appelsManques > 0 ? " has-unread" : ""}`}
-                title={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
-                aria-label={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
+                title={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
+                aria-label={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
                 onClick={openAppelsPicker}
               >
                 <Phone size={17} />

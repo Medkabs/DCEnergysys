@@ -413,8 +413,10 @@ function MessagerieModal({ onClose }: { onClose: () => void }) {
     setRenaming(false);
     setMobilePane(pane);
     await chargerMessages(ch);
-    marquerVu(ch);
-    rafraichirBadgeMessagerie();
+    if (pane === "thread") {
+      marquerVu(ch);
+      rafraichirBadgeMessagerie();
+    }
   };
 
   const openPicker = (mode: "dm" | "group") => {

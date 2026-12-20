@@ -10,9 +10,18 @@ export async function compterAppelsManques(profileId: string): Promise<number> {
     .from("appel_logs")
     .select("id", { count: "exact", head: true })
     .eq("callee_profile_id", profileId)
-    .eq("status", "missed");
+    .eq("status", "missed")
+    .is("callee_read_at", null);
   if (error) throw new Error(error.message);
   return count || 0;
+}
+
+export async function marquerAppelsManquesLus(): Promise<void> {
+  const { error } = await sb.rpc("marquer_appels_manques_lus");
+  if (error) throw new Error(error.message);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(APPEL_LOG_UPDATED_EVENT, { detail: { missedCallsRead: true } }));
+  }
 }
 
 export async function chargerJournalAppels(): Promise<AppelLog[]> {

@@ -18,6 +18,7 @@ export type Database = {
         Row: {
           callee_name: string
           callee_profile_id: string
+          callee_read_at: string | null
           caller_name: string
           caller_profile_id: string
           duration_seconds: number
@@ -31,6 +32,7 @@ export type Database = {
         Insert: {
           callee_name: string
           callee_profile_id: string
+          callee_read_at?: string | null
           caller_name: string
           caller_profile_id: string
           duration_seconds?: number
@@ -44,6 +46,7 @@ export type Database = {
         Update: {
           callee_name?: string
           callee_profile_id?: string
+          callee_read_at?: string | null
           caller_name?: string
           caller_profile_id?: string
           duration_seconds?: number
@@ -3105,6 +3108,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      marquer_appels_manques_lus: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       current_app_role: { Args: Record<PropertyKey, never>; Returns: string }
       signaler_paiement_creance: {
         Args: { p_montant: number; p_preuve: string; p_ref: string }

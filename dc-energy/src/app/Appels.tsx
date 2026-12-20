@@ -11,7 +11,13 @@ import {
   type Reunion, type ReunionReponse,
 } from "@/lib/reunions";
 import { makeInitials } from "@/lib/format";
-import { chargerJournalAppels, type AppelLog } from "@/lib/appelLogs";
+import {
+  APPEL_LOG_UPDATED_EVENT,
+  chargerJournalAppels,
+  compterAppelsManques,
+  marquerAppelsManquesLus,
+  type AppelLog,
+} from "@/lib/appelLogs";
 import { DATA, loadProfiles, useData } from "@/store/data";
 import { roleShortLabel } from "@/store/roles";
 import { currentProfile, currentRole } from "@/store/session";
@@ -393,6 +399,8 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
   const [chargementJournal, setChargementJournal] = useState(false);
   const [erreurJournal, setErreurJournal] = useState("");
   const [journal, setJournal] = useState<AppelLog[]>([]);
+  const [appelsManques, setAppelsManques] = useState(0);
+  const [erreurLecture, setErreurLecture] = useState("");
   const [actualisationJournal, setActualisationJournal] = useState(0);
   const [titre, setTitre] = useState("");
   const [debut, setDebut] = useState(() => {
@@ -415,6 +423,38 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
   );
   const reunions = useMemo(() => reunionsAVenir(), [data.reunions, me]);
   useEffect(() => {
+    if (!me) {
+      setAppelsManques(0);
+      return;
+    }
+    let active = true;
+    let requestId = 0;
+    const refresh = async () => {
+      const currentRequestId = ++requestId;
+      try {
+        const count = await compterAppelsManques(me);
+        if (active && currentRequestId === requestId) setAppelsManques(count);
+      } catch (error) {
+        console.error("[missed call tab badge]", error);
+      }
+    };
+    const onUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ missedCallsRead?: boolean }>).detail;
+      if (detail?.missedCallsRead) {
+        requestId++;
+        setAppelsManques(0);
+      } else {
+        void refresh();
+      }
+    };
+    void refresh();
+    window.addEventListener(APPEL_LOG_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(APPEL_LOG_UPDATED_EVENT, onUpdated);
+    };
+  }, [me]);
+  useEffect(() => {
     if (onglet !== "journal") return;
     let active = true;
     setChargementJournal(true);
@@ -431,10 +471,22 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
   const journalAffiche = journal.filter((row) => {
     if (filtreJournal === "recus") return row.callee_profile_id === me;
     if (filtreJournal === "emis") return row.caller_profile_id === me;
-    if (filtreJournal === "manques") return row.status === "missed";
+    if (filtreJournal === "manques") return row.status === "missed" && row.callee_profile_id === me;
     if (filtreJournal === "refuses") return row.status === "declined";
     return true;
   });
+
+  const choisirFiltreJournal = async (filtre: typeof filtreJournal) => {
+    setFiltreJournal(filtre);
+    setErreurLecture("");
+    if (filtre !== "manques" || !me) return;
+    try {
+      await marquerAppelsManquesLus();
+    } catch (error) {
+      console.error("[mark missed calls read]", error);
+      setErreurLecture(error instanceof Error ? error.message : "Les appels manqués n'ont pas pu être marqués comme lus.");
+    }
+  };
 
   const lancer = async (kind: AppelKind) => {
     const cibles = annuaire().filter((p) => sel.includes(p.id)).map((p) => ({ id: p.id, nom: p.nom }));
@@ -488,8 +540,16 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
           <button type="button" data-onglet="reunions" className={onglet === "reunions" ? "actif" : ""} onClick={() => setOnglet("reunions")}>
             <Calendar size={14} /> Réunions
           </button>
-          <button type="button" data-onglet="journal" title="Journal d'appels" className={onglet === "journal" ? "actif" : ""} onClick={() => setOnglet("journal")}>
+          <button
+            type="button"
+            data-onglet="journal"
+            title={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Journal d'appels"}
+            aria-label={appelsManques > 0 ? `Journal, ${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : undefined}
+            className={onglet === "journal" ? "actif" : ""}
+            onClick={() => setOnglet("journal")}
+          >
             <Clock size={14} /> Journal
+            {appelsManques > 0 && <span className="appel-notification-badge" aria-hidden="true">{appelsManques > 99 ? "99+" : appelsManques}</span>}
           </button>
         </div>
         {!appelsSupportes() && <div className="appel-alerte">Ce navigateur ne permet pas les appels (micro / https requis).</div>}
@@ -534,13 +594,17 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
                   data-filtre={filtre}
                   className={filtreJournal === filtre ? "actif" : ""}
                   aria-pressed={filtreJournal === filtre}
-                  onClick={() => setFiltreJournal(filtre)}
+                  aria-label={filtre === "manques" && appelsManques > 0 ? `Manqués, ${appelsManques} appel${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : undefined}
+                  title={filtre === "manques" && appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : undefined}
+                  onClick={() => void choisirFiltreJournal(filtre)}
                 >
                   {label}
+                  {filtre === "manques" && appelsManques > 0 && <span className="appel-notification-badge" aria-hidden="true">{appelsManques > 99 ? "99+" : appelsManques}</span>}
                 </button>
               ))}
             </div>
             <div className="appel-journal" aria-live="polite">
+              {erreurLecture && <div className="msg-empty appel-journal-erreur" role="alert">{erreurLecture}</div>}
               {chargementJournal && <div className="msg-empty">Chargement du journal…</div>}
               {!chargementJournal && erreurJournal && (
                 <div className="msg-empty appel-journal-erreur" role="alert">
