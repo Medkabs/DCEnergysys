@@ -138,7 +138,7 @@ function Tuile({ nom, stream, local, video, etat }: { nom: string; stream: Media
       {!avecImage && <div className="appel-avatar">{makeInitials(nom)}</div>}
       <div className="appel-nom">
         {nom}{local ? " (moi)" : ""}
-        {etat === "connexion" ? " — connexion…" : etat === "echec" ? " — connexion perdue" : ""}
+        {etat === "connexion" ? " — connexion…" : etat === "echec" ? " — connexion impossible" : ""}
       </div>
     </div>
   );
@@ -192,7 +192,8 @@ export function AppelsHost() {
     };
   }, []);
 
-  const sonnerieBloquee = useSonnerie(a.phase === "entrant" || a.phase === "sortant");
+  const sonnerieSortante = a.phase === "sortant" && a.invites.some((i) => !a.reponsesRecues.includes(i.id));
+  const sonnerieBloquee = useSonnerie(a.phase === "entrant" || sonnerieSortante);
   useEffect(() => {
     if (a.phase === "idle") {
       setAjout(false);
@@ -288,7 +289,11 @@ export function AppelsHost() {
         <div>
           <b>{a.titre || "Appel"}</b>
           <div className="appel-sub">
-            {a.phase === "sortant" ? `Appel de ${a.invites.map((i) => i.nom).join(", ")}…` : <Duree debut={a.debut} />}
+            {a.phase === "sortant"
+              ? a.reponsesRecues.length
+                ? `Connexion avec ${a.invites.filter((i) => a.reponsesRecues.includes(i.id)).map((i) => i.nom).join(", ")}…`
+                : `Appel de ${a.invites.map((i) => i.nom).join(", ")}…`
+              : <Duree debut={a.debut} />}
             {tuiles > 2 ? ` · ${tuiles} participants` : ""}
           </div>
         </div>
@@ -317,7 +322,7 @@ export function AppelsHost() {
         {enAttente.map((i) => (
           <div key={i.id} className="appel-tuile attente">
             <div className="appel-avatar">{makeInitials(i.nom)}</div>
-            <div className="appel-nom">{i.nom} — sonnerie…</div>
+            <div className="appel-nom">{i.nom} — {a.reponsesRecues.includes(i.id) ? "connexion…" : "sonnerie…"}</div>
           </div>
         ))}
       </div>

@@ -19,6 +19,7 @@ export type AppelEtat = {
   kind: AppelKind;
   de: { id: string; nom: string } | null;
   invites: { id: string; nom: string }[];
+  reponsesRecues: string[];
   peers: AppelPeer[];
   local: MediaStream | null;
   muet: boolean;
@@ -27,7 +28,7 @@ export type AppelEtat = {
 };
 
 const IDLE: AppelEtat = {
-  phase: "idle", roomId: "", titre: "", kind: "audio", de: null, invites: [], peers: [],
+  phase: "idle", roomId: "", titre: "", kind: "audio", de: null, invites: [], reponsesRecues: [], peers: [],
   local: null, muet: false, camOff: false, debut: null,
 };
 
@@ -56,9 +57,11 @@ const ICE: RTCConfiguration = {
 };
 const DELAI_SONNERIE_MS = 45_000;
 
-type PeerEntry = { pc: RTCPeerConnection; nom: string; pending: RTCIceCandidateInit[]; remote: boolean; chain: Promise<void>; quitte: boolean };
+type PeerEntry = { pc: RTCPeerConnection; nom: string; pending: RTCIceCandidateInit[]; remote: boolean; chain: Promise<void>; quitte: boolean; timeout: ReturnType<typeof setTimeout> };
 const pcs = new Map<string, PeerEntry>();
+const DELAI_CONNEXION_MS = 20_000;
 let room: RealtimeChannel | null = null;
+let roomHelloTimer: ReturnType<typeof setInterval> | null = null;
 let inbox: RealtimeChannel | null = null;
 let moi = { id: "", nom: "" };
 const senders = new Map<string, { ch: RealtimeChannel; ready: Promise<void> }>();
@@ -84,6 +87,7 @@ function programmerExpirationInvitation(id: string, roomId: string) {
       etat.roomId !== roomId
       || (etat.phase !== "sortant" && etat.phase !== "actif")
       || pairsConnectes.has(id)
+      || etat.reponsesRecues.includes(id)
       || !etat.invites.some((invite) => invite.id === id)
     ) return;
 
@@ -126,6 +130,17 @@ export function installerAppels(id: string, nom: string) {
   inbox = sb.channel(`appel-inbox:${id}`, { config: { broadcast: { self: false } } });
   inbox
     .on("broadcast", { event: "invite" }, ({ payload }) => recevoirInvitation(payload))
+    .on("broadcast", { event: "accept" }, ({ payload }) => {
+      const id = payload?.id;
+      if (
+        etat.phase !== "sortant"
+        || etat.roomId !== payload?.roomId
+        || !etat.invites.some((invite) => invite.id === id)
+        || etat.reponsesRecues.includes(id)
+      ) return;
+      annulerExpirationInvitation(id);
+      set({ reponsesRecues: [...etat.reponsesRecues, id] });
+    })
     .on("broadcast", { event: "cancel" }, ({ payload }) => {
       if (
         etat.roomId === payload?.roomId
@@ -216,12 +231,28 @@ async function capturer(kind: AppelKind): Promise<{ stream: MediaStream; kind: A
 
 /* Salle ----------------------------------------------------------------- */
 function entrerSalle(roomId: string) {
+  if (roomHelloTimer) clearInterval(roomHelloTimer);
   room = sb.channel(`appel-room:${roomId}`, { config: { broadcast: { self: false } } });
-  room
+  const currentRoom = room;
+  const annoncerPresence = () => {
+    if (room !== currentRoom || etat.roomId !== roomId || etat.phase === "idle") {
+      if (roomHelloTimer) clearInterval(roomHelloTimer);
+      roomHelloTimer = null;
+      return;
+    }
+    const autres = etat.invites.filter((invite) => invite.id !== moi.id);
+    if (autres.every((invite) => pairsConnectes.has(invite.id))) {
+      if (roomHelloTimer) clearInterval(roomHelloTimer);
+      roomHelloTimer = null;
+      return;
+    }
+    void currentRoom.send({ type: "broadcast", event: "hello", payload: { id: moi.id, nom: moi.nom } });
+  };
+  currentRoom
     .on("broadcast", { event: "hello" }, ({ payload }) => {
       if (!payload?.id || payload.id === moi.id) return;
       // Les présents répondent au nouvel arrivant, puis chacun applique la même règle d'offre.
-      void room?.send({ type: "broadcast", event: "present", payload: { id: moi.id, nom: moi.nom, to: payload.id } });
+      void currentRoom.send({ type: "broadcast", event: "present", payload: { id: moi.id, nom: moi.nom, to: payload.id } });
       considerer(payload.id, payload.nom);
     })
     .on("broadcast", { event: "present" }, ({ payload }) => {
@@ -232,7 +263,10 @@ function entrerSalle(roomId: string) {
     })
     .on("broadcast", { event: "bye" }, ({ payload }) => retirerPeer(payload?.id))
     .subscribe((s) => {
-      if (s === "SUBSCRIBED") void room?.send({ type: "broadcast", event: "hello", payload: { id: moi.id, nom: moi.nom } });
+      if (s === "SUBSCRIBED") {
+        annoncerPresence();
+        roomHelloTimer = setInterval(annoncerPresence, 2500);
+      }
     });
 }
 
@@ -252,7 +286,14 @@ function creerPeer(id: string, nom: string): PeerEntry {
   const deja = pcs.get(id);
   if (deja) return deja;
   const pc = new RTCPeerConnection(ICE);
-  const entry: PeerEntry = { pc, nom, pending: [], remote: false, chain: Promise.resolve(), quitte: false };
+  const entry: PeerEntry = {
+    pc, nom, pending: [], remote: false, chain: Promise.resolve(), quitte: false,
+    timeout: setTimeout(() => {
+      if (pc.connectionState === "connected" || pc.connectionState === "closed") return;
+      majPeer(id, nom, { etat: "echec" });
+      toast(`Connexion impossible avec ${nom}. Vérifiez le réseau ou la configuration TURN.`);
+    }, DELAI_CONNEXION_MS),
+  };
   pcs.set(id, entry);
   etat.local?.getTracks().forEach((t) => pc.addTrack(t, etat.local!));
   pc.onicecandidate = (e) => { if (e.candidate) envoyerSignal(id, { candidate: e.candidate.toJSON() }); };
@@ -261,6 +302,7 @@ function creerPeer(id: string, nom: string): PeerEntry {
   };
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === "connected") {
+      clearTimeout(entry.timeout);
       aDejaEuUnPair = true;
       pairsConnectes.add(id);
       annulerExpirationInvitation(id);
@@ -276,8 +318,11 @@ function creerPeer(id: string, nom: string): PeerEntry {
         set({ phase: "actif", debut: Date.now() });
       }
     } else if (pc.connectionState === "failed") {
+      clearTimeout(entry.timeout);
       majPeer(id, nom, { etat: "echec" });
+      toast(`Connexion impossible avec ${nom}. Vérifiez le réseau ou la configuration TURN.`);
     } else if (pc.connectionState === "closed") {
+      clearTimeout(entry.timeout);
       retirerPeer(id);
     }
   };
@@ -329,7 +374,11 @@ async function recevoirSignal(from: string, nom: string, data: any) {
 function retirerPeer(id?: string) {
   if (!id) return;
   const e = pcs.get(id);
-  if (e) { e.quitte = true; try { e.pc.close(); } catch { /* déjà fermé */ } }
+  if (e) {
+    e.quitte = true;
+    clearTimeout(e.timeout);
+    try { e.pc.close(); } catch { /* déjà fermé */ }
+  }
   pcs.delete(id);
   const nom = etat.peers.find((p) => p.id === id)?.nom;
   set({ peers: etat.peers.filter((p) => p.id !== id) });
@@ -457,6 +506,9 @@ export async function accepterAppel() {
   if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
   aDejaEuUnPair = false;
   set({ phase: "actif", kind: cap.kind, local: cap.stream, debut: Date.now() });
+  if (etat.de?.id) {
+    void envoyerInbox(etat.de.id, "accept", { roomId, id: moi.id, nom: moi.nom });
+  }
   entrerSalle(roomId);
 }
 
@@ -522,9 +574,14 @@ export async function terminerAppel() {
 function reinitialiser() {
   if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
   timeoutSonnerie = null;
+  if (roomHelloTimer) clearInterval(roomHelloTimer);
+  roomHelloTimer = null;
   expirationsInvitations.forEach(({ timeout }) => clearTimeout(timeout));
   expirationsInvitations.clear();
-  pcs.forEach((e) => { try { e.pc.close(); } catch { /* déjà fermé */ } });
+  pcs.forEach((e) => {
+    clearTimeout(e.timeout);
+    try { e.pc.close(); } catch { /* déjà fermé */ }
+  });
   pcs.clear();
   etat.local?.getTracks().forEach((t) => t.stop());
   if (room) void sb.removeChannel(room);
