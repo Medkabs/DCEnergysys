@@ -3176,6 +3176,21 @@ export type Database = {
         }
         Returns: Json
       }
+      creer_facture_transport_atomique: {
+        Args: {
+          p_autorisation: Json
+          p_facture: Json
+        }
+        Returns: Json
+      }
+      creer_facture_transport_consolidee: {
+        Args: {
+          p_autorisation: Json
+          p_bls: Json
+          p_facture: Json
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

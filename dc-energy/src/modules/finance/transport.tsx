@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, Printer } from "lucide-react";
 import { DATA, commit, refreshFournisseursTransport, useData, scoped } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
-import { dbInsert, dbUpdate, nextRefFrais } from "@/lib/db";
+import { dbInsert, dbUpdate, nextRefFrais, sb } from "@/lib/db";
 import { toast, openModal, closeModal, Modal, openErrorBanner } from "@/lib/ui";
 import { imprimerFactureTransport } from "@/modules/achats/facturesTransport";
 import { fmtGNF, fmtGNF2, uid, todayISOGuinee } from "@/lib/format";
@@ -27,6 +27,7 @@ const prixBoxStyle = (marginBottom: number) => ({
 /* BL éligibles à la facturation transport                                  */
 /* ---------------------------------------------------------------------- */
 export const ftSelectedKeys = new Set<string>();
+let ftSubmitting = false;
 
 export function ftEligibleRows(): { c: any; ct: any; idx: number; key: string }[] {
   const rows: any[] = [];
@@ -70,7 +71,7 @@ export function ViewComptable_facturesTransport() {
                     <td className="ref">{ct.ref}</td>
                     <td className="rowsub">{c.ref}</td>
                     <td className="rowtitle">{c.client}</td>
-                    <td className="amount">{Number(ct.quantite).toLocaleString("fr-FR")} L</td>
+                    <td className="amount">{Number(ct.quantiteLivree ?? ct.quantite).toLocaleString("fr-FR")} L</td>
                     <td>{ct.dateLivraison || "—"}</td>
                     <td>
                       {echeance ? <Tag {...TONES.red}>Échéance dépassée ({ct.joursLivraison}j)</Tag> : <span className="tag tag-neutral">Dans les délais</span>}
@@ -178,7 +179,11 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
   const depots = [...new Set((DATA.tarifsTransport || []).map((t: any) => t.depotOrigine))] as string[];
   const destinationsForDepot = (DATA.tarifsTransport || []).filter((t: any) => t.depotOrigine === s.depot);
   const prixLitre = ftCurrentPrixLitre(s);
-  const totalLitres = selection.reduce((sum, r) => sum + (parseInt(r.ct.quantite, 10) || 0), 0);
+  const totalLitres = selection.reduce(
+    (sum, r) =>
+      sum + Number(r.ct.quantiteLivree ?? r.ct.quantite ?? 0),
+    0
+  );
   const montantTotal = prixLitre != null ? Math.round(prixLitre * totalLitres) : null;
   const nonConformes = selection.filter((r) => r.ct.destinationLivree && !r.ct.destinationConforme);
   const canSubmit = prixLitre != null && s.transporteurId && s.facturePhysique && s.blPhysique;
@@ -193,7 +198,7 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
     >
       <div style={{ maxHeight: 130, overflowY: "auto", border: "1px solid var(--gray-100)", borderRadius: 8, padding: "8px 10px", marginBottom: 14 }}>
         {selection.map((r) => (
-          <div key={r.key} className="stat-row" style={{ padding: "5px 0" }}><span>{r.ct.ref} — {r.c.client}</span><span className="v">{Number(r.ct.quantite).toLocaleString("fr-FR")} L</span></div>
+          <div key={r.key} className="stat-row" style={{ padding: "5px 0" }}><span>{r.ct.ref} — {r.c.client}</span><span className="v">{Number(r.ct.quantiteLivree ?? r.ct.quantite).toLocaleString("fr-FR")} L</span></div>
         ))}
       </div>
 
@@ -241,7 +246,7 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
         <span>Prix / litre</span><span>{prixLitre != null ? fmtGNF2(prixLitre) : "—"}</span>
       </div>
       <div className="cit" style={prixBoxStyle(16)}>
-        <span>Montant total ({totalLitres.toLocaleString("fr-FR")} L, {selection.length} facture{selection.length > 1 ? "s" : ""})</span>
+        <span>Montant total ({totalLitres.toLocaleString("fr-FR")} L, {selection.length} BL)</span>
         <span>{montantTotal != null ? fmtGNF(montantTotal) : "—"}</span>
       </div>
       {nonConformes.length > 0 ? (
@@ -368,7 +373,10 @@ export async function apManuelSubmit() {
   const s = apManuel;
   if (!s) return;
   const transporteur = findFournisseurTransport(s.transporteurId);
-  if (!transporteur) { toast("Merci de choisir un transporteur à payer."); return; }
+  if (!transporteur) {
+    toast("Merci de choisir un transporteur à payer.");
+    return;
+  }
   if (!transporteurEstActif(transporteur)) { toast(`${transporteur.nom} est bloqué (quitus fiscal expiré) — impossible de le payer.`); return; }
   const montant = parseInt(String(s.montant).replace(/\D/g, ""), 10) || 0;
   if (montant <= 0) { toast("Merci de saisir un montant."); return; }
@@ -421,7 +429,7 @@ function APTransportFormModal({ selection, montantTotal }: { selection: any[]; m
       footer={<>
         <button className="btn ghost" onClick={() => { closeModal(); openFactureTransportModal(); }}>Retour</button>
         <AsyncButton className="btn gold" disabled={!complet} busyLabel="Enregistrement en cours..." onClick={() => factureTransportSubmit(selection, f)}>
-          Émettre {selection.length > 1 ? `(${selection.length} factures)` : ""}
+          Émettre une facture{selection.length > 1 ? ` (${selection.length} BL)` : ""}
         </AsyncButton>
       </>}
     >
@@ -442,80 +450,293 @@ export function openAPTransportFormModal(selection: any[], montantTotal: number 
   openModal(<APTransportFormModal selection={selection} montantTotal={montantTotal} />);
 }
 
-export async function factureTransportSubmit(selection: any[], apForm: any) {
-  const s = ftState;
-  if (!s) return;
-  const prixLitre = s.mode === "destination"
-    ? ((DATA.tarifsTransport || []).find((x: any) => x.depotOrigine === s.depot && x.destination === s.destination) || {}).prix
-    : ((DATA.forfaitsCategories || []).find((x: any) => x.categorie === s.forfaitCat) || {}).prix;
-  if (prixLitre == null) { toast("Merci de choisir un tarif."); return; }
-  const transporteur = findFournisseurTransport(s.transporteurId);
-  if (!transporteur) { toast("Merci de choisir un transporteur à payer."); return; }
-  if (!transporteurEstActif(transporteur)) { toast(`${transporteur.nom} est bloqué (quitus fiscal expiré) — impossible de le payer.`); return; }
-  if (!apForm || !apForm.numeroFacture || !apForm.dateEmission || !apForm.modalitePaiement || !apForm.beneficiaireAdresse || !apForm.motif) { toast("Merci de compléter l'autorisation de paiement."); return; }
-  const categorie = s.categorie;
-  const nom = nomTransporteur(transporteur);
-  const emisPar = currentPerson();
+export async function factureTransportSubmit(
+  selection: any[],
+  apForm: any
+) {
+  if (ftSubmitting) {
+    toast("Enregistrement déjà en cours. Merci de patienter.");
+    return;
+  }
 
-  const refs: string[] = [];
-  let echecEnregistrement = false;
-  for (const { c, ct } of selection) {
-    const quantite = parseInt(ct.quantite, 10) || 0;
-    const montant = Math.round(prixLitre * quantite);
-    const ref = await nextRefFrais("factures_transport", "FT-2026-", DATA.facturesTransport);
-    const destination = s.mode === "destination" ? s.destination : s.forfaitCat;
-    const blRefOfficiel = ct.numeroBLReel || ct.ref;
-    const newFT: any = { ref, blRef: blRefOfficiel, client: c.client, transporteur: nom, montant, categorie, destination, quantite, prixLitre, filiale: FILIALE };
+  ftSubmitting = true;
+
+  try {
+    const s = ftState;
+    if (!s) return;
+
+    if (!selection?.length) {
+      toast("Sélectionnez au moins un BL à facturer.");
+      return;
+    }
+
+    const prixLitre = ftCurrentPrixLitre(s);
+
+    if (prixLitre == null || prixLitre <= 0) {
+      toast("Merci de choisir un tarif valide.");
+      return;
+    }
+
+    const transporteur = findFournisseurTransport(s.transporteurId);
+
+    if (!transporteur) {
+      toast("Merci de choisir un transporteur à payer.");
+      return;
+    }
+
+    if (!transporteurEstActif(transporteur)) {
+      toast(
+        `${transporteur.nom} est bloqué (quitus fiscal expiré) — impossible de le payer.`
+      );
+      return;
+    }
+
+    if (
+      !apForm ||
+      !apForm.numeroFacture ||
+      !apForm.dateEmission ||
+      !apForm.modalitePaiement ||
+      !apForm.beneficiaireAdresse ||
+      !apForm.motif
+    ) {
+      toast("Merci de compléter l'autorisation de paiement.");
+      return;
+    }
+
+    const nom = nomTransporteur(transporteur);
+    const categorie = s.categorie;
+    const emisPar = currentPerson();
+
+    // Prepare and validate every selected BL.
+    const bls = selection.map(({ c, ct }: any) => {
+      if (!c?.id || !ct?.ref) {
+        throw new Error(
+          "Une commande ou une référence interne de BL est manquante."
+        );
+      }
+
+      if (ct.factureTransportRef) {
+        throw new Error(
+          `Le BL ${ct.numeroBLReel || ct.ref} est déjà lié à la facture ${ct.factureTransportRef}.`
+        );
+      }
+
+      const quantite = Number(
+        ct.quantiteLivree ?? ct.quantite ?? 0
+      );
+
+      if (!Number.isFinite(quantite) || quantite <= 0) {
+        throw new Error(
+          `Quantité livrée invalide pour le BL ${ct.ref}.`
+        );
+      }
+
+      return {
+        c,
+        ct,
+        payload: {
+          commande_id: c.id,
+          bl_interne_ref: ct.ref,
+          bl_ref: ct.numeroBLReel || ct.ref,
+          quantite,
+        },
+      };
+    });
+
+    // Do not allow the same official BL twice in one selection.
+    const officialRefs = bls.map((x) => x.payload.bl_ref);
+
+    if (new Set(officialRefs).size !== officialRefs.length) {
+      throw new Error(
+        "La sélection contient plusieurs fois le même numéro de BL."
+      );
+    }
+
+    const totalLitres = bls.reduce(
+      (sum, item) => sum + item.payload.quantite,
+      0
+    );
+
+    const montantTotal = Math.round(prixLitre * totalLitres);
+
+    if (montantTotal <= 0) {
+      throw new Error("Le montant total de la facture est invalide.");
+    }
+
+    // One invoice reference and one payment reference for the whole selection.
+    const ref = await nextRefFrais(
+      "factures_transport",
+      "FT-2026-",
+      DATA.facturesTransport
+    );
+
+    const apRef = await nextRefFrais(
+      "autorisations_paiement",
+      "AP-2026-",
+      DATA.paiements
+    );
+
+    const destination =
+      s.mode === "destination" ? s.destination : s.forfaitCat;
+
+    const blRefs = officialRefs
+      .slice()
+      .sort()
+      .join(" + ");
+
+    const clients = [
+      ...new Set(
+        bls
+          .map((x) => x.c.client)
+          .filter(Boolean)
+      ),
+    ];
+
+    const client = clients.join(" + ");
 
     const piecesJointes = [
-      { nom: "Facture transporteur (physique)", fichier: s.facturePhysique },
-      { nom: "BL transporteur (physique)", fichier: s.blPhysique },
-      { nom: "Facture transport (système)", fichier: `facture_systeme_${ref}.pdf` },
+      {
+        nom: "Facture transporteur (physique)",
+        fichier: s.facturePhysique,
+      },
+      {
+        nom: "BL transporteur (physique)",
+        fichier: s.blPhysique,
+      },
+      {
+        nom: "Facture transport (système)",
+        fichier: `facture_systeme_${ref}.pdf`,
+      },
     ];
-    const apRef = await nextRefFrais("autorisations_paiement", "AP-2026-", DATA.paiements);
-    const newAP: any = {
-      id: uid("p"), ref: apRef, dossierRef: ref, fournisseur: nom, filiale: FILIALE, categorie,
-      montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: apForm.motif, piecesJointes,
-      numeroFacture: apForm.numeroFacture, dateEmission: apForm.dateEmission, modalitePaiement: apForm.modalitePaiement,
-      beneficiaireAdresse: apForm.beneficiaireAdresse, emisPar,
+
+    const facturePayload = {
+      ref,
+      bl_ref: blRefs,
+      client,
+      transporteur: nom,
+      montant: montantTotal,
+      categorie,
+      destination,
+      quantite: totalLitres,
+      prix_litre: prixLitre,
+      filiale: FILIALE,
     };
 
-    const ftInserted = await dbInsert("factures_transport", { ref, bl_ref: blRefOfficiel, client: c.client, transporteur: nom, montant, categorie, destination, quantite, prix_litre: prixLitre, filiale: FILIALE });
-    const apInserted = await dbInsert("autorisations_paiement", {
-      ref: apRef, dossier_ref: ref, fournisseur: nom, filiale: FILIALE, categorie,
-      montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: apForm.motif, pieces_jointes: piecesJointes,
-      numero_facture: apForm.numeroFacture, date_emission: apForm.dateEmission, modalite_paiement: apForm.modalitePaiement,
-      beneficiaire_adresse: apForm.beneficiaireAdresse, emis_par: emisPar,
-    });
-    if (!ftInserted || !apInserted) {
-      echecEnregistrement = true;
-      continue;
-    }
-    newFT.id = ftInserted.id;
-    newAP.id = apInserted.id;
+    const autorisationPayload = {
+      ref: apRef,
+      dossier_ref: ref,
+      fournisseur: nom,
+      filiale: FILIALE,
+      categorie,
+      montant: montantTotal,
+      statut: "attente_controle_interne",
+      jours: 0,
+      ecart: 0,
+      motif: apForm.motif,
+      pieces_jointes: piecesJointes,
+      numero_facture: apForm.numeroFacture,
+      date_emission: apForm.dateEmission,
+      modalite_paiement: apForm.modalitePaiement,
+      beneficiaire_adresse: apForm.beneficiaireAdresse,
+      emis_par: emisPar,
+    };
 
-    DATA.facturesTransport = DATA.facturesTransport || [];
-    DATA.facturesTransport.push(newFT);
-    DATA.paiements.push(newAP);
-    const prevFactureTransportRef = ct.factureTransportRef;
-    ct.factureTransportRef = ref;
-    refs.push(ref);
-    dbUpdate("commandes_clients", c.ref, { citernes: c.citernes }).then((ok) => {
-      if (!ok) {
-        ct.factureTransportRef = prevFactureTransportRef;
-        toast(`Échec de la liaison de la facture ${ref} au BL ${ct.ref} — rien n'a été sauvegardé pour ce lien, réessaie.`);
-        commit();
+    // One atomic transaction for the invoice, payment authorization
+    // and links to every selected BL across all customer orders.
+    const { data, error } = await sb.rpc(
+      "creer_facture_transport_consolidee",
+      {
+        p_facture: facturePayload,
+        p_autorisation: autorisationPayload,
+        p_bls: bls.map((x) => x.payload),
       }
-    });
-  }
+    );
 
-  if (refs.length > 0 || !echecEnregistrement) closeModal();
-  if (echecEnregistrement) {
-    openErrorBanner(`Échec de l'enregistrement sur la base pour ${selection.length - refs.length} facture(s) sur ${selection.length}. Rien n'a été validé pour ces dossiers — ouvrez la console du navigateur (F12) pour voir le message d'erreur exact de Supabase, ou vérifiez les policies RLS sur "factures_transport" et "autorisations_paiement".`);
-  }
-  if (refs.length > 0) {
+    if (error) {
+      console.error(
+        "[factureTransportSubmit] Consolidated invoice failed:",
+        error
+      );
+
+      openErrorBanner(
+        `Facturation impossible : ${error.message || "erreur Supabase"}. Aucun BL de cette sélection n'a été facturé.`
+      );
+      return;
+    }
+
+    if (!data?.facture || !data?.autorisation) {
+      console.error(
+        "[factureTransportSubmit] Invalid RPC response:",
+        data
+      );
+
+      openErrorBanner(
+        "La base n'a pas retourné la facture et son autorisation. Vérifiez les données avant de recommencer."
+      );
+      return;
+    }
+
+    const ftInserted = data.facture;
+    const apInserted = data.autorisation;
+
+    // Update the local application state only after database success.
+    DATA.facturesTransport = DATA.facturesTransport || [];
+    DATA.paiements = DATA.paiements || [];
+
+    DATA.facturesTransport.push({
+      id: ftInserted.id,
+      ref: ftInserted.ref,
+      blRef: ftInserted.bl_ref,
+      client: ftInserted.client,
+      transporteur: ftInserted.transporteur,
+      montant: Number(ftInserted.montant),
+      categorie: ftInserted.categorie,
+      destination: ftInserted.destination,
+      quantite: Number(ftInserted.quantite),
+      prixLitre: Number(ftInserted.prix_litre),
+      filiale: ftInserted.filiale,
+    });
+
+    DATA.paiements.push({
+      id: apInserted.id,
+      ref: apInserted.ref,
+      dossierRef: apInserted.dossier_ref,
+      fournisseur: apInserted.fournisseur,
+      filiale: apInserted.filiale,
+      categorie: apInserted.categorie,
+      montant: Number(apInserted.montant),
+      statut: apInserted.statut,
+      jours: apInserted.jours,
+      ecart: apInserted.ecart,
+      motif: apInserted.motif,
+      piecesJointes: apInserted.pieces_jointes,
+      numeroFacture: apInserted.numero_facture,
+      dateEmission: apInserted.date_emission,
+      modalitePaiement: apInserted.modalite_paiement,
+      beneficiaireAdresse: apInserted.beneficiaire_adresse,
+      emisPar: apInserted.emis_par,
+    });
+
+    // All selected BLs now share the same invoice reference.
+    for (const item of bls) {
+      item.ct.factureTransportRef = ref;
+    }
+
     ftSelectedKeys.clear();
-    toast(`${refs.length} facture${refs.length > 1 ? "s" : ""} transport émise${refs.length > 1 ? "s" : ""} et confirmée${refs.length > 1 ? "s" : ""} en base — autorisation${refs.length > 1 ? "s" : ""} de paiement transmise${refs.length > 1 ? "s" : ""} directement au Contrôle Interne.`);
+    closeModal();
+
+    toast(
+      `${bls.length} BL consolidé(s) dans une seule facture ${ref} de ${montantTotal.toLocaleString("fr-FR")} GNF. Une seule autorisation ${apRef} a été créée.`
+    );
+
+    commit();
+  } catch (error: any) {
+    console.error("[factureTransportSubmit]", error);
+
+    openErrorBanner(
+      error?.message || "Une erreur est survenue pendant la facturation."
+    );
+  } finally {
+    ftSubmitting = false;
   }
-  commit();
 }

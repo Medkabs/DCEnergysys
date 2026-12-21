@@ -345,7 +345,7 @@ export async function loadAll(): Promise<boolean> {
   const [g, ch, ft, tt, fc, ct, frt] = await Promise.all([
     load("gapd_dossiers"),
     load("charges_financieres"),
-    load("factures_transport"),
+    load("factures_transport", "created_at", false),
     canLoadTransportTariffs
       ? load("tarifs_transport", "depot_origine")
       : Promise.resolve(null),
