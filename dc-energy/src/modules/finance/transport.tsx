@@ -640,7 +640,6 @@ export async function factureTransportSubmit(
       return;
     }
 
-    const categorie = s.categorie;
     const emisPar = currentPerson();
 
     // Prepare and validate every selected BL.
@@ -739,18 +738,28 @@ export async function factureTransportSubmit(
       throw new Error("Le montant total de la facture est invalide.");
     }
 
-    // One invoice reference and one payment reference for the whole selection.
-    const ref = await nextRefFrais(
-      "factures_transport",
-      "FT-2026-",
-      DATA.facturesTransport
+    const { data: refsData, error: refsError } = await sb.rpc(
+      "reserver_refs_facture_transport"
     );
 
-    const apRef = await nextRefFrais(
-      "autorisations_paiement",
-      "AP-2026-",
-      DATA.paiements
-    );
+    if (
+      refsError ||
+      !refsData?.facture_ref ||
+      !refsData?.autorisation_ref
+    ) {
+      console.error(
+        "[factureTransportSubmit] Réservation références:",
+        refsError
+      );
+
+      throw new Error(
+        refsError?.message ||
+        "Impossible de réserver les références de facturation transport."
+      );
+    }
+
+    const ref: string = refsData.facture_ref;
+    const apRef: string = refsData.autorisation_ref;
 
     const destination =
       s.mode === "destination" ? s.destination : s.forfaitCat;
@@ -776,7 +785,7 @@ export async function factureTransportSubmit(
       client,
       transporteur: nom,
       montant: montantTotal,
-      categorie,
+      categorie: "transport",
       destination,
       depot_origine: s.depot || null,
       quantite: totalLitres,
@@ -830,7 +839,7 @@ export async function factureTransportSubmit(
       dossier_ref: ref,
       fournisseur: nom,
       filiale: FILIALE,
-      categorie,
+      categorie: "transport",
       montant: montantTotal,
       statut: "attente_controle_interne",
       jours: 0,
