@@ -2012,18 +2012,40 @@ html[data-theme="dark"] .crm-client-av {
 @media (max-width: 560px) {
   .crm-top {
     flex-wrap: wrap;
-    row-gap: 6px;
+    align-items: flex-start;
+    gap: 8px;
+    row-gap: 14px;
+    position: relative;
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
-  .topnav-tools {
+  .topnav-tools,
+  .topnav-tools-rest { display: contents; }
+  .crm-nav-scroll > .crm-more { display: none; }
+  .crm-top .topnav-tools {
+    display: flex;
     flex: 1 1 100%;
     width: 100%;
+    min-width: 0;
     margin-left: 0;
-    justify-content: flex-end;
+    justify-content: flex-start;
+    flex-direction: row-reverse;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    overflow: visible;
+    gap: 8px;
+  }
+  .crm-top .crm-user {
+    position: absolute;
+    top: max(10px, env(safe-area-inset-top, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
   }
   .crm-top .topnav-tools.searching {
+    display: flex;
     flex: 1 1 100%;
     width: 100%;
+    min-width: 0;
     margin-left: 0;
+    overflow: visible;
   }
 }
 
@@ -2075,9 +2097,6 @@ html[data-theme="dark"] .crm-client-av {
   }
 }
 
-@media (max-width: 380px) {
-  .topnav-tools-rest .crm-icon-theme { display: none; }
-}
 
 .crm-role-dashboard .crm-role-meta {
   margin-top: 10px;
