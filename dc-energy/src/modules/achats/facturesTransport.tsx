@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { DATA, commit, useData, scoped } from "@/store/data";
 import { currentPerson } from "@/store/session";
-import { dbInsert, nextRefFrais } from "@/lib/db";
+import { sb } from "@/lib/db";
 import { Modal, closeModal, openModal, toast } from "@/lib/ui";
 import { printHtml } from "@/lib/documents";
-import { escapeHtml, fmtGNF, fmtGNF2, uid } from "@/lib/format";
+import { escapeHtml, fmtGNF, fmtGNF2 } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
 import { statutLabel } from "@/lib/statuts";
 import { EmptyRow, FileDrop, Panel, TableWrap } from "@/components/kit";
@@ -54,35 +54,97 @@ function TransmettrePaiementTransportModal({ factureRef }: { factureRef: string 
   const f = (DATA.facturesTransport || []).find((x: any) => x.ref === factureRef);
   const [facturePhysique, setFacturePhysique] = useState("");
   const [saving, setSaving] = useState(false);
+  const transmissionLock = useRef(false);
   if (!f) return null;
 
   const transmettre = async () => {
-    if (!facturePhysique) { toast("La facture du transporteur est obligatoire."); return; }
-    if (paiementDeFacture(f.ref)) { toast(`${f.ref} est déjà transmise pour paiement.`); closeModal(); return; }
+    if (saving || transmissionLock.current) return;
+    transmissionLock.current = true;
     setSaving(true);
-    const apRef = await nextRefFrais("autorisations_paiement", "AP-2026-", DATA.paiements);
-    const piecesJointes = [{ nom: "Facture transporteur", fichier: facturePhysique }];
-    const newAP: any = {
-      id: uid("p"), ref: apRef, dossierRef: f.ref, fournisseur: f.transporteur || "Transporteur", filiale: f.filiale || FILIALE,
-      categorie: f.categorie || "transport", montant: f.montant, statut: "attente_controle_interne", jours: 0, ecart: 0,
-      motif: `Règlement facture transport ${f.ref} — BL ${f.blRef || "—"}`, piecesJointes, emisPar: currentPerson(),
-    };
-    const inserted = await dbInsert("autorisations_paiement", {
-      ref: apRef, dossier_ref: f.ref, fournisseur: newAP.fournisseur, filiale: newAP.filiale, categorie: newAP.categorie,
-      montant: newAP.montant, statut: "attente_controle_interne", jours: 0, ecart: 0, motif: newAP.motif,
-      pieces_jointes: piecesJointes, emis_par: newAP.emisPar,
-    });
-    setSaving(false);
-    if (!inserted) {
+    let closeAfterSubmit = false;
+
+    try {
+      if (!facturePhysique) {
+        toast("La facture du transporteur est obligatoire.");
+        return;
+      }
+
+      if (paiementDeFacture(f.ref)) {
+        toast(`${f.ref} est déjà transmise pour paiement.`);
+        closeAfterSubmit = true;
+        return;
+      }
+
+      const piecesJointes = [
+        { nom: "Facture transporteur", fichier: facturePhysique },
+      ];
+      const { data, error } = await sb.rpc(
+        "creer_autorisation_paiement_transport_atomique",
+        {
+          p_autorisation: {
+            dossier_ref: f.ref,
+            fournisseur: f.transporteur || "Transporteur",
+            filiale: f.filiale || FILIALE,
+            categorie: f.categorie || "transport",
+            montant: f.montant,
+            motif: `Règlement facture transport ${f.ref} — BL ${f.blRef || "—"}`,
+            pieces_jointes: piecesJointes,
+            emis_par: currentPerson(),
+          },
+        }
+      );
+
+      if (error) {
+        console.error("[transmettreFactureTransport]", error);
+        toast(`Échec de la transmission de ${f.ref} pour paiement : ${error.message}`);
+        return;
+      }
+
+      const saved = data?.autorisation;
+      if (!saved?.id || !saved?.ref) {
+        console.error("[transmettreFactureTransport] Invalid RPC response:", data);
+        toast(`La transmission de ${f.ref} n'a pas été confirmée par la base.`);
+        return;
+      }
+
+      const newAP: any = {
+        id: saved.id,
+        ref: saved.ref,
+        dossierRef: saved.dossier_ref,
+        fournisseur: saved.fournisseur,
+        filiale: saved.filiale,
+        categorie: saved.categorie,
+        montant: Number(saved.montant),
+        statut: saved.statut,
+        jours: Number(saved.jours || 0),
+        ecart: Number(saved.ecart || 0),
+        motif: saved.motif,
+        piecesJointes: saved.pieces_jointes || piecesJointes,
+        emisPar: saved.emis_par,
+      };
+
+      DATA.paiements = DATA.paiements || [];
+      const existingIndex = DATA.paiements.findIndex(
+        (paiement: any) => paiement.id === newAP.id
+      );
+      if (existingIndex >= 0) DATA.paiements[existingIndex] = newAP;
+      else DATA.paiements.push(newAP);
+
+      commit();
+      closeAfterSubmit = true;
+      toast(
+        data.created
+          ? `${f.ref} transmise pour paiement — autorisation ${newAP.ref} envoyée au Contrôle Interne.`
+          : `${f.ref} était déjà transmise — autorisation ${newAP.ref}.`
+      );
+    } catch (error) {
+      console.error("[transmettreFactureTransport]", error);
       toast(`Échec de la transmission de ${f.ref} pour paiement.`);
-      return;
+    } finally {
+      transmissionLock.current = false;
+      setSaving(false);
+      if (closeAfterSubmit) closeModal();
     }
-    newAP.id = inserted.id;
-    DATA.paiements = DATA.paiements || [];
-    DATA.paiements.push(newAP);
-    closeModal();
-    commit();
-    toast(`${f.ref} transmise pour paiement — autorisation ${apRef} envoyée au Contrôle Interne.`);
   };
 
   return (

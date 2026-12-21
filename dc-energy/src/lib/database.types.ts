@@ -3191,6 +3191,12 @@ export type Database = {
         }
         Returns: Json
       }
+      creer_autorisation_paiement_transport_atomique: {
+        Args: {
+          p_autorisation: Json
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never
