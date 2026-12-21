@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Plus, Printer } from "lucide-react";
+import { FileText, Plus, Printer } from "lucide-react";
 import { DATA, commit, refreshFournisseursTransport, useData, scoped } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
-import { dbInsert, dbUpdate, nextRefFrais, sb } from "@/lib/db";
+import { dbInsert, dbUpdate, nextRefFrais, sb, uploadFile } from "@/lib/db";
 import { toast, openModal, closeModal, Modal, openErrorBanner } from "@/lib/ui";
-import { imprimerFactureTransport } from "@/modules/achats/facturesTransport";
+import { factureTransportPdfDisponible, imprimerFactureTransport } from "@/modules/achats/facturesTransport";
 import { fmtGNF, fmtGNF2, uid, todayISOGuinee } from "@/lib/format";
 import { CatTag, Tag, TONES } from "@/lib/statuts";
 import { FILIALE } from "@/lib/config";
@@ -13,6 +13,7 @@ import { transporteurEstActif, findFournisseurTransport } from "@/modules/achats
 import { transporteurNbIncidents, transporteurDepasseSeuil } from "@/modules/dg";
 import { contratActifPour } from "@/modules/commercial";
 import { FINANCE_MODES_REGLEMENT, nomTransporteur } from "./helpers";
+import { genererPdfFactureTransport } from "./transportPdf";
 
 const CATEGORIES_CHARGE: [string, string][] = [
   ["consommations", "Consommations"], ["transport", "Transport"], ["marchandises", "Marchandises"],
@@ -33,6 +34,20 @@ function ftNormalizeTransporteur(nom: string): string {
   return nom.trim().replace(/\s+/g, " ").toLocaleLowerCase();
 }
 
+async function supprimerPdfTransport(path: string): Promise<string | null> {
+  try {
+    const { error } = await sb.storage.from("documents").remove([path]);
+    if (error) {
+      console.error("[factureTransportSubmit] Failed to remove temporary PDF:", { path, error });
+      return error.message;
+    }
+    return null;
+  } catch (error) {
+    console.error("[factureTransportSubmit] Failed to remove temporary PDF:", { path, error });
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 function ftPayeesPourBL(c: any, ct: any): string[] {
   const identity = (label: string) =>
     label.trim().replace(/\s+/g, " ");
@@ -51,8 +66,8 @@ function ftPayeesPourBL(c: any, ct: any): string[] {
       .map(identity);
   }
 
-  if (c.transporteur === "kourako" || c.transporteur === "logistique") {
-    return ["Kourako Group"];
+  if (c.transporteur === "interne") {
+    return ["Interne"];
   }
 
   return c.transporteur ? [identity(String(c.transporteur))] : [];
@@ -168,7 +183,7 @@ export function ViewComptable_facturesTransport() {
       <Panel
         title="Factures transport fournisseurs"
         count={`${list.length} facture${list.length > 1 ? "s" : ""}`}
-        sub="Générées à la livraison. Elles vont dans les Achats pour le paiement, et restent visibles ici par le Comptable. Le transport n’est pas facturé au client."
+        sub="Générées à partir des BL livrés. La Comptabilité consolide la facture fournisseur et transmet directement l'autorisation au Contrôle Interne. Le transport n’est pas facturé au client."
       >
         <TableWrap>
           <table>
@@ -177,6 +192,7 @@ export function ViewComptable_facturesTransport() {
               {list.length === 0 ? <EmptyRow cols={7}>Aucune facture transport fournisseur.</EmptyRow> : null}
               {list.map((f: any) => {
                 const paiement = (DATA.paiements || []).find((p: any) => p.dossierRef === f.ref);
+                const pdfDisponible = factureTransportPdfDisponible(f.ref);
                 return (
                   <tr key={f.id || f.ref}>
                     <td className="ref">{f.ref}</td>
@@ -187,9 +203,9 @@ export function ViewComptable_facturesTransport() {
                     <td>
                       {paiement
                         ? <span className={`tag ${paiement.statut === "payee" ? "tag-complete" : "tag-neutral"}`}>{paiement.statut === "payee" ? "Payée" : paiement.statut}</span>
-                        : <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>Chez les Achats — en attente de paiement</span>}
+                        : <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>En attente Contrôle Interne</span>}
                     </td>
-                    <td><button className="btn ghost sm" onClick={() => imprimerFactureTransport(f.ref)}><Printer size={14} /> Imprimer</button></td>
+                    <td><button className="btn ghost sm" onClick={() => imprimerFactureTransport(f.ref)}>{pdfDisponible ? <FileText size={14} /> : <Printer size={14} />} {pdfDisponible ? "Ouvrir PDF" : "Imprimer"}</button></td>
                   </tr>
                 );
               })}
@@ -211,8 +227,35 @@ function ftCurrentPrixLitre(s: any): number | null {
     const t = (DATA.tarifsTransport || []).find((x: any) => x.depotOrigine === s.depot && x.destination === s.destination);
     return t ? t.prix : null;
   }
+  return null;
+}
+
+function ftForfaitSelection(s: any): number | null {
+  if (s.mode !== "forfait") return null;
   const f = (DATA.forfaitsCategories || []).find((x: any) => x.categorie === s.forfaitCat);
-  return f ? f.prix : null;
+  return f ? Number(f.prix) : null;
+}
+
+function ftModeTarif(s: any): "litre" | "forfait_bl" | "forfait_global" {
+  if (s.mode === "destination") return "litre";
+  if (s.forfaitMode === "bl") return "forfait_bl";
+  return "forfait_global";
+}
+
+function ftMontantTransport(s: any, selection: any[]): number | null {
+  const totalLitres = selection.reduce(
+    (sum, r) => sum + Number(r.ct.quantiteLivree ?? r.ct.quantite ?? 0),
+    0
+  );
+  const mode = ftModeTarif(s);
+  if (mode === "litre") {
+    const prix = ftCurrentPrixLitre(s);
+    return prix != null ? Math.round(prix * totalLitres) : null;
+  }
+  const forfait = ftForfaitSelection(s);
+  if (forfait == null) return null;
+  if (mode === "forfait_bl") return Math.round(forfait * selection.length);
+  return Math.round(forfait);
 }
 
 function transporteurOptionSuffix(t: any, avecIncidents: boolean): string {
@@ -258,14 +301,19 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
   const depots = [...new Set((DATA.tarifsTransport || []).map((t: any) => t.depotOrigine))] as string[];
   const destinationsForDepot = (DATA.tarifsTransport || []).filter((t: any) => t.depotOrigine === s.depot);
   const prixLitre = ftCurrentPrixLitre(s);
+  const forfait = ftForfaitSelection(s);
   const totalLitres = selection.reduce(
     (sum, r) =>
       sum + Number(r.ct.quantiteLivree ?? r.ct.quantite ?? 0),
     0
   );
-  const montantTotal = prixLitre != null ? Math.round(prixLitre * totalLitres) : null;
+  const montantTotal = ftMontantTransport(s, selection);
   const nonConformes = selection.filter((r) => r.ct.destinationLivree && !r.ct.destinationConforme);
-  const canSubmit = prixLitre != null && payees.length === 1 && s.facturePhysique && s.blPhysique;
+  const modeTarif = ftModeTarif(s);
+  const tariffReady = modeTarif === "litre"
+    ? prixLitre != null && prixLitre > 0
+    : forfait != null && forfait > 0;
+  const canSubmit = tariffReady && payees.length === 1 && s.facturePhysique && s.blPhysique;
   return (
     <Modal
       title="Émettre la facture transport"
@@ -312,18 +360,27 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
           ) : null}
         </>
       ) : (
-        <Field label="Catégorie de client">
-          <select className="field-input" value={s.forfaitCat} onChange={(e) => upd({ forfaitCat: e.target.value })}>
-            <option value="">— Choisir —</option>
-            {(DATA.forfaitsCategories || []).map((f: any) => <option key={f.id || f.categorie} value={f.categorie}>{f.categorie} — {fmtGNF2(f.prix)}</option>)}
-          </select>
-        </Field>
+        <>
+          <Field label="Mode du forfait">
+            <select className="field-input" value={s.forfaitMode} onChange={(e) => upd({ forfaitMode: e.target.value })}>
+              <option value="bl">Forfait par BL</option>
+              <option value="global">Forfait global pour toute la sélection</option>
+            </select>
+          </Field>
+          <Field label="Catégorie de client">
+            <select className="field-input" value={s.forfaitCat} onChange={(e) => upd({ forfaitCat: e.target.value })}>
+              <option value="">— Choisir —</option>
+              {(DATA.forfaitsCategories || []).map((f: any) => <option key={f.id || f.categorie} value={f.categorie}>{f.categorie} — {fmtGNF2(f.prix)}</option>)}
+            </select>
+          </Field>
+        </>
       )}
 
       <CategorieChargeSelect value={s.categorie} onChange={(v) => upd({ categorie: v })} />
 
       <div className="cit" style={prixBoxStyle(4)}>
-        <span>Prix / litre</span><span>{prixLitre != null ? fmtGNF2(prixLitre) : "—"}</span>
+        <span>{modeTarif === "litre" ? "Prix / litre" : "Montant forfaitaire"}</span>
+        <span>{modeTarif === "litre" ? (prixLitre != null ? fmtGNF2(prixLitre) : "—") : (forfait != null ? fmtGNF(forfait) : "—")}</span>
       </div>
       <div className="cit" style={prixBoxStyle(16)}>
         <span>Montant total ({totalLitres.toLocaleString("fr-FR")} L, {selection.length} BL)</span>
@@ -362,7 +419,7 @@ export function openFactureTransportModal() {
   }
   const destinationsLivrees = [...new Set(selection.map((r) => r.ct.destinationLivree).filter(Boolean))];
   const destinationParDefaut = destinationsLivrees.length === 1 ? destinationsLivrees[0] : "";
-  ftState = { mode: "destination", depot: "", destination: destinationParDefaut, forfaitCat: "", categorie: "consommations", facturePhysique: "", blPhysique: "" };
+  ftState = { mode: "destination", depot: "", destination: destinationParDefaut, forfaitCat: "", forfaitMode: "bl", categorie: "consommations", facturePhysique: "", blPhysique: "" };
   openModal(<FactureTransportModal selection={selection} />);
 }
 
@@ -549,6 +606,8 @@ export async function factureTransportSubmit(
   }
 
   ftSubmitting = true;
+  let pdfStoragePath: string | null = null;
+  let rpcSucceeded = false;
 
   try {
     const s = ftState;
@@ -556,13 +615,6 @@ export async function factureTransportSubmit(
 
     if (!selection?.length) {
       toast("Sélectionnez au moins un BL à facturer.");
-      return;
-    }
-
-    const prixLitre = ftCurrentPrixLitre(s);
-
-    if (prixLitre == null || prixLitre <= 0) {
-      toast("Merci de choisir un tarif valide.");
       return;
     }
 
@@ -663,7 +715,25 @@ export async function factureTransportSubmit(
       0
     );
 
-    const montantTotal = Math.round(prixLitre * totalLitres);
+    const modeTarif = ftModeTarif(s);
+    const forfait = ftForfaitSelection(s);
+    const prixLitre = modeTarif === "litre" ? ftCurrentPrixLitre(s) : null;
+    let montantForfait: number | null = null;
+
+    if (modeTarif === "litre") {
+      if (prixLitre == null || prixLitre <= 0) {
+        throw new Error("Merci de choisir un tarif valide.");
+      }
+    } else {
+      if (forfait == null || forfait <= 0) {
+        throw new Error("Merci de choisir un forfait valide.");
+      }
+      montantForfait = Math.round(forfait);
+    }
+
+    const montantTotal = modeTarif === "litre"
+      ? Math.round((prixLitre as number) * totalLitres)
+      : montantForfait as number;
 
     if (montantTotal <= 0) {
       throw new Error("Le montant total de la facture est invalide.");
@@ -700,6 +770,46 @@ export async function factureTransportSubmit(
 
     const client = clients.join(" + ");
 
+    const facturePayload = {
+      ref,
+      bl_ref: blRefs,
+      client,
+      transporteur: nom,
+      montant: montantTotal,
+      categorie,
+      destination,
+      depot_origine: s.depot || null,
+      quantite: totalLitres,
+      prix_litre: prixLitre,
+      mode_tarif: modeTarif,
+      montant_forfait: montantForfait,
+      filiale: FILIALE,
+    };
+
+    const pdfFile = await genererPdfFactureTransport({
+      ref,
+      numeroFacture: apForm.numeroFacture,
+      dateEmission: apForm.dateEmission,
+      transporteur: nom,
+      client,
+      blRef: blRefs,
+      destination: destination || null,
+      depotOrigine: s.depot || null,
+      quantite: totalLitres,
+      modeTarif,
+      prixLitre,
+      montantForfait,
+      montant: montantTotal,
+      modalitePaiement: apForm.modalitePaiement,
+      beneficiaireAdresse: apForm.beneficiaireAdresse,
+      motif: apForm.motif,
+      emisPar,
+    });
+    pdfStoragePath = await uploadFile(pdfFile, "factures-transport");
+    if (!pdfStoragePath) {
+      throw new Error("Le PDF de la facture n'a pas pu être enregistré. La facture n'a pas été créée.");
+    }
+
     const piecesJointes = [
       {
         nom: "Facture transporteur (physique)",
@@ -711,22 +821,9 @@ export async function factureTransportSubmit(
       },
       {
         nom: "Facture transport (système)",
-        fichier: `facture_systeme_${ref}.pdf`,
+        fichier: JSON.stringify({ name: pdfFile.name, url: pdfStoragePath }),
       },
     ];
-
-    const facturePayload = {
-      ref,
-      bl_ref: blRefs,
-      client,
-      transporteur: nom,
-      montant: montantTotal,
-      categorie,
-      destination,
-      quantite: totalLitres,
-      prix_litre: prixLitre,
-      filiale: FILIALE,
-    };
 
     const autorisationPayload = {
       ref: apRef,
@@ -739,7 +836,7 @@ export async function factureTransportSubmit(
       jours: 0,
       ecart: 0,
       motif: apForm.motif,
-      pieces_jointes: piecesJointes,
+      pieces_jointes: JSON.parse(JSON.stringify(piecesJointes)),
       numero_facture: apForm.numeroFacture,
       date_emission: apForm.dateEmission,
       modalite_paiement: apForm.modalitePaiement,
@@ -747,28 +844,46 @@ export async function factureTransportSubmit(
       emis_par: emisPar,
     };
 
+    const rpcPayload = {
+      p_facture: facturePayload,
+      p_autorisation: autorisationPayload,
+      p_bls: bls.map((x) => x.payload),
+    };
+    console.log(
+      "[factureTransportSubmit] Payload JSON",
+      JSON.stringify(rpcPayload, null, 2)
+    );
+
     // One atomic transaction for the invoice, payment authorization
     // and links to every selected BL across all customer orders.
     const { data, error } = await sb.rpc(
       "creer_facture_transport_consolidee",
-      {
-        p_facture: facturePayload,
-        p_autorisation: autorisationPayload,
-        p_bls: bls.map((x) => x.payload),
-      }
+      rpcPayload
     );
 
     if (error) {
       console.error(
-        "[factureTransportSubmit] Consolidated invoice failed:",
-        error
+        `[factureTransportSubmit] Consolidated invoice failed: ${JSON.stringify({
+          code: error.code,
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+          payload: rpcPayload,
+        })}`
       );
 
+      const cleanupError = pdfStoragePath
+        ? await supprimerPdfTransport(pdfStoragePath)
+        : null;
+      if (!cleanupError) pdfStoragePath = null;
+
       openErrorBanner(
-        `Facturation impossible : ${error.message || "erreur Supabase"}. Aucun BL de cette sélection n'a été facturé.`
+        `Facturation impossible : ${error.message || "erreur Supabase"}. Aucun BL de cette sélection n'a été facturé.${cleanupError ? ` Le PDF temporaire (${pdfStoragePath}) n'a pas pu être supprimé du stockage : ${cleanupError}` : ""}`
       );
       return;
     }
+
+    rpcSucceeded = true;
 
     if (!data?.facture || !data?.autorisation) {
       console.error(
@@ -777,7 +892,7 @@ export async function factureTransportSubmit(
       );
 
       openErrorBanner(
-        "La base n'a pas retourné la facture et son autorisation. Vérifiez les données avant de recommencer."
+        `La base n'a pas retourné la facture et son autorisation. Le PDF généré (${pdfStoragePath}) a été conservé dans le stockage; vérifiez l'état de la facture avant de recommencer.`
       );
       return;
     }
@@ -798,8 +913,11 @@ export async function factureTransportSubmit(
       montant: Number(ftInserted.montant),
       categorie: ftInserted.categorie,
       destination: ftInserted.destination,
+      depotOrigine: ftInserted.depot_origine || null,
       quantite: Number(ftInserted.quantite),
-      prixLitre: Number(ftInserted.prix_litre),
+      prixLitre: ftInserted.prix_litre != null ? Number(ftInserted.prix_litre) : null,
+      modeTarif: ftInserted.mode_tarif || modeTarif,
+      montantForfait: ftInserted.montant_forfait != null ? Number(ftInserted.montant_forfait) : null,
       filiale: ftInserted.filiale,
     });
 
@@ -815,7 +933,7 @@ export async function factureTransportSubmit(
       jours: apInserted.jours,
       ecart: apInserted.ecart,
       motif: apInserted.motif,
-      piecesJointes: apInserted.pieces_jointes,
+      piecesJointes,
       numeroFacture: apInserted.numero_facture,
       dateEmission: apInserted.date_emission,
       modalitePaiement: apInserted.modalite_paiement,
@@ -839,8 +957,18 @@ export async function factureTransportSubmit(
   } catch (error: any) {
     console.error("[factureTransportSubmit]", error);
 
+    let cleanupWarning = "";
+    if (pdfStoragePath && !rpcSucceeded) {
+      const cleanupError = await supprimerPdfTransport(pdfStoragePath);
+      if (cleanupError) {
+        cleanupWarning = ` Le PDF temporaire reste dans le stockage (${pdfStoragePath}) : ${cleanupError}`;
+      } else {
+        pdfStoragePath = null;
+      }
+    }
+
     openErrorBanner(
-      error?.message || "Une erreur est survenue pendant la facturation."
+      `${error?.message || "Une erreur est survenue pendant la facturation."}${cleanupWarning}`
     );
   } finally {
     ftSubmitting = false;

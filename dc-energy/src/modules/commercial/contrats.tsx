@@ -684,7 +684,7 @@ export function openContratDocument(contratId: string) {
       .sigblock{text-align:center;font-size:11px;color:#5c6577;}
       .code{margin-top:24px;padding:10px;background:#f6f7f9;border-radius:8px;font-size:11px;color:#5c6577;text-align:center;}
     </style></head><body onload="window.print()">
-      <div class="head"><div><div class="brand">Kourako Group — DC Energy</div><div class="sub">Contrat commercial</div></div>
+      <div class="head"><div><div class="brand">DC Energy</div><div class="sub">Contrat commercial</div></div>
       <div style="text-align:right"><div class="lbl">Référence</div><div class="val">${e(c.ref)}</div></div></div>
       <div class="grid">
         <div><div class="lbl">Client</div><div class="val">${e(c.client)}</div></div>

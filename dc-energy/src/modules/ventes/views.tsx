@@ -381,7 +381,7 @@ export function ViewControle_commandesClientsAValider() {
                 const bloques = commandeTransporteursBloques(c);
                 const transport = c.transporteur === "enregistre" ? (c.transporteursNoms || []).join(", ")
                   : c.transporteur === "client" ? `${c.chauffeur || "—"} (client)`
-                  : c.transporteur === "kourako" ? "Interne (à organiser)" : "—";
+                  : c.transporteur === "interne" ? "Interne (à organiser)" : "—";
                 return (
                   <tr key={c.id}>
                     <td className="ref">{c.ref}</td>

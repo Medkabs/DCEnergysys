@@ -211,6 +211,8 @@ export function fromDbFactureTransport(r: any) {
   return {
     id: r.id, ref: r.ref, blRef: r.bl_ref, client: r.client, transporteur: r.transporteur || null, montant: Number(r.montant), categorie: r.categorie,
     destination: r.destination || null, quantite: r.quantite != null ? Number(r.quantite) : null, prixLitre: r.prix_litre != null ? Number(r.prix_litre) : null,
+    depotOrigine: r.depot_origine || null,
+    modeTarif: r.mode_tarif || null, montantForfait: r.montant_forfait != null ? Number(r.montant_forfait) : null,
     filiale: r.filiale || null,
   };
 }

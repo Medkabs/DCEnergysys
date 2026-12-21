@@ -108,7 +108,6 @@ export const VIEW_MAP: Record<string, ViewTable> = {
     intl_base_prix: ciIntl.ViewIntlBasePrix,
     bc: achats.ViewAchats_bc,
     paiements_justificatif: achats.ViewAchats_paiementsJustificatif,
-    factures_transport: achats.ViewAchats_facturesTransport,
     historique: achats.ViewAchats_historique,
     fournisseurs: achats.ViewAchats_fournisseurs,
     expression_besoin: ExpressionBesoinSansSuivi,

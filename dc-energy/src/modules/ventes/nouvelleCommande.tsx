@@ -19,12 +19,12 @@ import { seuilsClient } from "@/store/clientSettings";
 
 /*
  * Draft of the "Nouvelle commande client" form, kept at module level like the original `ccDraft`
- * so the form survives navigation. Transport value "kourako" = transport interne (stored value kept).
+ * so the form survives navigation. Transport value "interne" = transport interne.
  */
 function emptyDraft(): any {
   return {
     ref: "", numeroBlBc: "", clientMode: "existing", clientSelected: "", clientNew: "", filiale: currentFiliale() || "", type: "produit", objet: "", description: "",
-    quantite: "", montant: "", dateSouhaitee: "", destination: "", lieuLivraison: "", regime: "", produitCarburant: "", transporteur: "kourako", transporteursNoms: [] as string[], chauffeur: "", camion: "",
+    quantite: "", montant: "", dateSouhaitee: "", destination: "", lieuLivraison: "", regime: "", produitCarburant: "", transporteur: "interne", transporteursNoms: [] as string[], chauffeur: "", camion: "",
     pieceJointe: "", uploading: false, errors: {} as Record<string, any>, success: null as string | null,
   };
 }
@@ -362,7 +362,7 @@ export function ViewCommercial_nouvelleCommande() {
           <div style={{ marginBottom: 10 }}>
             <Lbl>Qui assure le transport ?</Lbl>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <Choice active={d.transporteur === "kourako"} onClick={() => ccSetField("transporteur", "kourako")}>Interne (à organiser)</Choice>
+              <Choice active={d.transporteur === "interne"} onClick={() => ccSetField("transporteur", "interne")}>Interne (à organiser)</Choice>
               <Choice active={d.transporteur === "client"} onClick={() => ccSetField("transporteur", "client")}>Le client lui-même</Choice>
               {carburant ? <Choice active={d.transporteur === "enregistre"} onClick={() => ccSetField("transporteur", "enregistre")}>Transporteur enregistré</Choice> : null}
             </div>

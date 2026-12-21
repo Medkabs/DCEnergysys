@@ -170,7 +170,6 @@ function achatsMenu(): MenuGroup[] {
       { id: "decaissement", label: "Décaissement" },
       { id: "locaux", label: "Achats locaux" }, { id: "internationaux", label: "Achats internationaux" }, { id: "bc", label: "Bons de commande" },
       { id: "paiements_justificatif", label: "Factures à fournir (retour Comptabilité)", badge: "badge10" },
-      { id: "factures_transport", label: "Factures transport fournisseurs", badge: "badge11" },
       { id: "historique", label: "Historique des achats" }, { id: "fournisseurs", label: "Fournisseurs" },
       { id: "contrats_fournisseurs", label: "Gestion des contrats fournisseurs" },
     ] },

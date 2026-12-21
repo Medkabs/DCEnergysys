@@ -274,7 +274,6 @@ const ROLE_TABS: Record<string, NavTab[]> = {
     BESOINS,
     { id: "attente", label: "Demandes", match: ["attente", "locaux", "historique", "bc"] },
     { id: "paiements_justificatif", label: "Justificatifs", match: ["paiements_justificatif"] },
-    { id: "factures_transport", label: "Transport", match: ["factures_transport"] },
     { id: "internationaux", label: "Intl", match: ["internationaux", "intl_fournisseurs", "intl_prix", "intl_commandes", "intl_factures", "intl_base_prix"] },
     { id: "fournisseurs", label: "Fournisseurs", match: ["fournisseurs", "contrats_fournisseurs"] },
     { id: "decaissement", label: "Décaissement" },
@@ -285,7 +284,6 @@ const ROLE_TABS: Record<string, NavTab[]> = {
     BESOINS,
     { id: "attente", label: "Paiements", match: ["attente", "factures_fourn", "executes", "restes_a_payer", "commandes_clients_seuil", "eb_projets_marches", "decaissement_a_confirmer", "decaissement_a_executer"] },
     { id: "tresorerie", label: "Trésorerie", match: ["tresorerie", "reporting_financier", "gapd", "structure_prix", "garanties_carburant", "facture_sonap", "prevision_factures", "decade_douane", "da_douane"] },
-    { id: "factures_transport", label: "Transport", match: ["factures_transport"] },
     { id: "caisse_journal", label: "Caisse", match: ["caisse_journal", "appros_caisse", "rapprochement_bancaire", "sorties_suivi", "cheques_fournisseurs", "ordres_virement", "cheques_clients"] },
     { id: "factures_clients", label: "Clients", match: ["factures_clients", "recouvrement_consult", "profils_clients", "bc_charges", "fournisseurs_a_enregistrer"] },
   ],
@@ -1035,7 +1033,6 @@ export function Shell() {
     if (tab.id === "attente" && dir === "controle") return alertCount(dir);
     if (tab.id === "factures_clients" || tab.id === "recouvrement_consult") return badgeCount("badge2", dir);
     if (tab.id === "paiements_justificatif") return badgeCount("badge10", dir);
-    if (tab.id === "factures_transport" && dir === "achats") return badgeCount("badge11", dir);
     if (tab.id === "commandes_clients") return badgeCount("badge3", dir);
     return 0;
   };
@@ -1237,27 +1234,9 @@ export function Shell() {
           </div>
 
           <div className={`topnav-tools ${searchOpen ? "searching" : ""}`}>
-            <GlobalSearch searchOpen={searchOpen} setSearchOpen={setSearchOpen} />
             <div className="topnav-tools-rest">
-              <button
-                type="button"
-                className={`crm-icon${unread.count > 0 ? " has-unread-blue" : ""}`}
-                title={unread.count > 0 ? `${unread.count} nouveau${unread.count > 1 ? "x" : ""} message${unread.count > 1 ? "s" : ""}` : "Messagerie"}
-                aria-label={unread.count > 0 ? `Messagerie, ${unread.count} message${unread.count > 1 ? "s" : ""} non lu${unread.count > 1 ? "s" : ""}` : "Messagerie"}
-                onClick={openMessagerieModal}
-              >
-                <MessageSquare size={17} />
-                {unread.count > 0 && <span className="dot">{unread.count}</span>}
-              </button>
-              <button
-                type="button"
-                className={`crm-icon${appelsManques > 0 ? " has-unread" : ""}`}
-                title={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
-                aria-label={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
-                onClick={openAppelsPicker}
-              >
-                <Phone size={17} />
-                {appelsManques > 0 && <span className="dot">{appelsManques}</span>}
+              <button type="button" className="crm-icon crm-icon-settings" title="Paramètres" aria-label="Paramètres" onClick={() => go("parametres")}>
+                <Settings size={17} />
               </button>
               <AideNavButton onClick={tuto.openAide} />
               <button
@@ -1273,12 +1252,30 @@ export function Shell() {
                 direction={["dg", "dga"].includes(role.key) ? role.direction : currentDirection() || role.direction}
                 hasAttente={hasAttente}
               />
-              <button type="button" className="crm-icon crm-icon-settings" title="Paramètres" aria-label="Paramètres" onClick={() => go("parametres")}>
-                <Settings size={17} />
+              <button
+                type="button"
+                className={`crm-icon${appelsManques > 0 ? " has-unread" : ""}`}
+                title={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
+                aria-label={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
+                onClick={openAppelsPicker}
+              >
+                <Phone size={17} />
+                {appelsManques > 0 && <span className="dot">{appelsManques}</span>}
               </button>
-              <UserMenu />
+              <button
+                type="button"
+                className={`crm-icon${unread.count > 0 ? " has-unread-blue" : ""}`}
+                title={unread.count > 0 ? `${unread.count} nouveau${unread.count > 1 ? "x" : ""} message${unread.count > 1 ? "s" : ""}` : "Messagerie"}
+                aria-label={unread.count > 0 ? `Messagerie, ${unread.count} message${unread.count > 1 ? "s" : ""} non lu${unread.count > 1 ? "s" : ""}` : "Messagerie"}
+                onClick={openMessagerieModal}
+              >
+                <MessageSquare size={17} />
+                {unread.count > 0 && <span className="dot">{unread.count}</span>}
+              </button>
             </div>
+            <GlobalSearch searchOpen={searchOpen} setSearchOpen={setSearchOpen} />
           </div>
+          <UserMenu />
         </div>
         {isExecutive && (dirOpen || modsOpen) && createPortal(
           <>

@@ -203,7 +203,7 @@ export function ViewOperations_bl() {
             N° BL : {blReelsLabel(c)} — {c.client}{" "}
             <span className="rowsub">({c.quantite}, régime {c.regime || "—"} · dossier {c.ref}{c.numeroBlBc ? ` · N° BC client ${c.numeroBlBc}` : ""} · {c.dateCreation || "—"})</span>
           </span>
-          <span><button className="btn gold sm" onClick={() => openBLModal(c.id)}>Paramétrer / imprimer</button></span>
+          <span><button type="button" className="btn ghost sm" onClick={() => openBLModal(c.id)}>Paramétrer</button></span>
         </div>
       ))}
     </Panel>
@@ -228,7 +228,7 @@ export function ViewOperations_suiviBL() {
     <Panel
       title="Suivi des bons de livraison"
       count={`${rows.length} BL au total — ${nLivres} livré${plural(nLivres)}`}
-      sub={<>Un BL par citerne (40 000 L max). Statuts : <b>Liquidé</b> → <b>Chargé</b> → <b>En cours de livraison</b> → <b>Livré</b>. La facture client et la facture transport fournisseur sont générées dès que le BL est livré. Le transport n’est pas facturé au client.</>}
+      sub={<>Un BL par citerne (40 000 L max). Statuts : <b>Liquidé</b> → <b>Chargé</b> → <b>En cours de livraison</b> → <b>Livré</b>. La facture client est générée à la livraison; les BL livrés sont transmis à la Comptabilité pour la facture transport consolidée et l'autorisation de paiement directe en Contrôle Interne.</>}
     >
       <TableWrap>
         <table>
@@ -258,7 +258,7 @@ export function ViewOperations_suiviBL() {
                       ? <span className="rowsub">{c.chauffeur} — {c.camion}</span>
                       : c.transporteur === "enregistre"
                         ? <span className="tag tag-neutral">{(c.transporteursNoms || []).join(", ")}</span>
-                        : <span className="tag tag-neutral">Kourako Group</span>}
+                        : <span className="tag tag-neutral">Interne</span>}
                   </td>
                   <td>{action}</td>
                 </tr>

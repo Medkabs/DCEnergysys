@@ -202,7 +202,7 @@ function AssignerModal({ commandeId }: { commandeId: string }) {
   if (!c) return null;
   let transport: string | null = null;
   if (c.transporteur === "client") transport = `${c.chauffeur} — ${c.camion} (client)`;
-  else if (c.transporteur === "kourako" || c.transporteur === "logistique") transport = "Interne (à organiser)";
+  else if (c.transporteur === "interne") transport = "Interne (à organiser)";
   else if (c.transporteur === "enregistre") transport = (c.transporteursNoms || []).join(", ");
   return (
     <Modal

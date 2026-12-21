@@ -1832,9 +1832,12 @@ export type Database = {
           client: string | null
           created_at: string
           destination: string | null
+          depot_origine: string | null
           filiale: string | null
           id: string
           montant: number | null
+          montant_forfait: number | null
+          mode_tarif: string | null
           prix_litre: number | null
           quantite: number | null
           ref: string | null
@@ -1847,9 +1850,12 @@ export type Database = {
           client?: string | null
           created_at?: string
           destination?: string | null
+          depot_origine?: string | null
           filiale?: string | null
           id?: string
           montant?: number | null
+          montant_forfait?: number | null
+          mode_tarif?: string | null
           prix_litre?: number | null
           quantite?: number | null
           ref?: string | null
@@ -1861,9 +1867,12 @@ export type Database = {
           client?: string | null
           created_at?: string
           destination?: string | null
+          depot_origine?: string | null
           filiale?: string | null
           id?: string
           montant?: number | null
+          montant_forfait?: number | null
+          mode_tarif?: string | null
           prix_litre?: number | null
           quantite?: number | null
           ref?: string | null
@@ -3188,12 +3197,6 @@ export type Database = {
           p_autorisation: Json
           p_bls: Json
           p_facture: Json
-        }
-        Returns: Json
-      }
-      creer_autorisation_paiement_transport_atomique: {
-        Args: {
-          p_autorisation: Json
         }
         Returns: Json
       }

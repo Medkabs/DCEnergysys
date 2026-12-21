@@ -388,10 +388,9 @@ export function operationsLivrer(id: string) {
 
   c.statut = "livree";
   genererFactureClientPourCommande(c);
-  void genererFactureTransportPourCommande(c);
 
   toast(
-    `${c.ref} livrée / réalisée — facture client générée. La facture transport fournisseur attend son paiement chez les Achats. Le transport n'est pas facturé au client.`
+    `${c.ref} livrée / réalisée — facture client générée. Le transport sera facturé par la Comptabilité; l'autorisation de paiement ira directement au Contrôle Interne.`
   );
 
   commit();
@@ -602,16 +601,13 @@ export function blToggleLivre(
 
     if (isModalOpen()) closeModal();
     await genererFactureClientPourBL(c, ct);
-    const frais = findCommande(commandeId);
-    const fraisCt = frais?.citernes?.[idx];
-    if (frais && fraisCt) await genererFactureTransportPourBL(frais, fraisCt);
 
     const alerteDestination =
       ct.destinationLivree && !ct.destinationConforme
         ? ` ⚠ Destination réelle (${ct.destinationLivree}) différente de la destination initiale (${c.destination || "—"}) — la facturation transport utilisera la destination réelle.`
         : "";
     toast(
-      `${ct.ref} déclaré livré — facture client en attente chez le Commercial, facture transport fournisseur en attente chez les Achats. Le transport n'est pas facturé au client.${commandeCompletee ? ` ${c.ref} entièrement livrée — commande clôturée.` : ""}${alerteDestination}`
+      `${ct.ref} déclaré livré — facture client en attente chez le Commercial. Le BL est transmis à la Comptabilité pour facturation consolidée du transport.${commandeCompletee ? ` ${c.ref} entièrement livrée — commande clôturée.` : ""}${alerteDestination}`
     );
   });
 }
@@ -671,61 +667,6 @@ export async function genererFactureClientPourBL(c: any, ct: any) {
       : `Facture client ${data.facture_ref} créée avec succès.`
   );
 }
-function factureTransportDejaEmise(blRef: string, factureRef?: string | null): boolean {
-  if (factureRef && (DATA.facturesTransport || []).some((f: any) => f.ref === factureRef)) return true;
-  return (DATA.facturesTransport || []).some((f: any) => f.blRef === blRef);
-}
-/** Facture transport fournisseur du BL livré. Elle attend son paiement chez les Achats. Le transport n'est pas facturé au client. */
-export async function genererFactureTransportPourBL(c: any, ct: any) {
-  if (!c?.id || !ct?.ref) {
-    toast("Commande ou référence BL manquante pour la facture transport.");
-    return;
-  }
-  if (c.transporteur === "client") return;
-  if (factureTransportDejaEmise(ct.numeroBLReel || ct.ref, ct.factureTransportRef) || factureTransportDejaEmise(ct.ref, ct.factureTransportRef)) return;
-
-  const { data, error } = await sb.rpc("dce_generer_facture_transport_bl", {
-    p_commande_id: c.id,
-    p_bl_interne_ref: ct.ref,
-  });
-  if (error) {
-    toast(`Échec de la facture transport du BL ${ct.ref} : ${error.message}`);
-    return;
-  }
-  if (!data?.success || !data?.facture_ref) {
-    toast(data?.message || `La facture transport du BL ${ct.ref} n'a pas été confirmée.`);
-    return;
-  }
-  await loadAll();
-  toast(
-    data.already_exists
-      ? `Le BL ${ct.ref} possède déjà la facture transport ${data.facture_ref}.`
-      : `Facture transport fournisseur ${data.facture_ref} créée — en attente de paiement chez les Achats.`
-  );
-}
-export async function genererFactureTransportPourCommande(c: any) {
-  if (!c?.id) return;
-  if (c.transporteur === "client") return;
-  if (factureTransportDejaEmise(c.ref)) return;
-  const { data, error } = await sb.rpc("dce_generer_facture_transport_bl", {
-    p_commande_id: c.id,
-    p_bl_interne_ref: null,
-  });
-  if (error) {
-    toast(`Échec de la facture transport de ${c.ref} : ${error.message}`);
-    return;
-  }
-  if (!data?.success || !data?.facture_ref) {
-    toast(data?.message || `La facture transport de ${c.ref} n'a pas été confirmée.`);
-    return;
-  }
-  await loadAll();
-  toast(
-    data.already_exists
-      ? `${c.ref} possède déjà la facture transport ${data.facture_ref}.`
-      : `Facture transport fournisseur ${data.facture_ref} créée — en attente de paiement chez les Achats.`
-  );
-}
 /** Facture client automatique pour une commande hors carburant, à la livraison. */
 export function genererFactureClientPourCommande(c: any) {
   if (factureClientExiste(c.factureClientRef)) return;
@@ -773,11 +714,9 @@ export function rattraperFacturationLivraisons() {
       (c.citernes || []).forEach((ct: any) => {
         const ctLivree = ct.statut === "livree" || ct.livre;
         if (ctLivree && !factureClientExiste(ct.factureClientRef)) { genererFactureClientPourBL(c, ct); n++; }
-        if (ctLivree && c.transporteur !== "client" && !factureTransportDejaEmise(ct.numeroBLReel || ct.ref, ct.factureTransportRef)) { genererFactureTransportPourBL(c, ct); n++; }
       });
     } else if (c.statut === "livree") {
       if (!factureClientExiste(c.factureClientRef)) { genererFactureClientPourCommande(c); n++; }
-      if (c.transporteur !== "client" && !factureTransportDejaEmise(c.ref)) { genererFactureTransportPourCommande(c); n++; }
     }
   });
   commit();
