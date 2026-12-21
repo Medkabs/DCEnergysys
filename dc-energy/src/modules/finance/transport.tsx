@@ -29,19 +29,96 @@ const prixBoxStyle = (marginBottom: number) => ({
 export const ftSelectedKeys = new Set<string>();
 let ftSubmitting = false;
 
-export function ftEligibleRows(): { c: any; ct: any; idx: number; key: string }[] {
+function ftNormalizeTransporteur(nom: string): string {
+  return nom.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+function ftPayeesPourBL(c: any, ct: any): string[] {
+  const identity = (label: string) =>
+    label.trim().replace(/\s+/g, " ");
+  const nomBL = String(ct.transporteurNom || "").trim();
+  if (nomBL) return [identity(nomBL)];
+
+  if (c.transporteur === "client") {
+    const client = String(c.client || "Client").trim();
+    return [`Client lui-même — ${identity(client)}`];
+  }
+
+  if (c.transporteur === "enregistre") {
+    return (c.transporteursNoms || [])
+      .map((nom: string) => String(nom).trim())
+      .filter(Boolean)
+      .map(identity);
+  }
+
+  if (c.transporteur === "kourako" || c.transporteur === "logistique") {
+    return ["Kourako Group"];
+  }
+
+  return c.transporteur ? [identity(String(c.transporteur))] : [];
+}
+
+function ftCleTransporteurPourBL(c: any, ct: any): string {
+  return ftPayeesPourBL(c, ct)
+    .map(ftNormalizeTransporteur)
+    .sort()
+    .join("|");
+}
+
+function ftPayeesPourSelection(selection: any[]): string[] {
+  const payees = new Map<string, string>();
+  for (const { c, ct } of selection) {
+    for (const payee of ftPayeesPourBL(c, ct)) {
+      const key = payee.toLocaleLowerCase();
+      if (!payees.has(key)) payees.set(key, payee);
+    }
+  }
+  return [...payees.values()].sort((a, b) => a.localeCompare(b));
+}
+
+export function ftEligibleRows(): { c: any; ct: any; idx: number; key: string; transporteur: string; transporteurKey: string }[] {
   const rows: any[] = [];
   scoped(DATA.commandesClients).forEach((c: any) => {
-    if (c.transporteur !== "kourako" || !c.citernes) return;
+    if (!c.citernes) return;
     c.citernes.forEach((ct: any, idx: number) => {
-      if (ct.livre && !ct.factureTransportRef) rows.push({ c, ct, idx, key: `${c.id}|${idx}` });
+      if (ct.livre && !ct.factureTransportRef) {
+        const payees = ftPayeesPourBL(c, ct);
+        rows.push({
+          c,
+          ct,
+          idx,
+          key: `${c.id}|${idx}`,
+          transporteur: payees.join(" + ") || "Non renseigné",
+          transporteurKey: ftCleTransporteurPourBL(c, ct),
+        });
+      }
     });
   });
   return rows;
 }
 
 export function ftToggleSelect(key: string) {
-  if (ftSelectedKeys.has(key)) ftSelectedKeys.delete(key); else ftSelectedKeys.add(key);
+  const eligible = ftEligibleRows();
+  if (ftSelectedKeys.has(key)) {
+    ftSelectedKeys.delete(key);
+  } else {
+    const row = eligible.find((r) => r.key === key);
+    if (!row) return;
+    if (ftPayeesPourBL(row.c, row.ct).length !== 1) {
+      toast("Chaque BL consolidé doit avoir un seul transporteur renseigné.");
+      return;
+    }
+    const selectedTransporteurs = new Set(
+      eligible
+        .filter((r) => ftSelectedKeys.has(r.key))
+        .map((r) => r.transporteurKey)
+    );
+    if (selectedTransporteurs.size && !selectedTransporteurs.has(row.transporteurKey)) {
+      toast("Une facture consolidée ne peut regrouper que des BL du même transporteur.");
+      return;
+    }
+    ftSelectedKeys.add(key);
+  }
   commit();
 }
 
@@ -49,26 +126,27 @@ export function ViewComptable_facturesTransport() {
   const data = useData();
   const list = data.facturesTransport || [];
   const eligibles = ftEligibleRows();
-  const nSel = ftSelectedKeys.size;
+  const nSel = eligibles.filter((r) => ftSelectedKeys.has(r.key)).length;
   return (
     <>
       <Panel
         title="BL livrés en attente de facturation"
         count={`${eligibles.length} BL éligible${eligibles.length > 1 ? "s" : ""}`}
-        sub="Seuls les BL livrés dont le transport a été organisé par Kourako Group (facturé à DC Energy) apparaissent ici. Cochez les BL à facturer, puis émettez."
+        sub="Tous les BL livrés sans facture transport apparaissent ici, quel que soit le transporteur. Une facture consolidée ne peut regrouper que des BL du même transporteur."
       >
         <TableWrap>
           <table>
-            <thead><tr><th></th><th>N° BL</th><th>Commande</th><th>Client</th><th>Quantité</th><th>Livré le</th><th>Statut</th></tr></thead>
+            <thead><tr><th></th><th>N° BL</th><th>Transporteur</th><th>Commande</th><th>Client</th><th>Quantité</th><th>Livré le</th><th>Statut</th></tr></thead>
             <tbody>
-              {eligibles.length === 0 ? <EmptyRow cols={7}>Aucun BL livré en attente de facturation.</EmptyRow> : null}
-              {eligibles.map(({ c, ct, key }) => {
+              {eligibles.length === 0 ? <EmptyRow cols={8}>Aucun BL livré en attente de facturation.</EmptyRow> : null}
+              {eligibles.map(({ c, ct, key, transporteur }) => {
                 const contrat = contratActifPour(c.client);
                 const echeance = (ct.joursLivraison || 0) >= 3;
                 return (
                   <tr key={key}>
                     <td><input type="checkbox" checked={ftSelectedKeys.has(key)} onChange={() => ftToggleSelect(key)} style={{ width: 18, height: 18, cursor: "pointer" }} /></td>
                     <td className="ref">{ct.ref}</td>
+                    <td className="rowsub">{transporteur}</td>
                     <td className="rowsub">{c.ref}</td>
                     <td className="rowtitle">{c.client}</td>
                     <td className="amount">{Number(ct.quantiteLivree ?? ct.quantite).toLocaleString("fr-FR")} L</td>
@@ -176,6 +254,7 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
   const [, setTick] = useState(0);
   const s = ftState;
   const upd = (patch: any) => { Object.assign(ftState, patch); setTick((t) => t + 1); };
+  const payees = ftPayeesPourSelection(selection);
   const depots = [...new Set((DATA.tarifsTransport || []).map((t: any) => t.depotOrigine))] as string[];
   const destinationsForDepot = (DATA.tarifsTransport || []).filter((t: any) => t.depotOrigine === s.depot);
   const prixLitre = ftCurrentPrixLitre(s);
@@ -186,11 +265,11 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
   );
   const montantTotal = prixLitre != null ? Math.round(prixLitre * totalLitres) : null;
   const nonConformes = selection.filter((r) => r.ct.destinationLivree && !r.ct.destinationConforme);
-  const canSubmit = prixLitre != null && s.transporteurId && s.facturePhysique && s.blPhysique;
+  const canSubmit = prixLitre != null && payees.length === 1 && s.facturePhysique && s.blPhysique;
   return (
     <Modal
       title="Émettre la facture transport"
-      sub={`${selection.length} BL sélectionné${selection.length > 1 ? "s" : ""} — le même tarif s'applique à toute la sélection`}
+      sub={`${selection.length} BL sélectionné${selection.length > 1 ? "s" : ""} — un seul transporteur pour toute la sélection`}
       footer={<>
         <button className="btn ghost" onClick={closeModal}>Annuler</button>
         <button className="btn gold" disabled={!canSubmit} onClick={() => openAPTransportFormModal(selection, montantTotal)}>Continuer — Autorisation de paiement</button>
@@ -198,12 +277,13 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
     >
       <div style={{ maxHeight: 130, overflowY: "auto", border: "1px solid var(--gray-100)", borderRadius: 8, padding: "8px 10px", marginBottom: 14 }}>
         {selection.map((r) => (
-          <div key={r.key} className="stat-row" style={{ padding: "5px 0" }}><span>{r.ct.ref} — {r.c.client}</span><span className="v">{Number(r.ct.quantiteLivree ?? r.ct.quantite).toLocaleString("fr-FR")} L</span></div>
+          <div key={r.key} className="stat-row" style={{ padding: "5px 0" }}><span>{r.ct.ref} — {r.c.client} · {r.transporteur}</span><span className="v">{Number(r.ct.quantiteLivree ?? r.ct.quantite).toLocaleString("fr-FR")} L</span></div>
         ))}
       </div>
 
-      <TransporteurSelect value={s.transporteurId} onChange={(v) => upd({ transporteurId: v })} avecIncidents />
-      <div className="rowsub" style={{ marginBottom: 14 }}>Un transporteur au quitus fiscal expiré ou au dossier non actif ne peut pas être sélectionné.</div>
+      <div className="rowsub" style={{ marginBottom: 14 }}>
+        Transporteur et bénéficiaire détecté depuis les BL : <strong>{payees[0] || "Non renseigné"}</strong>
+      </div>
 
       <div className="radio2">
         <label className={s.mode === "destination" ? "picked-ok" : ""}>
@@ -271,9 +351,18 @@ function FactureTransportModal({ selection }: { selection: any[] }) {
 export function openFactureTransportModal() {
   const selection = ftEligibleRows().filter((r) => ftSelectedKeys.has(r.key));
   if (selection.length === 0) { toast("Sélectionnez au moins un BL à facturer."); return; }
+  const payees = ftPayeesPourSelection(selection);
+  if (payees.length !== 1 || selection.some((r) => ftPayeesPourBL(r.c, r.ct).length !== 1)) {
+    toast("Les BL sélectionnés doivent avoir exactement le même transporteur.");
+    return;
+  }
+  if (new Set(selection.map((r) => r.transporteurKey)).size !== 1) {
+    toast("Une facture consolidée ne peut regrouper que des BL du même transporteur.");
+    return;
+  }
   const destinationsLivrees = [...new Set(selection.map((r) => r.ct.destinationLivree).filter(Boolean))];
   const destinationParDefaut = destinationsLivrees.length === 1 ? destinationsLivrees[0] : "";
-  ftState = { mode: "destination", depot: "", destination: destinationParDefaut, forfaitCat: "", categorie: "consommations", transporteurId: "", facturePhysique: "", blPhysique: "" };
+  ftState = { mode: "destination", depot: "", destination: destinationParDefaut, forfaitCat: "", categorie: "consommations", facturePhysique: "", blPhysique: "" };
   openModal(<FactureTransportModal selection={selection} />);
 }
 
@@ -418,8 +507,8 @@ function APTransportFormModal({ selection, montantTotal }: { selection: any[]; m
   const [, setTick] = useState(0);
   const f = apTransportForm;
   const upd = (patch: any) => { Object.assign(apTransportForm, patch); setTick((t) => t + 1); };
-  const transporteur = findFournisseurTransport(ftState?.transporteurId);
-  const nom = transporteur ? nomTransporteur(transporteur) : "—";
+  const payees = ftPayeesPourSelection(selection);
+  const nom = payees.join(" + ") || "—";
   const clients = [...new Set(selection.map((r) => r.c.client))].join(", ");
   const complet = f.numeroFacture.trim() && f.dateEmission && f.modalitePaiement && f.beneficiaireAdresse.trim() && f.motif.trim();
   return (
@@ -433,7 +522,7 @@ function APTransportFormModal({ selection, montantTotal }: { selection: any[]; m
         </AsyncButton>
       </>}
     >
-      <div className="rowsub" style={{ marginBottom: 12 }}>Émise par la Comptabilité avant transmission au Contrôle Interne — mêmes informations que le formulaire papier "Autorisation de paiement".</div>
+      <div className="rowsub" style={{ marginBottom: 12 }}>Une seule autorisation couvrira le montant total et le bénéficiaire détecté dans les BL. Émise par la Comptabilité avant transmission au Contrôle Interne.</div>
       <StatRow label="Fournisseur / bénéficiaire" value={nom} />
       <StatRow label="Client(s)" value={clients || "—"} />
       <StatRow label="Montant (GNF)" value={montantTotal != null ? fmtGNF(montantTotal) : "—"} />
@@ -477,18 +566,14 @@ export async function factureTransportSubmit(
       return;
     }
 
-    const transporteur = findFournisseurTransport(s.transporteurId);
-
-    if (!transporteur) {
-      toast("Merci de choisir un transporteur à payer.");
-      return;
-    }
-
-    if (!transporteurEstActif(transporteur)) {
-      toast(
-        `${transporteur.nom} est bloqué (quitus fiscal expiré) — impossible de le payer.`
-      );
-      return;
+    const transporteursSelectionnes = new Set(
+      selection.map((item) => ftCleTransporteurPourBL(item.c, item.ct))
+    );
+    if (
+      transporteursSelectionnes.size !== 1 ||
+      selection.some((item) => ftPayeesPourBL(item.c, item.ct).length !== 1)
+    ) {
+      throw new Error("Les BL sélectionnés doivent avoir exactement le même transporteur.");
     }
 
     if (
@@ -503,7 +588,6 @@ export async function factureTransportSubmit(
       return;
     }
 
-    const nom = nomTransporteur(transporteur);
     const categorie = s.categorie;
     const emisPar = currentPerson();
 
@@ -542,6 +626,28 @@ export async function factureTransportSubmit(
         },
       };
     });
+
+    const payees = ftPayeesPourSelection(bls);
+    if (
+      payees.length !== 1 ||
+      new Set(bls.map((item) => ftCleTransporteurPourBL(item.c, item.ct))).size !== 1
+    ) {
+      throw new Error("Les BL sélectionnés doivent avoir exactement le même transporteur.");
+    }
+    const nom = payees[0];
+
+    for (const payee of payees) {
+      const normalizedPayee = ftNormalizeTransporteur(payee);
+      const fournisseur = (DATA.fournisseursTransport || []).find(
+        (item: any) =>
+          ftNormalizeTransporteur(nomTransporteur(item)) === normalizedPayee
+      );
+      if (fournisseur && !transporteurEstActif(fournisseur)) {
+        throw new Error(
+          `${payee} est bloqué (quitus fiscal expiré ou dossier non actif) — impossible de le payer.`
+        );
+      }
+    }
 
     // Do not allow the same official BL twice in one selection.
     const officialRefs = bls.map((x) => x.payload.bl_ref);

@@ -1,7 +1,7 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { getAppConfig } from "@/store/appConfig";
-import { DATA, commit, currentFiliale, useData } from "@/store/data";
+import { DATA, commit, currentFiliale, refreshFournisseursTransport, useData } from "@/store/data";
 import { currentPerson } from "@/store/session";
 import { dbInsert } from "@/lib/db";
 import { toast } from "@/lib/ui";
@@ -220,6 +220,12 @@ function Choice({ active, onClick, children }: { active: boolean; onClick: () =>
 export function ViewCommercial_nouvelleCommande() {
   const data = useData();
   const d = useCcDraft();
+
+  useEffect(() => {
+    void refreshFournisseursTransport().then((ok) => {
+      if (!ok) toast("Impossible de charger les transporteurs enregistrés.");
+    });
+  }, []);
 
   if (d.success) {
     return (
