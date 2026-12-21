@@ -608,6 +608,7 @@ export async function factureTransportSubmit(
   ftSubmitting = true;
   let pdfStoragePath: string | null = null;
   let rpcSucceeded = false;
+  let factureWindow: Window | null = null;
 
   try {
     const s = ftState;
@@ -736,6 +737,13 @@ export async function factureTransportSubmit(
 
     if (montantTotal <= 0) {
       throw new Error("Le montant total de la facture est invalide.");
+    }
+
+    factureWindow = window.open("", "_blank");
+    if (factureWindow) {
+      factureWindow.opener = null;
+      factureWindow.document.title = "Facture transport";
+      factureWindow.document.body.textContent = "Création de la facture en cours…";
     }
 
     const { data: refsData, error: refsError } = await sb.rpc(
@@ -885,6 +893,8 @@ export async function factureTransportSubmit(
         ? await supprimerPdfTransport(pdfStoragePath)
         : null;
       if (!cleanupError) pdfStoragePath = null;
+      factureWindow?.close();
+      factureWindow = null;
 
       openErrorBanner(
         `Facturation impossible : ${error.message || "erreur Supabase"}. Aucun BL de cette sélection n'a été facturé.${cleanupError ? ` Le PDF temporaire (${pdfStoragePath}) n'a pas pu être supprimé du stockage : ${cleanupError}` : ""}`
@@ -900,6 +910,8 @@ export async function factureTransportSubmit(
         data
       );
 
+      factureWindow?.close();
+      factureWindow = null;
       openErrorBanner(
         `La base n'a pas retourné la facture et son autorisation. Le PDF généré (${pdfStoragePath}) a été conservé dans le stockage; vérifiez l'état de la facture avant de recommencer.`
       );
@@ -963,8 +975,34 @@ export async function factureTransportSubmit(
     );
 
     commit();
+
+    if (!factureWindow) {
+      toast("Facture créée, mais le navigateur a bloqué l'ouverture du PDF. Autorisez les fenêtres surgissantes pour ce site.");
+      return;
+    }
+
+    try {
+      const { data: pdfUrl, error: pdfUrlError } = await sb.storage
+        .from("documents")
+        .createSignedUrl(pdfStoragePath, 600);
+      if (pdfUrlError || !pdfUrl?.signedUrl) {
+        console.error("[factureTransportSubmit] PDF signed URL:", pdfUrlError);
+        factureWindow.close();
+        factureWindow = null;
+        toast(`Facture ${ref} créée, mais le PDF n'a pas pu être ouvert : ${pdfUrlError?.message || "URL signée indisponible"}.`);
+        return;
+      }
+      factureWindow.location.replace(pdfUrl.signedUrl);
+      factureWindow = null;
+    } catch (error) {
+      console.error("[factureTransportSubmit] PDF signed URL:", error);
+      factureWindow.close();
+      factureWindow = null;
+      toast(`Facture ${ref} créée, mais le PDF n'a pas pu être ouvert : ${error instanceof Error ? error.message : String(error)}.`);
+    }
   } catch (error: any) {
     console.error("[factureTransportSubmit]", error);
+    factureWindow?.close();
 
     let cleanupWarning = "";
     if (pdfStoragePath && !rpcSucceeded) {
