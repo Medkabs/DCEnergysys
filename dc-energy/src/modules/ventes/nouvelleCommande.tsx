@@ -308,7 +308,13 @@ export function ViewCommercial_nouvelleCommande() {
       <div className="r-grid" style={{ gap: 12, marginBottom: 14 }}>
         <div>
           <Lbl err={err.quantite}>Quantité</Lbl>
-          <input type="text" className="field-input" style={errBorder(err.quantite)} placeholder="Ex : 40 000 litres" {...input("quantite")} />
+          <MoneyInput
+            className="field-input"
+            style={errBorder(err.quantite)}
+            placeholder="Ex : 40 000 litres"
+            value={d.quantite || ""}
+            onValueChange={(value) => ccSetField("quantite", value)}
+          />
         </div>
         <div>
           <Lbl err={err.dateSouhaitee}>Date souhaitée</Lbl>

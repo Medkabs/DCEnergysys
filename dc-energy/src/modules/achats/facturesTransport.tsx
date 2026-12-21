@@ -84,8 +84,8 @@ function TransmettrePaiementTransportModal({ factureRef }: { factureRef: string 
           p_autorisation: {
             dossier_ref: f.ref,
             fournisseur: f.transporteur || "Transporteur",
-            filiale: f.filiale || FILIALE,
-            categorie: f.categorie || "transport",
+            filiale: FILIALE,
+            categorie: "transport",
             montant: f.montant,
             motif: `Règlement facture transport ${f.ref} — BL ${f.blRef || "—"}`,
             pieces_jointes: piecesJointes,
