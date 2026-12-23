@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { FileText, Plus, Printer } from "lucide-react";
+import { Plus, Printer } from "lucide-react";
 import { DATA, commit, refreshFournisseursTransport, useData, scoped } from "@/store/data";
 import { currentPerson, currentRole } from "@/store/session";
 import { dbInsert, dbUpdate, nextRefFrais, sb, uploadFile } from "@/lib/db";
 import { toast, openModal, closeModal, Modal, openErrorBanner } from "@/lib/ui";
-import { factureTransportPdfDisponible, imprimerFactureTransport } from "@/modules/achats/facturesTransport";
+import { imprimerFactureTransport } from "@/modules/achats/facturesTransport";
 import { fmtGNF, fmtGNF2, uid, todayISOGuinee } from "@/lib/format";
 import { CatTag, Tag, TONES } from "@/lib/statuts";
 import { FILIALE } from "@/lib/config";
@@ -192,7 +192,6 @@ export function ViewComptable_facturesTransport() {
               {list.length === 0 ? <EmptyRow cols={7}>Aucune facture transport fournisseur.</EmptyRow> : null}
               {list.map((f: any) => {
                 const paiement = (DATA.paiements || []).find((p: any) => p.dossierRef === f.ref);
-                const pdfDisponible = factureTransportPdfDisponible(f.ref);
                 return (
                   <tr key={f.id || f.ref}>
                     <td className="ref">{f.ref}</td>
@@ -205,7 +204,16 @@ export function ViewComptable_facturesTransport() {
                         ? <span className={`tag ${paiement.statut === "payee" ? "tag-complete" : "tag-neutral"}`}>{paiement.statut === "payee" ? "Payée" : paiement.statut}</span>
                         : <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>En attente Contrôle Interne</span>}
                     </td>
-                    <td><button className="btn ghost sm" onClick={() => imprimerFactureTransport(f.ref)}>{pdfDisponible ? <FileText size={14} /> : <Printer size={14} />} {pdfDisponible ? "Ouvrir PDF" : "Imprimer"}</button></td>
+                    <td>
+                      <button
+                        className="btn ghost sm"
+                        title="Imprimer la facture de transport"
+                        onClick={() => imprimerFactureTransport(f.ref)}
+                      >
+                        <Printer size={14} />
+                        Imprimer
+                      </button>
+                    </td>
                   </tr>
                 );
               })}

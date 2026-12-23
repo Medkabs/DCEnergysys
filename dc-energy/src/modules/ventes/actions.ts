@@ -4,7 +4,7 @@ import { currentPerson, currentRole } from "@/store/session";
 import { dbDelete, dbInsert, dbUpdate, sb } from "@/lib/db";
 import { toast, closeModal, confirmerSuppression, isModalOpen } from "@/lib/ui";
 import { printHtml } from "@/lib/documents";
-import { FILIALE } from "@/lib/config";
+import { ENTREPRISE, FILIALE, publicAssetUrl } from "@/lib/config";
 import { calculerEcheance } from "@/lib/statuts";
 import { dateDuJourFR, escapeHtml, fmtLitres, nextRef, parseLitres, todayISOGuinee, uid } from "@/lib/format";
 import { contratActifPour } from "@/modules/commercial";
@@ -808,43 +808,120 @@ export function blImprimer(commandeId: string, idx: number) {
   const depotChargement = ct.depotChargement || "SGP Conakry";
   const numeroBLReel = ct.numeroBLReel || "";
   const regimeDouanierVal = regimeDouanier(c.regime);
-  const now = new Date();
-  const dateHeureImpression = `${dateDuJourFR().split(" ").slice(1).join(" ")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const warn = `<span class="warn">⚠ à renseigner</span>`;
+  const dateBL = ct.dateChargement || DATA.today;
+  const logoUrl = new URL(publicAssetUrl("dc-energy-logo-clear.png"), window.location.origin).href;
+  const telephonesEntreprise = ENTREPRISE.tel.split(" / ").map(e).join("<br/>");
+  const warn = `<span class="warn">À renseigner</span>`;
   printHtml(`
-    <html><head><meta charset="utf-8"><title>${e(numeroBLReel || ct.ref)}</title><style>
-      body{font-family:Arial,Helvetica,sans-serif;padding:24px;color:#1a2133;font-size:12px;}
-      .topline{display:flex;justify-content:space-between;font-size:10px;color:#555;margin-bottom:10px;}
-      h1{text-align:center;font-size:14px;margin:0 0 16px;}
-      table{width:100%;border-collapse:collapse;margin-bottom:16px;}
-      td, th{border:1px solid #333;padding:6px 10px;vertical-align:top;font-size:11.5px;}
-      .lbl{font-weight:700;background:#f4f4f4;width:22%;}
-      .warn{color:#a15c00;}
-      .section-title{text-align:center;font-weight:700;background:#eee;padding:4px;border:1px solid #333;font-size:11px;}
-      .visas td{height:70px;vertical-align:top;font-weight:700;}
+    <!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${e(numeroBLReel || ct.ref)}</title><style>
+      @page{size:A4 portrait;margin:0}
+      *{box-sizing:border-box}
+      body{margin:0;background:#fff;color:#263449;font-family:Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      .sheet{position:relative;width:210mm;min-height:297mm;margin:0 auto;padding:11mm 13mm 9mm;overflow:hidden}
+      .content{position:relative;z-index:1;display:flex;flex-direction:column;min-height:277mm}
+      .watermark{position:absolute;z-index:0;left:50%;top:54%;transform:translate(-50%,-50%) rotate(-34deg);white-space:nowrap;color:rgba(71,85,105,.055);font-size:58pt;font-weight:800;letter-spacing:5px}
+      .header{height:43mm;display:flex;align-items:flex-start;justify-content:space-between}
+      .logo-box{width:29mm;height:34mm;padding:1mm;background:#171717;display:flex;align-items:center;justify-content:center;overflow:hidden}
+      .logo{display:block;width:100%;height:100%;object-fit:cover;object-position:center top}
+      .tagline{margin-top:4mm;font-size:11pt;color:#687386;letter-spacing:.15px}
+      .details{display:grid;grid-template-columns:1fr 1fr;gap:16mm;margin-top:8mm}
+      table{border-collapse:collapse}
+      .detail-table{width:100%;table-layout:fixed}
+      .detail-table th,.detail-table td,.ref-table th,.ref-table td,.transport-table th,.transport-table td,.validation th,.validation td{border:1px solid #667085;padding:3.2mm 2.5mm;vertical-align:middle;font-size:9.5pt}
+      .detail-table th,.transport-table th{width:46%;text-align:left;font-weight:700}
+      .detail-table td,.transport-table td{font-weight:600}
+      .section-title{text-align:center;font-size:10pt;font-weight:700;letter-spacing:.5px;margin-bottom:2mm}
+      .references{width:82%;margin:12mm auto 15mm}
+      .ref-table{width:100%;table-layout:fixed}
+      .ref-table th{text-align:center;font-weight:700}
+      .ref-table td{text-align:center;height:15mm;font-weight:600}
+      .transport{display:grid;grid-template-columns:1.15fr .85fr;gap:16mm;margin-bottom:10mm}
+      .transport-table{width:100%;table-layout:fixed}
+      .validation{margin-top:0}
+      .validation table{width:100%;table-layout:fixed}
+      .validation th{text-align:center;font-weight:700}
+      .validation td{height:39mm;vertical-align:top}
+      .warn{color:#9a5b00;font-weight:600}
+      .footer{margin-top:auto;padding-top:7mm;display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:5mm;align-items:end;color:#626c7b;font-size:8pt;line-height:1.45}
+      .footer>div:nth-child(2){text-align:center}
+      .footer>div:last-child{text-align:right}
+      .company{font-weight:700;color:#344054}
+      @media screen{
+        body{background:#e9edf2;padding:12px 0}
+        .sheet{box-shadow:0 2px 18px rgba(16,24,40,.16)}
+      }
+      @media print{
+        .sheet{margin:0;width:210mm;min-height:297mm;height:297mm}
+      }
     </style></head><body onload="window.print()">
-      <div class="topline"><span>${e(dateHeureImpression)}</span><span>${numeroBLReel ? e(numeroBLReel) : `Réf. interne ${e(ct.ref)}`}</span></div>
-      <h1>BON DE LIVRAISON — DC ENERGY</h1>
-      <table>
-        <tr><td class="lbl">DATE</td><td>${e(DATA.today.split(",")[0] || DATA.today)}</td><td class="lbl">DEPOT DE CHARGEMENT</td><td>${e(depotChargement)}</td></tr>
-        <tr><td class="lbl">N° du BL</td><td>${numeroBLReel ? e(numeroBLReel) : `<span class="warn">⚠ à renseigner (N° BL réel non saisi)</span>`}</td><td class="lbl">REGIME DOUANIER</td><td>${regimeDouanierVal ? e(regimeDouanierVal) : warn}</td></tr>
-        <tr><td class="lbl">CLIENT</td><td>${e(c.client)}</td><td class="lbl">DESTINATION</td><td>${destinationPerequation ? e(destinationPerequation) : warn}</td></tr>
-        <tr><td class="lbl">TEL CLIENT</td><td>${clientProfil.telephone ? e(clientProfil.telephone) : warn}</td><td class="lbl">LIEU DE LIVRAISON</td><td>${lieuLivraisonVal ? e(lieuLivraisonVal) : warn}</td></tr>
-      </table>
-      <table>
-        <tr><td class="section-title" colspan="4">REFERENCES</td></tr>
-        <tr><td class="lbl">REFERENCE</td><td class="lbl">PRODUIT</td><td class="lbl">QUANTITE</td><td class="lbl">UNITE</td></tr>
-        <tr><td>${refCourte}</td><td>${e(c.produitCarburant || "—")}</td><td>${ct.quantite ? Number(ct.quantite).toLocaleString("fr-FR") : "—"}</td><td>LITRE</td></tr>
-      </table>
-      <table>
-        <tr><td class="lbl">TRANSPORTEUR</td><td>${transporteurNom ? e(transporteurNom) : warn}</td><td class="lbl">CHAUFFEUR</td><td>${chauffeur ? e(chauffeur) : warn}</td></tr>
-        <tr><td class="lbl">IMATRICULATION</td><td>${camion ? e(camion) : warn}</td><td class="lbl">TELEPHONE</td><td>${telephoneChauffeur ? e(telephoneChauffeur) : warn}</td></tr>
-      </table>
-      <table>
-        <tr><td class="section-title" colspan="4">VALIDATION</td></tr>
-        <tr><td class="lbl">DC ENERGY</td><td class="lbl">SGP</td><td class="lbl">DOUANE</td><td class="lbl">OBSERVATION CLIENT</td></tr>
-        <tr class="visas"><td></td><td></td><td></td><td></td></tr>
-      </table>
+      <main class="sheet">
+        <div class="watermark" aria-hidden="true">DC ENERGY</div>
+        <div class="content">
+          <header class="header">
+            <div class="logo-box"><img class="logo" src="${e(logoUrl)}" alt="DC Energy"/></div>
+            <div class="tagline">Énergie, transport et fiabilité à chaque étape</div>
+          </header>
+          <section class="details">
+            <table class="detail-table">
+              <tbody>
+                <tr><th>DATE</th><td>${e(dateBL)}</td></tr>
+                <tr><th>N° DU BL</th><td>${numeroBLReel ? e(numeroBLReel) : warn}</td></tr>
+                <tr><th>CLIENT</th><td>${e(c.client)}</td></tr>
+                <tr><th>TÉL. CLIENT</th><td>${clientProfil.telephone ? e(clientProfil.telephone) : warn}</td></tr>
+              </tbody>
+            </table>
+            <table class="detail-table">
+              <tbody>
+                <tr><th>DÉPÔT DE CHARGEMENT</th><td>${e(depotChargement)}</td></tr>
+                <tr><th>RÉGIME DOUANIER</th><td>${regimeDouanierVal ? e(regimeDouanierVal) : warn}</td></tr>
+                <tr><th>DESTINATION</th><td>${destinationPerequation ? e(destinationPerequation) : warn}</td></tr>
+                <tr><th>LIEU DE LIVRAISON</th><td>${lieuLivraisonVal ? e(lieuLivraisonVal) : warn}</td></tr>
+              </tbody>
+            </table>
+          </section>
+          <section class="references">
+            <div class="section-title">RÉFÉRENCES</div>
+            <table class="ref-table">
+              <thead><tr><th>RÉFÉRENCE</th><th>PRODUIT</th><th>QUANTITÉ</th><th>UNITÉ</th></tr></thead>
+              <tbody><tr><td>${e(refCourte)}</td><td>${e(c.produitCarburant || "—")}</td><td>${ct.quantite ? Number(ct.quantite).toLocaleString("fr-FR") : "—"}</td><td>LITRE</td></tr></tbody>
+            </table>
+          </section>
+          <section class="transport">
+            <table class="transport-table">
+              <tbody>
+                <tr><th>TRANSPORTEUR</th><td>${transporteurNom ? e(transporteurNom) : warn}</td></tr>
+                <tr><th>IMMATRICULATION</th><td>${camion ? e(camion) : warn}</td></tr>
+              </tbody>
+            </table>
+            <table class="transport-table">
+              <tbody>
+                <tr><th>CHAUFFEUR</th><td>${chauffeur ? e(chauffeur) : warn}</td></tr>
+                <tr><th>TÉLÉPHONE</th><td>${telephoneChauffeur ? e(telephoneChauffeur) : warn}</td></tr>
+              </tbody>
+            </table>
+          </section>
+          <section class="validation">
+            <div class="section-title">VALIDATION</div>
+            <table>
+              <thead><tr><th>DC ENERGY</th><th>SGP</th><th>DOUANE</th><th>OBSERVATION CLIENT</th></tr></thead>
+              <tbody><tr><td></td><td></td><td></td><td></td></tr></tbody>
+            </table>
+          </section>
+          <footer class="footer">
+            <div><div>Téléphone</div><div>${telephonesEntreprise}</div></div>
+            <div>
+              <div class="company">${e(ENTREPRISE.raisonSociale)}</div>
+              <div>CAPITAL : ${e(ENTREPRISE.capital)} · ${e(ENTREPRISE.rccm)}</div>
+              <div>N° NIF : ${e(ENTREPRISE.nif)} · CLÉ : ${e(ENTREPRISE.cle)}</div>
+            </div>
+            <div>
+              <div>Siège social</div>
+              <div>${e(ENTREPRISE.siege)}</div>
+              <div>${e(ENTREPRISE.email)}</div>
+            </div>
+          </footer>
+        </div>
+      </main>
     </body></html>`);
 }
 

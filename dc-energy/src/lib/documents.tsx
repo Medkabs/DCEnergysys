@@ -94,26 +94,84 @@ export function parsePJ(raw: any): { name: string; url: string | null } | null {
 /** Opens a stored attachment (works for http URLs and local data URLs). */
 export function openPJ(raw: any) {
   const pj = parsePJ(raw);
-  if (!pj?.url) { toast("Aucun fichier consultable — seul le nom du document a été conservé."); return; }
-  if (pj.url.startsWith("data:")) {
-    const w = window.open();
-    if (w) w.document.write(`<title>${escapeHtml(pj.name)}</title><iframe src="${pj.url}" style="border:0;width:100%;height:100%;position:fixed;inset:0"></iframe>`);
+  if (!pj?.url) {
+    toast("Aucun fichier consultable — seul le nom du document a été conservé.");
     return;
   }
-  const chemin = cheminDocument(pj.url);
-  if (!chemin) { window.open(pj.url, "_blank", "noopener"); return; }
-  // The tab must open during the click, otherwise the browser blocks it after the await.
-  const w = window.open("", "_blank");
-  if (w) w.opener = null;
-  void sb.storage.from("documents").createSignedUrl(chemin, 600).then(({ data, error }) => {
-    if (error || !data?.signedUrl) {
-      w?.close();
-      toast(`Document inaccessible — ${error?.message || "accès refusé pour votre profil"}.`);
+
+  if (pj.url.startsWith("data:")) {
+    const w = window.open();
+    if (!w) {
+      toast("Autorisez les fenêtres pop-up pour consulter ce document.");
       return;
     }
-    if (w) w.location.href = data.signedUrl;
-    else window.open(data.signedUrl, "_blank", "noopener");
-  });
+
+    w.document.write(
+      `<title>${escapeHtml(pj.name)}</title><iframe src="${pj.url}" style="border:0;width:100%;height:100%;position:fixed;inset:0"></iframe>`
+    );
+    return;
+  }
+
+  const chemin = cheminDocument(pj.url);
+  if (!chemin) {
+    const w = window.open(pj.url, "_blank", "noopener");
+    if (!w) {
+      toast("Impossible d'ouvrir le document. Vérifiez les fenêtres pop-up.");
+    }
+    return;
+  }
+
+  // Open the tab synchronously so the browser does not block it after the async request.
+  const w = window.open("", "_blank");
+  if (!w) {
+    toast("Autorisez les fenêtres pop-up pour consulter ce document.");
+    return;
+  }
+  w.opener = null;
+
+  try {
+    w.document.title = "Ouverture du document";
+    w.document.body.innerHTML =
+      '<p style="font-family:Arial,sans-serif;padding:24px">Chargement du document...</p>';
+  } catch {
+    // The loading message is optional and must not prevent opening the document.
+  }
+
+  void (async () => {
+    try {
+      const { data, error } = await sb.storage
+        .from("documents")
+        .createSignedUrl(chemin, 600);
+
+      if (error) throw error;
+      if (!data?.signedUrl) {
+        throw new Error("Supabase n'a retourné aucun lien de consultation.");
+      }
+
+      if (w.closed) {
+        toast("Le document a été préparé, mais l'onglet a été fermé.");
+        return;
+      }
+
+      w.location.replace(data.signedUrl);
+    } catch (error: any) {
+      console.error("[openPJ] Échec de création du lien signé :", { chemin, error });
+      if (!w.closed) w.close();
+
+      const message = error?.message || "Erreur inconnue";
+      if (
+        error?.statusCode === "403" ||
+        error?.status === 403 ||
+        /permission|denied|unauthorized|not authorized/i.test(message)
+      ) {
+        toast("Accès refusé : votre profil ne dispose pas des droits nécessaires pour consulter ce document.");
+      } else if (error?.statusCode === "404" || error?.status === 404) {
+        toast("Document introuvable dans le stockage Supabase.");
+      } else {
+        toast(`Impossible d'ouvrir le document : ${message}`);
+      }
+    }
+  })();
 }
 
 /** Storage path inside the private "documents" bucket, from a stored link. */

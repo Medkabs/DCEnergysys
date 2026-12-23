@@ -323,9 +323,10 @@ Dans **Comptes clients**, le bouton **Paramètres** de chaque client règle ses 
 
 1. Qualifier un **prospect** ou ouvrir un **profil client**.
 2. Établir **devis & offres**.
-3. Créer une **nouvelle commande client**.
+3. Créer une **nouvelle commande client**. Si le client n’a pas encore de profil, choisir **Nouveau client**, renseigner ses coordonnées et son seuil de créance, puis créer et sélectionner la fiche avant d’enregistrer la commande.
 4. La commande suit le circuit : Commercial → (Comptabilité si seuil de créance) → Opérations → Contrôle Interne → DG/DGA selon les étapes.
 5. Après chargement Transitaire : les **BC chargés** sont visibles ; facturation / recouvrement avec la Comptabilité.
+   Une nouvelle commande carburant pour ce client reste bloquée tant que le reliquat précédent n'est pas affecté à une citerne et que toutes les citernes de la commande précédente ne sont pas marquées **Chargé** (ou un statut ultérieur).
 6. Gérer les **contrats** clients (signature DG si requis).
 
 ---

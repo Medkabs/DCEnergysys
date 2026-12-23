@@ -4,7 +4,7 @@ import { getAppConfig } from "@/store/appConfig";
 import { DATA, commit, currentFiliale, refreshFournisseursTransport, useData } from "@/store/data";
 import { currentPerson } from "@/store/session";
 import { dbInsert } from "@/lib/db";
-import { toast } from "@/lib/ui";
+import { openErrorBanner, toast } from "@/lib/ui";
 import { uploadAttachment } from "@/lib/documents";
 import { fmtGNF, uid } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
@@ -15,7 +15,7 @@ import { regimesActifs, valoriserCommande } from "@/lib/carburant";
 import { ApercuValorisation } from "@/modules/finance/carburantViews";
 import { currentIsDirector } from "@/store/positionAccess";
 import { envoyerAuxRoles } from "@/app/Messagerie";
-import { seuilsClient } from "@/store/clientSettings";
+import { clientExtra, saveClientExtra, seuilsClient } from "@/store/clientSettings";
 
 /*
  * Draft of the "Nouvelle commande client" form, kept at module level like the original `ccDraft`
@@ -25,6 +25,11 @@ function emptyDraft(): any {
   return {
     ref: "", numeroBlBc: "", clientMode: "existing", clientSelected: "", clientNew: "", filiale: currentFiliale() || "", type: "produit", objet: "", description: "",
     quantite: "", montant: "", dateSouhaitee: "", destination: "", lieuLivraison: "", regime: "", produitCarburant: "", transporteur: "interne", transporteursNoms: [] as string[], chauffeur: "", camion: "",
+    clientProfile: {
+      secteur: "", contact: "", telephone: "", email: "", adresse: "", seuilCredit: "",
+      echeanceJours: String(getAppConfig().echeanceClientJours || 30), prixVente: "", rccm: "", nif: "",
+    },
+    clientProfileErrors: {} as Record<string, any>, clientProfileSaving: false,
     pieceJointe: "", uploading: false, errors: {} as Record<string, any>, success: null as string | null,
   };
 }
@@ -48,6 +53,46 @@ function convertirNombre(valeur: unknown): number | null {
   return Number.isFinite(nombre) ? nombre : null;
 }
 
+const commandesClientRefusees = new Set(["refusee_bc", "refusee_seuil", "refusee_dg", "rejetee_client"]);
+
+function commandeCarburantEnAttenteDeChargement(commande: any, client: string): boolean {
+  if (String(commande.client || "").trim().toLowerCase() !== client.trim().toLowerCase()) return false;
+  if (commande.statut && commandesClientRefusees.has(commande.statut)) return false;
+  if (commande.type !== "produit" || (commande.filiale && commande.filiale !== FILIALE)) return false;
+
+  const produit = String(commande.produitCarburant || "").toLowerCase();
+  const objet = String(commande.objet || "").toLowerCase();
+  if (!["gasoil", "essence"].includes(produit) && !objet.includes("carburant")) return false;
+
+  const quantiteCommandee = convertirNombre(commande.quantite);
+  if (quantiteCommandee === null || quantiteCommandee <= 0) return true;
+
+  let quantiteAffectee = 0;
+  let citerneNonChargee = false;
+  for (const citerne of Array.isArray(commande.citernes) ? commande.citernes : []) {
+    const valeurSaisie = String(citerne.quantite ?? "").trim();
+    if (!valeurSaisie) continue;
+    const quantiteCiterne = convertirNombre(valeurSaisie);
+    if (quantiteCiterne === null) {
+      citerneNonChargee = true;
+      continue;
+    }
+    if (quantiteCiterne <= 0) continue;
+
+    quantiteAffectee += quantiteCiterne;
+    const statut = String(citerne.statut || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toLowerCase();
+    if (!["chargee", "en_livraison", "livree"].includes(statut)) {
+      citerneNonChargee = true;
+    }
+  }
+
+  return quantiteAffectee < quantiteCommandee || citerneNonChargee;
+}
+
 export let ccDraft: any = emptyDraft();
 
 let ccVersion = 0;
@@ -68,6 +113,7 @@ export function ccSetField(key: string, val: any) {
   ccCapture();
   ccDraft[key] = val;
   if (ccDraft.errors[key]) delete ccDraft.errors[key];
+  if (["clientMode", "clientSelected", "clientNew"].includes(key) && ccDraft.errors.client) delete ccDraft.errors.client;
   if (["quantite", "produitCarburant", "regime"].includes(key) && ccDraft.type === "produit") {
     const v = valoriserCommande({
       quantite: key === "quantite" ? val : ccDraft.quantite,
@@ -80,6 +126,131 @@ export function ccSetField(key: string, val: any) {
     }
   }
   ccNotify();
+}
+function ccSetClientProfileField(key: string, val: any) {
+  ccDraft.clientProfile[key] = val;
+  if (ccDraft.clientProfileErrors[key]) delete ccDraft.clientProfileErrors[key];
+  ccNotify();
+}
+async function ccCreateClientProfile() {
+  if (ccDraft.clientProfileSaving) return;
+  const nom = String(ccDraft.clientNew || "").trim();
+  const profil = { ...ccDraft.clientProfile };
+  const filiale = currentFiliale() || ccDraft.filiale;
+  const errors: Record<string, any> = {};
+  const seuilCreditTexte = String(profil.seuilCredit ?? "").replace(/\D/g, "");
+  if (!nom) errors.nom = true;
+  if (!String(profil.contact || "").trim()) errors.contact = true;
+  if (!seuilCreditTexte) errors.seuilCredit = true;
+  if (!filiale) errors.filiale = true;
+
+  if (Object.keys(errors).length) {
+    ccDraft.clientProfileErrors = errors;
+    ccNotify();
+    toast("Renseignez le nom, le contact principal, le seuil de créance et l’activité du client.");
+    return;
+  }
+
+  const doublon = Object.entries(DATA.clients as Record<string, any>)
+    .find(([nomExistant]) => nomExistant.trim().toLowerCase() === nom.toLowerCase());
+  if (doublon) {
+    const [nomExistant, clientExistant] = doublon;
+    if (clientExistant.filiale !== filiale) {
+      ccDraft.clientProfileErrors = { nom: true };
+      ccNotify();
+      openErrorBanner(`Un profil « ${nomExistant} » existe déjà pour l’activité ${clientExistant.filiale}. Vérifiez le nom avant de créer une autre fiche.`);
+      return;
+    }
+    ccDraft.clientSelected = nomExistant;
+    ccDraft.clientMode = "existing";
+    ccDraft.clientNew = "";
+    ccDraft.clientProfileErrors = {};
+    if (ccDraft.errors.client) delete ccDraft.errors.client;
+    ccNotify();
+    toast(`Le profil « ${nomExistant} » existe déjà — il a été sélectionné pour la commande.`);
+    return;
+  }
+
+  const seuilCredit = parseInt(seuilCreditTexte, 10);
+  const echeanceJours = parseInt(String(profil.echeanceJours || "30").replace(/\D/g, ""), 10) || 30;
+  const nouveauClient: any = {
+    categorie: null,
+    secteur: profil.secteur.trim() || "—",
+    contact: profil.contact.trim(),
+    telephone: profil.telephone.trim() || "—",
+    email: profil.email.trim() || "—",
+    adresse: profil.adresse.trim() || "—",
+    filiale,
+    rccm: profil.rccm.trim() || null,
+    nif: profil.nif.trim() || null,
+    seuilCredit: Number.isFinite(seuilCredit) ? seuilCredit : 0,
+    echeanceJours,
+    encours: 0,
+    clientDepuis: DATA.today,
+  };
+
+  ccDraft.clientProfileSaving = true;
+  ccNotify();
+  let inserted: any;
+  try {
+    inserted = await dbInsert("clients", {
+      nom,
+      categorie: nouveauClient.categorie,
+      secteur: nouveauClient.secteur,
+      contact: nouveauClient.contact,
+      telephone: nouveauClient.telephone,
+      email: nouveauClient.email,
+      adresse: nouveauClient.adresse,
+      filiale: nouveauClient.filiale,
+      rccm: nouveauClient.rccm,
+      nif: nouveauClient.nif,
+      seuil_credit: nouveauClient.seuilCredit,
+      echeance_jours: nouveauClient.echeanceJours,
+      encours: 0,
+      client_depuis: nouveauClient.clientDepuis,
+    });
+  } catch (error) {
+    console.error("Échec de la création du profil client depuis une commande.", error);
+    ccDraft.clientProfileSaving = false;
+    ccNotify();
+    openErrorBanner(`Échec de l’enregistrement du profil client « ${nom} ». La commande n’a pas été transmise. Réessayez ou vérifiez la connexion à la base.`);
+    return;
+  }
+  if (!inserted) {
+    ccDraft.clientProfileSaving = false;
+    ccNotify();
+    openErrorBanner(`Échec de l’enregistrement du profil client « ${nom} ». La commande n’a pas été transmise — vérifiez la connexion à la base ou la policy RLS de la table « clients ».`);
+    return;
+  }
+
+  nouveauClient.id = inserted.id;
+  DATA.clients[nom] = nouveauClient;
+  ccDraft.clientSelected = nom;
+  ccDraft.clientMode = "existing";
+  ccDraft.clientNew = "";
+  ccDraft.clientProfileErrors = {};
+  if (ccDraft.errors.client) delete ccDraft.errors.client;
+  ccNotify();
+  commit();
+
+  const prixVente = parseInt(String(profil.prixVente || "").replace(/\D/g, ""), 10) || 0;
+  let avertissementPrix = "";
+  if (prixVente > 0) {
+    try {
+      const saved = await saveClientExtra(nom, { ...clientExtra(nom), prixVenteGnflitre: prixVente });
+      if (!saved) avertissementPrix = " Le prix de vente n’a pas été enregistré; ajoutez-le dans les paramètres du profil client.";
+    } catch (error) {
+      console.error(`Échec de l’enregistrement du prix client pour ${nom}.`, error);
+      avertissementPrix = " Le prix de vente n’a pas été enregistré; ajoutez-le dans les paramètres du profil client.";
+    }
+  }
+
+  ccDraft.clientProfileSaving = false;
+  ccNotify();
+  toast(`Profil client « ${nom} » créé et sélectionné.${avertissementPrix}`);
+  if (avertissementPrix) {
+    openErrorBanner(`Le profil « ${nom} » a bien été créé et sélectionné, mais son prix de vente n’a pas été sauvegardé. Vous pourrez le renseigner dans les paramètres du profil client.`);
+  }
 }
 export function ccToggleTransporteur(nom: string, checked: boolean) {
   ccCapture();
@@ -108,6 +279,10 @@ export async function ccFileChange(file: File | null | undefined) {
 }
 export function ccSubmit() {
   ccCapture();
+  if (ccDraft.clientProfileSaving) {
+    toast("Patientez jusqu’à la fin de l’enregistrement du profil client.");
+    return;
+  }
   const errors: Record<string, any> = {};
   const refSaisie = (ccDraft.ref || "").trim();
   if (!refSaisie) errors.ref = true;
@@ -133,6 +308,12 @@ export function ccSubmit() {
   if (!ccDraft.pieceJointe) errors.pieceJointe = true;
 
   if (Object.keys(errors).length) { ccDraft.errors = errors; ccNotify(); return; }
+  if (ccDraft.clientMode !== "existing" || !DATA.clients[clientName]) {
+    ccDraft.errors = { client: true };
+    ccNotify();
+    toast("Créez et sélectionnez d’abord le profil client avant d’enregistrer la commande.");
+    return;
+  }
 
   const ref = refSaisie;
   const d = ccDraft;
@@ -148,6 +329,16 @@ export function ccSubmit() {
   }
 
   const produit = d.type === "produit";
+  if (produit && filiale === FILIALE && d.produitCarburant) {
+    const commandeEnAttente = (DATA.commandesClients || []).find((commande: any) =>
+      commandeCarburantEnAttenteDeChargement(commande, clientName)
+    );
+    if (commandeEnAttente) {
+      toast(`Commande bloquée : ${commandeEnAttente.ref} n'est pas entièrement chargée. Affectez le reliquat à une citerne et marquez tous ses BL « Chargé » avant d'enregistrer une nouvelle commande.`);
+      return;
+    }
+  }
+
   const montant = montantValide;
   const cfg = getAppConfig();
   const paramsClient = seuilsClient(clientName);
@@ -213,8 +404,8 @@ function Lbl({ children, err, style }: { children: ReactNode; err?: any; style?:
   return <div className="field-label" style={style}>{children} {err ? <span style={{ color: "var(--red)" }}>*</span> : null}</div>;
 }
 const errBorder = (e: any) => (e ? { borderColor: "var(--red)" } : undefined);
-function Choice({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
-  return <button type="button" className={`btn ${active ? "gold" : "ghost"} sm`} onClick={onClick}>{children}</button>;
+function Choice({ active, onClick, children, disabled }: { active: boolean; onClick: () => void; children: ReactNode; disabled?: boolean }) {
+  return <button type="button" className={`btn ${active ? "gold" : "ghost"} sm`} onClick={onClick} disabled={disabled}>{children}</button>;
 }
 
 export function ViewCommercial_nouvelleCommande() {
@@ -246,6 +437,16 @@ export function ViewCommercial_nouvelleCommande() {
   const err = d.errors || {};
   const clientsScoped = Object.entries(data.clients as Record<string, any>).filter(([, c]) => !currentFiliale() || c.filiale === currentFiliale());
   const input = (k: string) => ({ value: d[k] || "", onChange: (e: any) => ccSetField(k, e.target.value) });
+  const profil = d.clientProfile;
+  const profilErr = d.clientProfileErrors || {};
+  const profilInput = (key: string, placeholder: string, numeric = false) => (
+    <input
+      type="text" className="field-input" inputMode={numeric ? "numeric" : undefined}
+      style={errBorder(profilErr[key])} placeholder={placeholder} value={profil[key] || ""}
+      disabled={d.clientProfileSaving}
+      onChange={(e) => ccSetClientProfileField(key, e.target.value)}
+    />
+  );
   const carburant = ccIsFilialeCarburant();
   const destinations = [...new Set<string>((data.tarifsTransport || []).map((t: any) => t.destination))].sort();
 
@@ -257,8 +458,8 @@ export function ViewCommercial_nouvelleCommande() {
       <div style={{ marginBottom: 14 }}>
         <Lbl err={err.client}>Client</Lbl>
         <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-          <Choice active={d.clientMode === "existing"} onClick={() => ccSetField("clientMode", "existing")}>Client existant</Choice>
-          <Choice active={d.clientMode === "new"} onClick={() => ccSetField("clientMode", "new")}>Nouveau client</Choice>
+          <Choice active={d.clientMode === "existing"} disabled={d.clientProfileSaving} onClick={() => ccSetField("clientMode", "existing")}>Client existant</Choice>
+          <Choice active={d.clientMode === "new"} disabled={d.clientProfileSaving} onClick={() => ccSetField("clientMode", "new")}>Nouveau client</Choice>
         </div>
         {d.clientMode === "existing" ? (
           <>
@@ -266,10 +467,92 @@ export function ViewCommercial_nouvelleCommande() {
               <option value="" disabled>Sélectionner un client...</option>
               {clientsScoped.map(([name, c]) => <option key={name} value={name}>{name} — {c.filiale}</option>)}
             </select>
-            <div className="rowsub" style={{ marginTop: 6 }}>Le profil doit exister — sinon créez-le dans « Profils clients ».</div>
+            <div className="rowsub" style={{ marginTop: 6 }}>Si le profil n’existe pas, choisissez « Nouveau client » pour le créer ici avant la commande.</div>
           </>
         ) : (
-          <input type="text" className="field-input" style={errBorder(err.client)} placeholder="Nom du nouveau client" {...input("clientNew")} />
+          <>
+            <input
+              type="text" className="field-input" style={errBorder(err.client || profilErr.nom)}
+              placeholder="Nom du nouveau client" value={d.clientNew || ""}
+              disabled={d.clientProfileSaving}
+              onChange={(e) => {
+                ccSetField("clientNew", e.target.value);
+                if (ccDraft.clientProfileErrors.nom) {
+                  delete ccDraft.clientProfileErrors.nom;
+                  ccNotify();
+                }
+              }}
+            />
+            <div className="rowsub" style={{ marginTop: 6, marginBottom: 10 }}>
+              Créez la fiche client ici. Elle sera enregistrée dans les profils clients et sélectionnée pour cette commande.
+            </div>
+            <div className="r-grid" style={{ gap: 12, marginBottom: 10 }}>
+              <div>
+                <Lbl>Secteur d’activité</Lbl>
+                {profilInput("secteur", "Ex. Distribution")}
+              </div>
+              <div>
+                <Lbl err={profilErr.contact}>Contact principal</Lbl>
+                {profilInput("contact", "Nom du contact")}
+              </div>
+              <div>
+                <Lbl>Téléphone</Lbl>
+                {profilInput("telephone", "+224 ...")}
+              </div>
+              <div>
+                <Lbl>Email</Lbl>
+                {profilInput("email", "contact@client.com")}
+              </div>
+              <div>
+                <Lbl>Adresse</Lbl>
+                {profilInput("adresse", "Ville, quartier")}
+              </div>
+              <div>
+                <Lbl>RCCM du client</Lbl>
+                {profilInput("rccm", "Ex. RCCM/GC-KAL-M2/085.9666/2017")}
+              </div>
+              <div>
+                <Lbl>NIF du client</Lbl>
+                {profilInput("nif", "Ex. 154062665 3N")}
+              </div>
+              <div>
+                <Lbl>Activité rattachée</Lbl>
+                <div style={{ padding: "10px 12px", border: "1px solid var(--gray-200)", borderRadius: 8, fontSize: 13 }}>
+                  {currentFiliale() || d.filiale || "Non définie"}
+                </div>
+                {profilErr.filiale ? <div className="rowsub" style={{ color: "var(--red)", marginTop: 4 }}>L’activité du client est obligatoire.</div> : null}
+              </div>
+              <div>
+                <Lbl err={profilErr.seuilCredit}>Seuil de créance (GNF)</Lbl>
+                <MoneyInput
+                  className="field-input" style={errBorder(profilErr.seuilCredit)}
+                  value={profil.seuilCredit || ""}
+                  disabled={d.clientProfileSaving}
+                  onValueChange={(value) => ccSetClientProfileField("seuilCredit", value)}
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <Lbl>Échéance de paiement (jours)</Lbl>
+                {profilInput("echeanceJours", "Ex. 30", true)}
+              </div>
+              <div>
+                <Lbl>Prix de vente applicable (GNF / litre)</Lbl>
+                <MoneyInput
+                  className="field-input" value={profil.prixVente || ""}
+                  disabled={d.clientProfileSaving}
+                  onValueChange={(value) => ccSetClientProfileField("prixVente", value)}
+                  placeholder="Ex. 12500"
+                />
+              </div>
+            </div>
+            <button
+              type="button" className="btn ghost sm" disabled={d.clientProfileSaving}
+              onClick={() => void ccCreateClientProfile()}
+            >
+              {d.clientProfileSaving ? "Enregistrement du profil..." : "Créer et sélectionner le profil"}
+            </button>
+          </>
         )}
       </div>
 
@@ -416,7 +699,7 @@ export function ViewCommercial_nouvelleCommande() {
         </div>
       </div>
 
-      <button className="btn gold" onClick={ccSubmit} disabled={d.uploading}>Enregistrer la commande client</button>
+      <button className="btn gold" onClick={ccSubmit} disabled={d.uploading || d.clientProfileSaving}>Enregistrer la commande client</button>
     </div>
   );
 }

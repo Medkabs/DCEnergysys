@@ -1,4 +1,5 @@
 import { fmtGNF, fmtGNF2 } from "@/lib/format";
+import { publicAssetUrl } from "@/lib/config";
 
 export interface TransportInvoicePdfData {
   ref: string;
@@ -24,67 +25,89 @@ function pdfAmount(value: number): string {
   return fmtGNF(value).replace(/[\u00a0\u202f]/g, " ");
 }
 
+async function chargerPapierEntete(): Promise<Uint8Array> {
+  const response = await fetch(publicAssetUrl("dc-energy-letterhead.jpg"));
+  if (!response.ok) {
+    throw new Error(`Papier à en-tête DC Energy introuvable (${response.status}).`);
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 export async function genererPdfFactureTransport(data: TransportInvoicePdfData): Promise<File> {
   const { jsPDF } = await import("jspdf");
+  const letterhead = await chargerPapierEntete();
   const pdf = new jsPDF({ format: "a4", unit: "mm" });
   const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
   const left = 18;
   const right = pageWidth - left;
-  let y = 52;
+  const contentBottom = 244;
+  let y = 0;
 
-  pdf.setFillColor(30, 42, 56);
-  pdf.rect(0, 0, pageWidth, 38, "F");
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(18);
-  pdf.text("DC ENERGY", left, 17);
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(10);
-  pdf.text("FACTURE DE TRANSPORT", left, 28);
-  pdf.setFontSize(8);
-  pdf.text("Facture fournisseur - transport non facturé au client", left, 34);
+  const appliquerPapierEntete = () => {
+    pdf.addImage(letterhead, "JPEG", 0, 0, pageWidth, pageHeight, "dc-energy-letterhead", "FAST");
+  };
 
-  pdf.setTextColor(30, 42, 56);
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(15);
-  pdf.text(data.ref, right, 18, { align: "right" });
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(9);
-  pdf.text(`Émise le ${data.dateEmission}`, right, 27, { align: "right" });
+  const enteteContenu = (continuation = false) => {
+    appliquerPapierEntete();
+    pdf.setTextColor(27, 112, 170);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(14);
+    pdf.text(
+      continuation ? "FACTURE DE TRANSPORT — SUITE" : "FACTURE DE TRANSPORT",
+      left,
+      62
+    );
+    pdf.setDrawColor(239, 43, 52);
+    pdf.setLineWidth(1);
+    pdf.line(left, 67, right, 67);
+    pdf.setLineWidth(0.2);
+    pdf.setFontSize(9);
+    pdf.setTextColor(82, 91, 103);
+    pdf.text(`Référence DC Energy : ${data.ref}`, left, 76);
+    pdf.text(`Émise le ${data.dateEmission}`, right, 76, { align: "right" });
+    y = 87;
+  };
+
+  enteteContenu();
 
   const nouvellePageContenu = () => {
     pdf.addPage();
-    y = 20;
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(10);
-    pdf.text(`FACTURE DE TRANSPORT - ${data.ref}`, left, y);
-    pdf.setDrawColor(218, 222, 226);
-    pdf.line(left, y + 4, right, y + 4);
-    y += 14;
+    enteteContenu(true);
   };
 
   const writeField = (label: string, value: string) => {
-    const lines: string[] = pdf.splitTextToSize(value || "—", pageWidth - left * 2 - 48);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(10);
+    const valueX = left + 52;
+    const lines: string[] = pdf.splitTextToSize(value || "—", right - valueX);
     let offset = 0;
     let firstChunk = true;
     while (offset < lines.length) {
-      if (y > 260) nouvellePageContenu();
-      const linesAvailable = Math.max(1, Math.floor((270 - y - 2) / 5));
+      if (y > contentBottom - 8) nouvellePageContenu();
+      const linesAvailable = Math.max(1, Math.floor((contentBottom - y - 2) / 5.2));
       const chunk = lines.slice(offset, offset + linesAvailable);
       pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(10);
+      pdf.setFontSize(9);
+      pdf.setTextColor(27, 112, 170);
       pdf.text(firstChunk ? label : `${label} (suite)`, left, y);
       pdf.setFont("helvetica", "normal");
-      pdf.text(chunk, left + 48, y);
-      y += Math.max(7, chunk.length * 5 + 2);
+      pdf.setFontSize(10);
+      pdf.setTextColor(39, 48, 60);
+      pdf.text(chunk, valueX, y);
+      y += Math.max(9, chunk.length * 5.2 + 4);
       offset += chunk.length;
       firstChunk = false;
-      if (offset < lines.length) nouvellePageContenu();
+      if (offset < lines.length) {
+        pdf.setDrawColor(220, 229, 236);
+        pdf.line(left, y - 3, right, y - 3);
+        nouvellePageContenu();
+      }
     }
+    pdf.setDrawColor(220, 229, 236);
+    pdf.line(left, y - 3, right, y - 3);
   };
 
-  pdf.setDrawColor(218, 222, 226);
-  pdf.line(left, 43, right, 43);
   writeField("N° facture fournisseur", data.numeroFacture);
   writeField("Transporteur / bénéficiaire", data.transporteur);
   writeField("Client(s)", data.client);
@@ -103,27 +126,19 @@ export async function genererPdfFactureTransport(data: TransportInvoicePdfData):
   writeField("Motif", data.motif);
   writeField("Émise par", data.emisPar);
 
-  if (y > 245) {
-    pdf.addPage();
-    y = 22;
-  }
-  pdf.setFillColor(245, 242, 232);
-  pdf.roundedRect(left, y + 2, right - left, 22, 2, 2, "F");
-  pdf.setTextColor(30, 42, 56);
+  if (y + 30 > contentBottom) nouvellePageContenu();
+  pdf.setFillColor(232, 246, 253);
+  pdf.setDrawColor(27, 150, 211);
+  pdf.roundedRect(left, y + 2, right - left, 27, 2, 2, "FD");
+  pdf.setFillColor(239, 43, 52);
+  pdf.roundedRect(left, y + 2, 4, 27, 1, 1, "F");
+  pdf.setTextColor(27, 112, 170);
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(11);
-  pdf.text("MONTANT TOTAL", left + 5, y + 15);
+  pdf.text("MONTANT TOTAL À PAYER", left + 9, y + 18);
+  pdf.setTextColor(35, 45, 58);
   pdf.setFontSize(14);
-  pdf.text(pdfAmount(data.montant), right - 5, y + 15, { align: "right" });
-
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(8);
-  pdf.setTextColor(100, 108, 116);
-  pdf.text(
-    "Document généré par DC Energy pour le suivi de la facture transport fournisseur.",
-    left,
-    285
-  );
+  pdf.text(pdfAmount(data.montant), right - 5, y + 18, { align: "right" });
 
   return new File([pdf.output("blob")], `facture_transport_${data.ref}.pdf`, {
     type: "application/pdf",
