@@ -8,14 +8,14 @@ Les appels essaient d'abord une connexion directe entre participants. Si le rés
 2. Copier son identifiant (`uid`) et son secret. Le secret ne sera plus visible après la création de la clé.
 3. Dans **Supabase → Project Settings → Edge Functions → Secrets**, définir :
    - `CLOUDFLARE_TURN_KEY_ID` : identifiant de la clé TURN Cloudflare.
-   - `CLOUDFLARE_TURN_KEY_SECRET` : secret de cette clé.
+   - `CLOUDFLARE_TURN_API_TOKEN` : secret de cette clé TURN (pas un jeton API général Cloudflare).
 4. Déployer l'Edge Function :
 
    ```sh
    supabase functions deploy turn-credentials
    ```
 
-Ne placez pas le secret Cloudflare dans une variable `VITE_*`, dans le code source, ou dans un fichier suivi par Git. Ne publiez que l'identifiant et le secret d'une clé TURN, jamais un jeton Cloudflare général.
+Ne placez pas le secret Cloudflare dans une variable `VITE_*`, dans le code source, ou dans un fichier suivi par Git. Ne publiez que l'identifiant et le secret d'une clé TURN, jamais un jeton Cloudflare général. `CLOUDFLARE_TURN_KEY_SECRET` est également accepté comme nom alternatif.
 
 L'Edge Function exige une session Supabase valide et un profil actif. Elle génère des identifiants TURN d'une durée de 24 heures à la demande. Si l'appel à Cloudflare échoue, l'application avertit l'utilisateur et tente encore une connexion directe.
 

@@ -36,7 +36,9 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const authHeader = req.headers.get("Authorization") || "";
   const turnKeyId = Deno.env.get("CLOUDFLARE_TURN_KEY_ID") || "";
-  const turnKeySecret = Deno.env.get("CLOUDFLARE_TURN_KEY_SECRET") || "";
+  const turnKeySecret = Deno.env.get("CLOUDFLARE_TURN_KEY_SECRET")
+    || Deno.env.get("CLOUDFLARE_TURN_API_TOKEN")
+    || "";
 
   if (!supabaseUrl || !anonKey || !serviceKey || !authHeader) {
     return json({ error: "Configuration du serveur ou session manquante." }, 500);
@@ -88,7 +90,9 @@ Deno.serve(async (req) => {
     console.error("[turn-credentials] Cloudflare rejected credential request", {
       status: cloudflareResponse.status,
     });
-    return json({ error: "Cloudflare n’a pas pu générer les identifiants TURN." }, 502);
+    return json({
+      error: `Cloudflare a refusé la clé TURN (HTTP ${cloudflareResponse.status}). Vérifiez l’identifiant et le secret de la clé TURN.`,
+    }, 502);
   }
 
   let payload: { iceServers?: unknown };

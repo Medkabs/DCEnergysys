@@ -5,7 +5,7 @@
  *  - appel-room:<salle>    : échanges SDP / ICE entre les participants d'une salle
  * Le média passe directement de poste à poste lorsque possible ; TURN Cloudflare sert de relais.
  */
-import type { RealtimeChannel } from "@supabase/supabase-js";
+import { FunctionsHttpError, type RealtimeChannel } from "@supabase/supabase-js";
 import { sb } from "@/lib/db";
 import { toast } from "@/lib/ui";
 import { creerJournauxAppel, marquerAppelRecu, mettreAJourJournalAppel } from "@/lib/appelLogs";
@@ -146,9 +146,20 @@ async function chargerConfigurationIce() {
   }
 
   if (result.error) {
-    console.error("[appel] TURN credentials request failed", result.error);
+    let status: number | undefined;
+    let detail = result.error.message;
+    if (result.error instanceof FunctionsHttpError) {
+      status = result.error.context.status;
+      try {
+        const body = await result.error.context.clone().json();
+        if (typeof body?.error === "string") detail = body.error;
+      } catch (error) {
+        console.warn("[appel] TURN error response was not JSON", error);
+      }
+    }
+    console.error("[appel] TURN credentials request failed", { status, detail, error: result.error });
     iceConfiguration = ICE;
-    toast("Relais TURN indisponible — tentative de connexion directe.");
+    toast(`Relais TURN indisponible${status ? ` (${status})` : ""} : ${detail} — tentative de connexion directe.`);
     return;
   }
 
