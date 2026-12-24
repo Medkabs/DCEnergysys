@@ -126,8 +126,11 @@ function estListeServeursIce(value: unknown): value is RTCIceServer[] {
     && value.every((server) => {
       if (!server || typeof server !== "object" || !("urls" in server)) return false;
       const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
-      return urls.every((url) => typeof url === "string")
-        && urls.some((url) => typeof url === "string" && /^(turn|turns):/i.test(url));
+      return urls.length > 0 && urls.every((url) => typeof url === "string");
+    })
+    && value.some((server) => {
+      const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+      return urls.some((url) => /^(turn|turns):/i.test(url));
     });
 }
 
@@ -250,21 +253,27 @@ async function capturer(kind: AppelKind): Promise<{ stream: MediaStream; kind: A
     toast("Les appels demandent un navigateur récent et une connexion sécurisée (https).");
     return null;
   }
-  await chargerConfigurationIce();
   const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  let stream: MediaStream;
+  let kindEffectif = kind;
   try {
     if (kind === "video") {
       try {
-        return { stream: await navigator.mediaDevices.getUserMedia({ audio, video: { width: { ideal: 640 }, height: { ideal: 480 } } }), kind };
+        stream = await navigator.mediaDevices.getUserMedia({ audio, video: { width: { ideal: 640 }, height: { ideal: 480 } } });
       } catch {
         toast("Caméra indisponible — l'appel continue en audio.");
+        stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+        kindEffectif = "audio";
       }
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
     }
-    return { stream: await navigator.mediaDevices.getUserMedia({ audio, video: false }), kind: "audio" };
-  } catch {
+  } catch (error) {
+    console.error("[appel] media capture failed", error);
     toast("Microphone inaccessible. Autorise le micro dans le navigateur pour passer un appel.");
     return null;
   }
+  return { stream, kind: kindEffectif };
 }
 
 /* Salle ----------------------------------------------------------------- */
@@ -461,6 +470,7 @@ export async function lancerAppel(cibles: { id: string; nom: string }[], kind: A
   if (!liste.length) { toast("Choisis au moins un correspondant."); return false; }
   const cap = await capturer(kind);
   if (!cap) return false;
+  await chargerConfigurationIce();
   const roomId = crypto.randomUUID();
   const groupe = liste.length > 1;
   const titreAffiche = titre || (groupe ? `Appel de groupe (${liste.length + 1})` : liste[0].nom);
@@ -536,7 +546,7 @@ export async function accepterAppel() {
   if (etat.phase !== "entrant") return;
   const roomId = etat.roomId;
   const cap = await capturer(etat.kind);
-  if (!cap) { refuserAppel(); return; }
+  if (!cap) return;
   if (etat.phase !== "entrant" || etat.roomId !== roomId) {
     cap.stream.getTracks().forEach((track) => track.stop());
     return;
@@ -547,6 +557,9 @@ export async function accepterAppel() {
   if (etat.de?.id) {
     void envoyerInbox(etat.de.id, "accept", { roomId, id: moi.id, nom: moi.nom });
   }
+  await chargerConfigurationIce();
+  const current = appelSnapshot();
+  if (current.phase !== "actif" || current.roomId !== roomId) return;
   entrerSalle(roomId);
 }
 
