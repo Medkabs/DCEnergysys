@@ -21,8 +21,8 @@ function ensureSorties() {
 }
 
 const TONE: Record<string, { bg: string; c: string }> = {
-  attente_controle: { bg: "var(--amber-bg, #fef3c7)", c: "var(--amber-dark, #92400e)" },
-  attente_dg: { bg: "var(--blue-bg, #dbeafe)", c: "var(--blue-dark, #1e40af)" },
+  attente_controle: { bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
+  attente_dg: { bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
   validee: { bg: "var(--green-bg)", c: "var(--green-dark)" },
   refusee: { bg: "var(--red-bg)", c: "var(--red-dark)" },
 };

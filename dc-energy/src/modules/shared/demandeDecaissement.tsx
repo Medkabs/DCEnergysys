@@ -448,7 +448,7 @@ function ViewDemandeDecaissement({ mode }: { mode: "new" | "others" }) {
                   <td className="amount">{fmtGNF(d.montant)}</td>
                   <td>{(d.piecesJointes || []).length ? (d.piecesJointes as string[]).map((piece, index) => <div key={`${d.id}-pj-${index}`}><PJ value={piece} /></div>) : <span className="rowsub">Aucun</span>}</td>
                   <td>
-                    <span className={`tag ${d.statut === "refusee" ? "tag-danger" : d.statut === "decaisse" ? "tag-complete" : "tag-transport"}`}>{STATUTS[d.statut] || d.statut}</span>
+                    <span className={`tag ${d.statut === "decaisse" ? "tag-complete" : d.statut === "refusee" ? "tag-danger" : "tag-warning"}`}>{STATUTS[d.statut] || d.statut}</span>
                     {d.comptableValidePar ? <div className="rowsub">Comptabilité : {d.comptableValidePar}</div> : null}
                     {d.controleValidePar ? <div className="rowsub">Contrôle : {d.controleValidePar}</div> : null}
                     {d.dgValidePar ? <div className="rowsub">DG/DGA : {d.dgValidePar}</div> : null}

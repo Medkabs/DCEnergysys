@@ -335,7 +335,7 @@ export async function dgRejeterPaiement(id: any) {
 export function paiementStatutBadge(p: any) {
   if (p.statut === "payee") return <span className="tag tag-complete">Payée</span>;
   if (p.jours >= 5) return <span className="tag" style={{ color: "var(--red-dark)", background: "var(--red-bg)" }}>Échue ({p.jours}j)</span>;
-  return <span className="tag tag-neutral">{statutLabel(p.statut)}</span>;
+  return <span className="tag tag-warning">{statutLabel(p.statut)}</span>;
 }
 
 /* ---------------------------------------------------------------------- */

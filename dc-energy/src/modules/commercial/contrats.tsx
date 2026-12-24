@@ -112,8 +112,8 @@ export function onActiviteChange(prefix: string, val?: string) {
 /* ---------------------------------------------------------------------- */
 export function contratStatutBadge(statut: string): ReactNode {
   const m: Record<string, { l: string; bg: string; c: string }> = {
-    attente_controle: { l: "En attente Contrôle Interne", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" },
-    attente_signature_dg: { l: "En attente signature DG", bg: "var(--blue-bg)", c: "var(--blue-dark)" },
+    attente_controle: { l: "En attente Contrôle Interne", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
+    attente_signature_dg: { l: "En attente signature DG", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
     rejete: { l: "Rejeté — à corriger", bg: "var(--red-bg)", c: "var(--red-dark)" },
     signe: { l: "Signé & archivé", bg: "var(--green-bg)", c: "var(--green-dark)" },
   };

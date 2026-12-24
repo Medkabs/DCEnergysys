@@ -1289,10 +1289,7 @@ export function ViewBonsCharges() {
                   <td className="rowsub">{ct.plaque}</td>
                   <td className="rowsub">{ct.chauffeur}</td>
                   <td>
-                    <span className={`tag ${ct.statut === "livree" ? "tag-complete" : "tag-neutral"}`} style={{
-                      background: ct.statut === "livree" ? "var(--green-bg)" : "var(--gold2-bg)",
-                      color: ct.statut === "livree" ? "var(--green-dark)" : "var(--gold2-dark)",
-                    }}>
+                    <span className={`tag ${ct.statut === "livree" ? "tag-complete" : "tag-warning"}`}>
                       {ct.statut === "livree" ? "Livré" : "En route"}
                     </span>
                   </td>

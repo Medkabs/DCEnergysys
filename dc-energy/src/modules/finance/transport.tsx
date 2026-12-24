@@ -167,7 +167,7 @@ export function ViewComptable_facturesTransport() {
                     <td className="amount">{Number(ct.quantiteLivree ?? ct.quantite).toLocaleString("fr-FR")} L</td>
                     <td>{ct.dateLivraison || "—"}</td>
                     <td>
-                      {echeance ? <Tag {...TONES.red}>Échéance dépassée ({ct.joursLivraison}j)</Tag> : <span className="tag tag-neutral">Dans les délais</span>}
+                      {echeance ? <Tag {...TONES.red}>Échéance dépassée ({ct.joursLivraison}j)</Tag> : <span className="tag tag-complete">Dans les délais</span>}
                       {!contrat ? <div className="rowsub" style={{ color: "var(--gold2-dark)", marginTop: 3 }}>⚠ Aucun contrat signé pour {c.client}</div> : null}
                     </td>
                   </tr>
@@ -201,8 +201,8 @@ export function ViewComptable_facturesTransport() {
                     <td className="amount">{fmtGNF(f.montant)}</td>
                     <td>
                       {paiement
-                        ? <span className={`tag ${paiement.statut === "payee" ? "tag-complete" : "tag-neutral"}`}>{paiement.statut === "payee" ? "Payée" : paiement.statut}</span>
-                        : <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>En attente Contrôle Interne</span>}
+                        ? <span className={`tag ${paiement.statut === "payee" ? "tag-complete" : "tag-warning"}`}>{paiement.statut === "payee" ? "Payée" : paiement.statut}</span>
+                        : <span className="tag tag-warning">En attente Contrôle Interne</span>}
                     </td>
                     <td>
                       <button

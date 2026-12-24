@@ -245,7 +245,7 @@ export function ViewOperations_suiviBL() {
               else action = <span className="rowsub">{ct.dateLivraison}</span>;
               return (
                 <tr key={c.id + "-" + idx}>
-                  <td><span className={`tag ${statutTagClass(ct.statut || (ct.livre ? "livree" : "en_attente"))}`} style={{ color: ctStatutColor(ct), background: "var(--gray-50)" }}>{ctStatutLabel(ct)}</span></td>
+                  <td><span className={`tag ${statutTagClass(ct.statut || (ct.livre ? "livree" : "en_attente"))}`}>{ctStatutLabel(ct)}</span></td>
                   <td className="ref">
                     {ct.numeroBLReel ? ct.numeroBLReel : <span style={{ color: "var(--gold-dark)" }}>⚠ n° BL réel non renseigné</span>}
                     {ct.blSigneUrl ? <div className="rowsub" style={{ marginTop: 2 }}><PJ value={ct.blSigneUrl} /></div> : null}
@@ -654,7 +654,7 @@ export function ViewOperations_intentionsCommande() {
                 <td>
                   {it.recueLe
                     ? <><span className="tag" style={{ color: "var(--green-dark)", background: "var(--green-bg)" }}>Reçue le {it.recueLe}</span><div className="rowsub">{it.recueParDispatchingRef}</div></>
-                    : (it.statut === "validee_sonap" ? <span className="tag tag-neutral">Disponible pour réception</span> : "—")}
+                    : (it.statut === "validee_sonap" ? <span className="tag tag-complete">Disponible pour réception</span> : "—")}
                 </td>
                 <td>
                   {it.statut === "validee" ? <button className="btn gold sm" onClick={() => intentionEnvoyerSonap(it.id)}>Envoyer à SONAP</button> : null}

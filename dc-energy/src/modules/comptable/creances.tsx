@@ -6,7 +6,7 @@ import { dbUpdate, sb } from "@/lib/db";
 import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { uploadAttachment, PJ, printHtml } from "@/lib/documents";
 import { fmtGNF, nombreEnLettresGNF, escapeHtml } from "@/lib/format";
-import { ENTREPRISE } from "@/lib/config";
+import { ENTREPRISE, letterheadAbsoluteUrl } from "@/lib/config";
 import { MoneyInput } from "@/components/kit";
 import { PickFile } from "./helpers";
 
@@ -364,74 +364,96 @@ export function imprimerFactureClient(ref: string) {
   const montantLettres = nombreEnLettresGNF(c.montant);
   const designation = c.produit ? `VENTE ${String(c.produit).toUpperCase()}` : "PRESTATION";
   const dateFacture = DATA.today;
-  const cell = "border:1px solid #333;padding:6px 8px;";
-  const cellT = "border:1px solid #333;padding:5px 8px;";
+  const letterheadUrl = e(letterheadAbsoluteUrl());
+  const montant = Number(c.montant).toLocaleString("fr-FR");
+  const cleTva = client.cleTva || client.cle_tva || "—";
   const corps = `
-    <div style="display:flex;gap:14px;margin-bottom:14px;">
-      <div style="flex:1;border:1.5px solid #1a2133;border-radius:14px;padding:12px 16px;font-size:11px;line-height:1.6;">
-        <div style="font-weight:700;font-size:14px;margin-bottom:4px;">${ENTREPRISE.raisonSociale}</div>
-        <div><b>Siège social:</b> ${ENTREPRISE.siege}</div>
-        <div><b>${ENTREPRISE.rccm}</b></div>
-        <div><b>N° NIF:</b> ${ENTREPRISE.nif} &nbsp;&nbsp;&nbsp;CLE : ${ENTREPRISE.cle}</div>
-        <div><b>Capital:</b> ${ENTREPRISE.capital}</div>
-        <div><b>Email:</b> <i>${ENTREPRISE.email}</i></div>
-        <div><b>Tel:</b> ${ENTREPRISE.tel}</div>
-      </div>
-      <div style="flex:1;border:1.5px solid #1a2133;border-radius:14px;padding:12px 16px;font-size:11px;line-height:1.6;">
-        <div><b>Nom Client:</b> ${e((c.client || "").toUpperCase())}</div>
-        <div>${e(client.rccm || "RCCM : —")}</div>
-        <div><b>NIF:</b>${e(client.nif || "—")}</div>
-        <div><b>Site de Livraison:</b> <b>${e((c.destination || "—").toUpperCase())}</b></div>
-        <div>${e(c.blRef || "")}</div>
-        <div><b>TEL:</b>${e(client.telephone || "—")}</div>
-      </div>
+    <div class="invoice-parties">
+      <section class="party">
+        <div class="party-name">DC ENERGY</div>
+        <div><b>Adresse:</b> ${e(ENTREPRISE.siege)}</div>
+        <div>${e(ENTREPRISE.rccm)}</div>
+        <div><b>Email:</b> <i>${e(ENTREPRISE.email)}</i></div>
+        <div><b>NIF:</b> ${e(ENTREPRISE.nif)} &nbsp;&nbsp; <b>Clé:</b> ${e(ENTREPRISE.cle)}</div>
+        <div><b>Tél:</b> ${e(ENTREPRISE.tel)}</div>
+      </section>
+      <section class="party">
+        <div class="party-name">Nom Client: <span>${e((c.client || "").toUpperCase())}</span></div>
+        <div><b>Adresse:</b> ${e(client.adresse || "—")}</div>
+        <div><b>NIF:</b> ${e(client.nif || "—")} &nbsp;&nbsp; <b>Clé TVA:</b> ${e(cleTva)}</div>
+        <div><b>Site de livraison:</b> ${e((c.destination || "—").toUpperCase())}</div>
+        <div><b>Réf. livraison:</b> ${e(c.blRef || "—")}</div>
+        <div><b>Tél:</b> ${e(client.telephone || "—")}</div>
+      </section>
     </div>
-    <div style="display:flex;justify-content:space-between;margin-bottom:10px;font-size:12px;">
+    <div class="invoice-meta">
       <div>FACTURE&nbsp;&nbsp;&nbsp;<b>${e(c.ref)}</b></div>
       <div>Date de facture:&nbsp;&nbsp;&nbsp;<b>${e(dateFacture)}</b></div>
     </div>
-    <table style="width:100%;border-collapse:collapse;font-size:11.5px;margin-bottom:0;">
-      <tr style="background:#f2f2f2;">
-        <td style="${cell}width:10%;"><b>N°</b></td>
-        <td style="${cell}width:36%;"><b>Désignation</b></td>
-        <td style="${cell}width:14%;text-align:right;"><b>Quantité</b></td>
-        <td style="${cell}width:18%;text-align:right;"><b>Prix unitaire</b></td>
-        <td style="${cell}width:22%;text-align:right;"><b>Montant</b></td>
-      </tr>
-      <tr>
-        <td style="${cell}">${c.blRef ? e(String(c.blRef).replace("BL-2026-", "")) : "—"}</td>
-        <td style="${cell}">${e(designation)}<div style="font-size:10px;margin-top:3px;">Le transport n'est pas facturé au client.</div></td>
-        <td style="${cell}text-align:right;">${c.quantite ? Number(c.quantite).toLocaleString("fr-FR") : "—"}</td>
-        <td style="${cell}text-align:right;">${c.prixUnitaire ? Number(c.prixUnitaire).toLocaleString("fr-FR") + ",00" : "—"}</td>
-        <td style="${cell}text-align:right;">${Number(c.montant).toLocaleString("fr-FR")}</td>
-      </tr>
-      <tr><td style="${cell}height:130px;"></td><td style="border:1px solid #333;"></td><td style="border:1px solid #333;"></td><td style="border:1px solid #333;"></td><td style="border:1px solid #333;"></td></tr>
-      <tr>
-        <td colspan="3" rowspan="4" style="border:1px solid #333;vertical-align:bottom;padding:8px;text-align:center;">Delai de paiement</td>
-        <td style="${cellT}"><b>TOTAL HT</b></td>
-        <td style="${cellT}text-align:right;">${Number(c.montant).toLocaleString("fr-FR")}</td>
-      </tr>
-      <tr><td style="${cellT}">TVA</td><td style="${cellT}text-align:right;">-</td></tr>
-      <tr><td style="${cellT}">RETENUE 50% TVA</td><td style="${cellT}text-align:right;">-</td></tr>
-      <tr><td style="${cellT}"><b>TOTAL</b></td><td style="${cellT}text-align:right;"><b>${Number(c.montant).toLocaleString("fr-FR")}</b></td></tr>
+    <table class="invoice-lines">
+      <colgroup><col style="width:10%"><col style="width:36%"><col style="width:14%"><col style="width:18%"><col style="width:22%"></colgroup>
+      <thead><tr><th>N°</th><th>Désignation</th><th>Quantité</th><th>Prix unitaire</th><th>Montant</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>${c.blRef ? e(String(c.blRef).replace(/^BL-\d{4}-/, "")) : "—"}</td>
+          <td>${e(designation)}</td>
+          <td class="number">${c.quantite ? Number(c.quantite).toLocaleString("fr-FR") : "—"}</td>
+          <td class="number">${c.prixUnitaire ? Number(c.prixUnitaire).toLocaleString("fr-FR") + ",000" : "—"}</td>
+          <td class="number">${montant}</td>
+        </tr>
+        <tr class="invoice-fill"><td></td><td></td><td></td><td></td><td></td></tr>
+      </tbody>
     </table>
-    <div style="text-align:center;font-weight:700;background:#dce6f5;padding:4px;margin-bottom:14px;font-size:12px;">${e(c.echeance)}</div>
-    <div style="border:1.5px solid #333;padding:10px 14px;font-size:10.5px;font-style:italic;text-align:center;margin-bottom:24px;">
-      Sauf ereur ou omission de notre part,cette facture est arretée<br/>
-      somme:&nbsp;&nbsp;${montantLettres} francs guinéens,<br/>
-      Mode de reglement: chèque, virement ou espèces. Pour virement,<br/>
-      N° Compte Bancaire: Afriland first bank 021 <b>001 0103159801-42</b>
+    <div class="invoice-totals-row">
+      <div class="payment-deadline"><span>Délai de paiement</span><b>${e(c.echeance || "—")}</b></div>
+      <table class="invoice-totals">
+        <tr><th>TOTAL HT</th><td>${montant}</td></tr>
+        <tr><th>TVA</th><td>—</td></tr>
+        <tr><th>TOTAL</th><td><b>${montant}</b></td></tr>
+      </table>
     </div>
-    <div style="text-align:right;font-weight:700;font-size:12px;padding-right:30px;margin-top:6px;">LA&nbsp;&nbsp;DIRECTION</div>`;
+    <div class="payment-terms">
+      Sauf erreur ou omission de notre part, cette facture est arrêtée à la somme de
+      <b>${e(montantLettres)} francs guinéens</b>.<br>
+      Mode de règlement : chèque ou virement bancaire.<br>
+      N° compte bancaire : Afriland First Bank 021 <b>001 0103159801-42</b>
+    </div>
+    <div class="invoice-signature">LA COMPTABILITÉ</div>`;
   printHtml(`<!DOCTYPE html>
-    <html><head><meta charset="utf-8"><title>${e(c.ref)}</title><style>
+    <html lang="fr"><head><meta charset="utf-8"><title>${e(c.ref)}</title><style>
       @page { size: A4; margin: 0; }
-      body{font-family:Arial,Helvetica,sans-serif;margin:0;color:#1a2133;}
-      .gapd-page{position:relative;width:210mm;height:297mm;overflow:hidden;}
-      .gapd-content{position:relative;z-index:1;padding:20mm 16mm 0 16mm;}
+      *{box-sizing:border-box}
+      html,body{width:210mm;height:297mm;margin:0}
+      body{font-family:Arial,Helvetica,sans-serif;color:#252525;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      .invoice-page{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff}
+      .letterhead{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+      .invoice-content{position:absolute;top:44mm;left:10mm;right:10mm;z-index:1;font-size:10.5px}
+      .invoice-parties{display:flex;gap:7mm;margin-bottom:3mm}
+      .party{flex:1;min-width:0;height:37mm;border:1px solid #707070;border-radius:10mm;padding:5mm 5.5mm;line-height:1.45;overflow:hidden}
+      .party-name{font-size:15px;font-weight:700;margin-bottom:2mm}
+      .party-name span{font-size:11px}
+      .invoice-meta{display:flex;justify-content:space-between;align-items:center;height:8mm;font-size:11.5px}
+      .invoice-lines{width:100%;height:93mm;border-collapse:collapse;table-layout:fixed;font-size:10.5px}
+      .invoice-lines th,.invoice-lines td{border:1px solid #3f3f3f;padding:2mm 1.5mm}
+      .invoice-lines th{text-align:center;font-size:11px}
+      .invoice-lines td{vertical-align:top}
+      .invoice-lines .number{text-align:right;white-space:nowrap}
+      .invoice-fill{height:68mm}
+      .invoice-fill td{padding:0}
+      .invoice-totals-row{display:flex;align-items:stretch;justify-content:space-between;margin-bottom:4mm}
+      .payment-deadline{width:56%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2mm;padding-bottom:2mm;font-size:11px}
+      .payment-deadline b{display:block;min-width:45mm;padding:2mm 5mm;background:#eef2f5;text-align:center}
+      .invoice-totals{width:44%;border-collapse:collapse;font-size:10.5px}
+      .invoice-totals th,.invoice-totals td{border:1px solid #3f3f3f;padding:1.5mm 2mm}
+      .invoice-totals th{text-align:center}
+      .invoice-totals td{text-align:right;white-space:nowrap}
+      .payment-terms{border:1px solid #555;padding:3mm 4mm;font-size:9.5px;font-style:italic;line-height:1.5}
+      .invoice-signature{height:13mm;padding:3mm 8mm 0 0;text-align:right;font-size:10px;font-weight:700}
+      @media print{html,body{width:210mm;height:297mm}.invoice-page{break-after:avoid}}
     </style></head><body onload="window.print()">
-      <div class="gapd-page">
-        <div class="gapd-content">${corps}</div>
+      <div class="invoice-page">
+        <img class="letterhead" src="${letterheadUrl}" alt="">
+        <main class="invoice-content">${corps}</main>
       </div>
     </body></html>`);
 

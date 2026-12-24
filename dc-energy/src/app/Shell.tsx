@@ -9,7 +9,7 @@ import {
 import { closeModal, Modal, openModal, toast } from "@/lib/ui";
 import { statutCommandeLabel, statutLabel } from "@/lib/statuts";
 import { DATA, commit, getDataVersion, scoped, useData } from "@/store/data";
-import { DIRECTION_LABELS, EXECUTIVE_DIRECTIONS, POSITION_LABELS, executiveDirectionLabel, menuGroupKey, type MenuItem } from "@/store/roles";
+import { DIRECTION_LABELS, EXECUTIVE_DIRECTIONS, POSITION_LABELS, executiveDirectionLabel, menuGroupKey, type MenuGroup, type MenuItem } from "@/store/roles";
 import { loadUserPrefs } from "@/store/appConfig";
 import { useAuth } from "@/contexts/AuthContext";
 import { activeView, currentDirection, currentPersonIdentity, go, goOwnProfile, returnToOwnProfile, useSession } from "@/store/session";
@@ -25,6 +25,7 @@ import { AppelsHost, AppelsPickerHost, openAppelsPicker } from "./Appels";
 import { APPEL_LOG_UPDATED_EVENT, compterAppelsManques } from "@/lib/appelLogs";
 import { MessagerieHost, openMessagerieModal, rafraichirBadgeMessagerie, useMessagerieUnread } from "./Messagerie";
 import { getNavSeenVersion, markViewSeen, subscribeNavSeen } from "./navSeen";
+import { loadNavUsage, recordNavUsage, type NavUsage } from "./navUsage";
 import { toggleTheme, useTheme } from "./theme";
 import { BrandLogo } from "./Logo";
 import { resolveView } from "./viewMap";
@@ -32,7 +33,39 @@ import { OrdreDGBanner } from "./OrdresDG";
 import { mouvementStockPourOrdre, vueDeOrdre } from "@/store/ordresDG";
 import { AideDrawer, AideNavButton, TutorialTour, useRoleTutorial } from "./Tutorial";
 
-type NavTab = { id: string; label: string; match?: string[] };
+type NavTab = { id: string; label: string; match?: string[]; dir?: string };
+const NAV_TAB_PROMOTION_THRESHOLD = 3;
+
+function AccordionMenuSection({
+  group,
+  index,
+  expanded,
+  onToggle,
+  children,
+}: {
+  group: MenuGroup;
+  index: number;
+  expanded: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const itemsId = `crm-pill-items-${index}`;
+  return (
+    <div className="pill-section">
+      <button
+        type="button"
+        className="pill-section-toggle"
+        aria-expanded={expanded}
+        aria-controls={itemsId}
+        onClick={onToggle}
+      >
+        <span className="pill-section-title">{group.group}</span>
+        <ChevronDown className={expanded ? "expanded" : ""} size={14} aria-hidden="true" />
+      </button>
+      <div id={itemsId} hidden={!expanded}>{children}</div>
+    </div>
+  );
+}
 
 const ALERT_TARGET_DATA_KEYS: Record<string, string> = {
   demandes_decaissement: "demandesDecaissement",
@@ -805,6 +838,7 @@ let recuperationOuverte = false;
 
 export function Shell() {
   const { role, view, profile, params } = useSession();
+  const profileId = profile?.id || profile?.email || role?.key || "anon";
   useData();
   const dataVersion = getDataVersion();
   useNavSeenTick();
@@ -814,12 +848,23 @@ export function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [modsOpen, setModsOpen] = useState(false);
   const [dirOpen, setDirOpen] = useState<string | null>(null);
+  const [drawerGroupChoice, setDrawerGroupChoice] = useState<{
+    context: string;
+    groupKey: string | null;
+  } | null>(null);
+  const [popupGroupChoice, setPopupGroupChoice] = useState<{
+    context: string;
+    groupKey: string | null;
+  } | null>(null);
+  const [navUsage, setNavUsage] = useState<NavUsage>(() =>
+    role ? loadNavUsage(profileId, role.key) : {}
+  );
+  const lastTrackedNavVisitRef = useRef("");
   const [searchOpen, setSearchOpen] = useState(false);
   const navScrollRef = useRef<HTMLElement | null>(null);
   const [navScroll, setNavScroll] = useState({ left: false, right: false });
   const [menuPosition, setMenuPosition] = useState({ left: 12, top: 80 });
   const isExecutive = role?.key === "dg" || role?.key === "dga" || role?.key === "administrateur";
-  const profileId = profile?.id || profile?.email || role?.key || "anon";
   const tuto = useRoleTutorial();
 
   const updateNavScroll = () => {
@@ -928,6 +973,34 @@ export function Shell() {
   }, []);
 
   useEffect(() => {
+    if (!role) {
+      setNavUsage({});
+      lastTrackedNavVisitRef.current = "";
+      return;
+    }
+    setNavUsage(loadNavUsage(profileId, role.key));
+  }, [profileId, role?.key]);
+
+  useEffect(() => {
+    if (!role) return;
+    const viewDirection = view.includes(":") ? view.split(":")[0]! : "";
+    const bareView = view.includes(":") ? view.split(":")[1]! : view;
+    const exactItem = role.menu.flatMap((group) => group.items).find((item) => item.id === view)?.id;
+    const matchingTab = tabsFor(viewDirection || role.key)
+      .find((tab) => tab.id === bareView || tab.match?.includes(bareView));
+    const matchedItemId = matchingTab
+      ? `${viewDirection ? `${viewDirection}:` : ""}${matchingTab.id}`
+      : "";
+    const usageTab = exactItem
+      || (role.menu.some((group) => group.items.some((item) => item.id === matchedItemId)) ? matchedItemId : "");
+    if (!usageTab) return;
+    const visitKey = `${profileId}:${role.key}:${view}`;
+    if (lastTrackedNavVisitRef.current === visitKey) return;
+    lastTrackedNavVisitRef.current = visitKey;
+    setNavUsage(recordNavUsage(profileId, role.key, usageTab));
+  }, [profileId, role?.key, view]);
+
+  useEffect(() => {
     setMenuOpen(false);
     setModsOpen(false);
     setDirOpen(null);
@@ -983,14 +1056,63 @@ export function Shell() {
     if (view === "department_home" && !hasDepartmentHome) go("dashboard");
   }, [hasDepartmentHome, view]);
   if (!role) return null;
+  const drawerContext = `${role.key}:${view}`;
+  const activeDrawerGroupIndex = role.menu.findIndex((group) =>
+    group.items.some((item) => item.id === view)
+  );
+  const defaultDrawerGroupKey = activeDrawerGroupIndex >= 0
+    ? menuGroupKey(role.menu[activeDrawerGroupIndex]!, activeDrawerGroupIndex)
+    : null;
+  const openDrawerGroup = drawerGroupChoice?.context === drawerContext
+    ? drawerGroupChoice.groupKey
+    : defaultDrawerGroupKey;
+  const toggleDrawerGroup = (groupKey: string) => {
+    setDrawerGroupChoice({
+      context: drawerContext,
+      groupKey: openDrawerGroup === groupKey ? null : groupKey,
+    });
+  };
   const isLeadershipDataEntry = ["dg", "dga"].includes(role.roleBase) && LEADERSHIP_DATA_ENTRY_VIEWS.has(view);
   const View = resolveView(role.direction, isLeadershipDataEntry ? "dashboard" : view, role.key, role.positionLevel);
   const hasAttente = role.menu.some((g) => g.items.some((i) => i.id === "attente"));
   const isOverview = view === "dashboard";
   const menuItems = role.menu.flatMap((g) => g.items);
   const tabs = tabsFor(role.key).filter((tab) => tab.id === "dashboard" || menuItems.some((item) => item.id === tab.id));
-  const activeTab =
-    tabs.find((t) => t.id === view || t.match?.includes(view))?.id || (view === "dashboard" ? "dashboard" : "");
+  const navCandidates = new Map<string, NavTab>();
+  role.menu.forEach((group) => {
+    group.items.forEach((item) => {
+      if (!navCandidates.has(item.id)) {
+        const bareItemId = item.id.includes(":") ? item.id.split(":")[1]! : item.id;
+        const baseTab = group.dir
+          ? tabsFor(group.dir).find((tab) => tab.id === bareItemId)
+          : tabs.find((tab) => tab.id === item.id);
+        navCandidates.set(item.id, {
+          id: item.id,
+          label: group.dir ? `${executiveDirectionLabel(group.dir)} · ${item.label}` : item.label,
+          match: baseTab?.match?.map((match) => group.dir ? `${group.dir}:${match}` : match),
+          dir: group.dir || item.dir,
+        });
+      }
+    });
+  });
+  const baseTabOrder = new Map(tabs.map((tab, index) => [tab.id, index]));
+  const pinnedTabs = tabs.filter((tab) => tab.id === "dashboard");
+  const promotedTabs = [...navCandidates.values()]
+    .filter((tab) => tab.id !== "dashboard" && (navUsage[tab.id] || 0) >= NAV_TAB_PROMOTION_THRESHOLD)
+    .sort((a, b) =>
+      (navUsage[b.id] || 0) - (navUsage[a.id] || 0)
+      || (baseTabOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (baseTabOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+      || a.label.localeCompare(b.label)
+    )
+    .slice(0, Math.max(0, tabs.length - pinnedTabs.length));
+  const promotedTabIds = new Set(promotedTabs.map((tab) => tab.id));
+  const navbarTabs = [
+    ...pinnedTabs,
+    ...promotedTabs,
+    ...tabs.filter((tab) => tab.id !== "dashboard" && !promotedTabIds.has(tab.id)),
+  ].slice(0, tabs.length);
+  const activeNavbarTab =
+    navbarTabs.find((tab) => tab.id === view || tab.match?.includes(view))?.id || (view === "dashboard" ? "dashboard" : "");
 
   const navigateTo = (id: string, ownProfile = false) => {
     if (ownProfile && isExecutive) goOwnProfile(id);
@@ -1020,20 +1142,24 @@ export function Shell() {
     return Math.max(fromAlerts, fromBadge);
   };
   const tabCount = (tab: NavTab, dir: string) => {
-    if (tab.id === "dashboard" || tab.id === "mon_rh" || tab.id === "expression_besoin" || tab.id === "administration") {
+    const bare = tab.id.includes(":") ? tab.id.split(":")[1]! : tab.id;
+    if (bare === "dashboard" || bare === "mon_rh" || bare === "expression_besoin" || bare === "administration") {
       return 0;
     }
-    const views = [tab.id, ...(tab.match || [])];
-    if (tab.id === "attente" && dir === "comptable") return badgeCount("badge", dir);
+    const views = [
+      bare,
+      ...(tab.match || []).map((match) => match.includes(":") ? match.split(":")[1]! : match),
+    ];
+    if (bare === "attente" && dir === "comptable") return badgeCount("badge", dir);
     const fromAlerts = countAlertsForViews(dir, views);
     if (fromAlerts > 0) return fromAlerts;
     // Compteurs menu badge* non entièrement couverts par listAlerts.
-    if (tab.id === "anomalies") return badgeCount("badge2", dir);
-    if (tab.id === "attente" && dir === "operations") return badgeCount("badge", dir);
-    if (tab.id === "attente" && dir === "controle") return alertCount(dir);
-    if (tab.id === "factures_clients" || tab.id === "recouvrement_consult") return badgeCount("badge2", dir);
-    if (tab.id === "paiements_justificatif") return badgeCount("badge10", dir);
-    if (tab.id === "commandes_clients") return badgeCount("badge3", dir);
+    if (bare === "anomalies") return badgeCount("badge2", dir);
+    if (bare === "attente" && dir === "operations") return badgeCount("badge", dir);
+    if (bare === "attente" && dir === "controle") return alertCount(dir);
+    if (bare === "factures_clients" || bare === "recouvrement_consult") return badgeCount("badge2", dir);
+    if (bare === "paiements_justificatif") return badgeCount("badge10", dir);
+    if (bare === "commandes_clients") return badgeCount("badge3", dir);
     return 0;
   };
   const ownGroups = isExecutive ? role.menu.filter((g) => !g.dir) : role.menu;
@@ -1046,6 +1172,23 @@ export function Shell() {
   const executiveMenuGroups = dirOpen
     ? role.menu.filter((group) => group.dir === dirOpen)
     : ownGroups;
+  const popupGroups = isExecutive ? executiveMenuGroups : ownGroups;
+  const popupContext = `${role.key}:${dirOpen ? `direction:${dirOpen}` : "plus"}:${view}`;
+  const activePopupGroupIndex = popupGroups.findIndex((group) =>
+    group.items.some((item) => item.id === view)
+  );
+  const defaultPopupGroupKey = activePopupGroupIndex >= 0
+    ? menuGroupKey(popupGroups[activePopupGroupIndex]!, activePopupGroupIndex)
+    : null;
+  const openPopupGroup = popupGroupChoice?.context === popupContext
+    ? popupGroupChoice.groupKey
+    : defaultPopupGroupKey;
+  const togglePopupGroup = (groupKey: string) => {
+    setPopupGroupChoice({
+      context: popupContext,
+      groupKey: openPopupGroup === groupKey ? null : groupKey,
+    });
+  };
 
   return (
     <div className="crm-shell">
@@ -1077,14 +1220,14 @@ export function Shell() {
             aria-label="Navigation"
             onScroll={updateNavScroll}
           >
-            {tabs.map((tab) => {
-              const active = activeTab === tab.id && !modsOpen && !dirOpen;
-              const tabBadge = tabCount(tab, role.direction);
+            {navbarTabs.map((tab) => {
+              const active = activeNavbarTab === tab.id && !modsOpen && !dirOpen;
+              const tabBadge = tabCount(tab, tab.dir || role.direction);
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => navigateTo(tab.id, isExecutive)}
+                  onClick={() => navigateTo(tab.id, isExecutive && !tab.dir)}
                   className={`nav-pill ${active ? "on" : ""}`}
                 >
                   {tab.label}
@@ -1132,22 +1275,30 @@ export function Shell() {
                     <>
                       <button type="button" className="crm-more-scrim" onClick={() => setDirOpen(null)} aria-label="Fermer" />
                       <div className="pill-menu dir-menu" role="menu">
-                        {groups.map((group, index) => (
-                          <div key={menuGroupKey(group, index)} className="pill-section">
-                            <p>{group.group}</p>
-                            {group.items.map((item) => {
-                              const Icon = iconFor(item.id.includes(":") ? item.id.split(":")[1] : item.id);
-                              const count = itemCount(item);
-                              return (
-                                <button key={item.id} type="button" role="menuitem" onClick={() => navigateTo(item.id)} className={view === item.id ? "on" : ""}>
-                                  <Icon size={14} className="pill-ic" />
-                                  <span className="pill-label">{item.label}</span>
-                                  {count > 0 && <span className="pill-badge">{count}</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ))}
+                        {groups.map((group, index) => {
+                          const groupKey = menuGroupKey(group, index);
+                          return (
+                            <AccordionMenuSection
+                              key={groupKey}
+                              group={group}
+                              index={index}
+                              expanded={openPopupGroup === groupKey}
+                              onToggle={() => togglePopupGroup(groupKey)}
+                            >
+                              {group.items.map((item) => {
+                                const Icon = iconFor(item.id.includes(":") ? item.id.split(":")[1] : item.id);
+                                const count = itemCount(item);
+                                return (
+                                  <button key={item.id} type="button" role="menuitem" onClick={() => navigateTo(item.id)} className={view === item.id ? "on" : ""}>
+                                    <Icon size={14} className="pill-ic" />
+                                    <span className="pill-label">{item.label}</span>
+                                    {count > 0 && <span className="pill-badge">{count}</span>}
+                                  </button>
+                                );
+                              })}
+                            </AccordionMenuSection>
+                          );
+                        })}
                       </div>
                     </>
                   )}
@@ -1177,7 +1328,7 @@ export function Shell() {
                 setDirOpen(null);
                 setModsOpen((v) => !v);
               }}
-              className={`nav-pill nav-plus ${modsOpen || (!activeTab && view !== "dashboard") ? "on" : ""}`}
+              className={`nav-pill nav-plus ${modsOpen || (!activeNavbarTab && view !== "dashboard") ? "on" : ""}`}
               aria-expanded={modsOpen}
               aria-haspopup="menu"
               aria-label="Plus de modules"
@@ -1205,28 +1356,36 @@ export function Shell() {
                     zIndex: 101,
                   }}
                 >
-                  {ownGroups.map((group, index) => (
-                    <div key={menuGroupKey(group, index)} className="pill-section">
-                      <p>{group.group}</p>
-                      {group.items.map((item) => {
-                        const Icon = iconFor(item.id);
-                        const count = itemCount(item);
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => navigateTo(item.id, isExecutive && !dirOpen)}
-                            className={view === item.id ? "on" : ""}
-                          >
-                            <Icon size={14} className="pill-ic" />
-                            <span className="pill-label">{item.label}</span>
-                            {count > 0 && <span className="pill-badge">{count}</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
+                  {ownGroups.map((group, index) => {
+                    const groupKey = menuGroupKey(group, index);
+                    return (
+                      <AccordionMenuSection
+                        key={groupKey}
+                        group={group}
+                        index={index}
+                        expanded={openPopupGroup === groupKey}
+                        onToggle={() => togglePopupGroup(groupKey)}
+                      >
+                        {group.items.map((item) => {
+                          const Icon = iconFor(item.id);
+                          const count = itemCount(item);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              role="menuitem"
+                              onClick={() => navigateTo(item.id, isExecutive && !dirOpen)}
+                              className={view === item.id ? "on" : ""}
+                            >
+                              <Icon size={14} className="pill-ic" />
+                              <span className="pill-label">{item.label}</span>
+                              {count > 0 && <span className="pill-badge">{count}</span>}
+                            </button>
+                          );
+                        })}
+                      </AccordionMenuSection>
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -1291,29 +1450,37 @@ export function Shell() {
               role="menu"
               style={{ position: "fixed", left: menuPosition.left, top: menuPosition.top, right: "auto", zIndex: 101 }}
             >
-              {executiveMenuGroups.map((group, index) => (
-                <div key={menuGroupKey(group, index)} className="pill-section">
-                  <p>{group.group}</p>
-                  {group.items.map((item) => {
-                    const itemId = item.id.includes(":") ? item.id.split(":")[1] : item.id;
-                    const Icon = iconFor(itemId);
-                    const count = itemCount(item);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => navigateTo(item.id, isExecutive && !dirOpen)}
-                        className={view === item.id ? "on" : ""}
-                      >
-                        <Icon size={14} className="pill-ic" />
-                        <span className="pill-label">{item.label}</span>
-                        {count > 0 && <span className="pill-badge">{count}</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
+              {executiveMenuGroups.map((group, index) => {
+                const groupKey = menuGroupKey(group, index);
+                return (
+                  <AccordionMenuSection
+                    key={groupKey}
+                    group={group}
+                    index={index}
+                    expanded={openPopupGroup === groupKey}
+                    onToggle={() => togglePopupGroup(groupKey)}
+                  >
+                    {group.items.map((item) => {
+                      const itemId = item.id.includes(":") ? item.id.split(":")[1] : item.id;
+                      const Icon = iconFor(itemId);
+                      const count = itemCount(item);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => navigateTo(item.id, isExecutive && !dirOpen)}
+                          className={view === item.id ? "on" : ""}
+                        >
+                          <Icon size={14} className="pill-ic" />
+                          <span className="pill-label">{item.label}</span>
+                          {count > 0 && <span className="pill-badge">{count}</span>}
+                        </button>
+                      );
+                    })}
+                  </AccordionMenuSection>
+                );
+              })}
             </div>
           </>,
           document.body,
@@ -1334,14 +1501,14 @@ export function Shell() {
               </button>
             </div>
             <div className="crm-drawer-tabs">
-              {tabs.map((tab) => {
-                const tabBadge = tabCount(tab, role.direction);
+              {navbarTabs.map((tab) => {
+                const tabBadge = tabCount(tab, tab.dir || role.direction);
                 return (
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => navigateTo(tab.id, isExecutive)}
-                    className={`crm-drawer-tab ${activeTab === tab.id ? "active" : ""}`}
+                    onClick={() => navigateTo(tab.id, isExecutive && !tab.dir)}
+                    className={`crm-drawer-tab ${activeNavbarTab === tab.id ? "active" : ""}`}
                   >
                     {tab.label}
                     {tabBadge > 0 ? <span className="pill-badge">{tabBadge}</span> : null}
@@ -1350,28 +1517,46 @@ export function Shell() {
               })}
             </div>
             <nav className="crm-drawer-nav">
-              {role.menu.map((group, index) => (
-                <div key={menuGroupKey(group, index)} className="crm-drawer-group">
-                  <div className="crm-drawer-label">{group.dir ? `${executiveDirectionLabel(group.dir)} — ${group.group}` : group.group}</div>
-                  {group.items.map((item) => {
-                    const Icon = iconFor(item.id);
-                    const count = itemCount(item);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={view === item.id ? "active" : ""}
-                        onClick={() => navigateTo(item.id, isExecutive && !group.dir)}
-                        title={item.label}
-                      >
-                        <span className="crm-drawer-ic"><Icon size={14} /></span>
-                        <span className="crm-drawer-text">{item.label}</span>
-                        {count > 0 ? <span className="badge">{count}</span> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
+              {role.menu.map((group, index) => {
+                const groupKey = menuGroupKey(group, index);
+                const expanded = openDrawerGroup === groupKey;
+                const itemsId = `crm-drawer-items-${index}`;
+                return (
+                  <div key={groupKey} className="crm-drawer-group">
+                    <button
+                      type="button"
+                      className="crm-drawer-label crm-drawer-group-toggle"
+                      aria-expanded={expanded}
+                      aria-controls={itemsId}
+                      onClick={() => toggleDrawerGroup(groupKey)}
+                    >
+                      <span className="crm-drawer-group-title">
+                        {group.dir ? `${executiveDirectionLabel(group.dir)} — ${group.group}` : group.group}
+                      </span>
+                      <ChevronDown className={expanded ? "expanded" : ""} size={14} aria-hidden="true" />
+                    </button>
+                    <div id={itemsId} hidden={!expanded}>
+                      {group.items.map((item) => {
+                        const Icon = iconFor(item.id);
+                        const count = itemCount(item);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={view === item.id ? "active" : ""}
+                            onClick={() => navigateTo(item.id, isExecutive && !group.dir)}
+                            title={item.label}
+                          >
+                            <span className="crm-drawer-ic"><Icon size={14} /></span>
+                            <span className="crm-drawer-text">{item.label}</span>
+                            {count > 0 ? <span className="badge">{count}</span> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </nav>
           </aside>
         </>

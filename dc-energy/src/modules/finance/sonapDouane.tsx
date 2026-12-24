@@ -334,8 +334,8 @@ export async function factureSonapSubmit() {
 /* ---------------------------------------------------------------------- */
 export function decadeStatutBadge(d: any) {
   const m: Record<string, { l: string; bg: string; c: string }> = {
-    a_declarer: { l: "À déclarer", bg: "var(--gray-100)", c: "var(--text-2)" },
-    declaree: { l: "Déclarée", bg: "var(--blue-bg)", c: "var(--blue-dark)" },
+    a_declarer: { l: "À déclarer", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
+    declaree: { l: "Déclarée", bg: "var(--green-bg)", c: "var(--green-dark)" },
     payee: { l: "Payée", bg: "var(--green-bg)", c: "var(--green-dark)" },
   };
   const x = m[d.statut] || m.a_declarer;

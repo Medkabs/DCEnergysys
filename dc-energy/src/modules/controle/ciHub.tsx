@@ -11,7 +11,7 @@ import { toast, openModal, closeModal, Modal } from "@/lib/ui";
 import { exportToExcel, printHtml, parsePJ } from "@/lib/documents";
 import { FILIALE } from "@/lib/config";
 import { escapeHtml, fmtGNF, fmtLitres, uid } from "@/lib/format";
-import { Panel, Kpi, KpiGrid, TableWrap, EmptyRow } from "@/components/kit";
+import { Panel, Kpi, KpiGrid, TableWrap, EmptyRow, CountBadge } from "@/components/kit";
 import { delaiCIDepasse } from "@/modules/manuel/manuelViews";
 import { auditCarburantData } from "@/modules/operations/helpers";
 import { openControleModal } from "@/modules/comptable";
@@ -288,7 +288,7 @@ export function ViewControle_fileUnique() {
     <div className="panel">
       <div className="panel-head">
         <h3>File unique — Contrôle Interne</h3>
-        <span className="count">{visibles.length} · {nRetard} en retard · {nAssignes} assigné{nAssignes > 1 ? "s" : ""}</span>
+        <CountBadge>{visibles.length} · {nRetard} en retard · {nAssignes} assigné{nAssignes > 1 ? "s" : ""}</CountBadge>
       </div>
       <div className="rowsub" style={{ marginBottom: 10 }}>
         File de production : assignation, statut de travail, notes, SLA et lien d'action. Les dossiers marqués « Terminé » disparaissent de la file active.
@@ -574,7 +574,7 @@ export function ViewControle_modifsApresCoup() {
       <div className="panel">
         <div className="panel-head">
           <h3>Modifications après coup</h3>
-          <span className="count">{rows.length} signalement{rows.length > 1 ? "s" : ""}</span>
+          <CountBadge>{rows.length} signalement{rows.length > 1 ? "s" : ""}</CountBadge>
         </div>
         <div className="rowsub" style={{ marginBottom: 12 }}>
           Escalade production : ouvrir une investigation suivie (responsable, échéance, journal d'actions) ou créer une anomalie.
@@ -630,7 +630,7 @@ export function ViewControle_investigations() {
     <div className="panel">
       <div className="panel-head">
         <h3>Investigations Contrôle Interne</h3>
-        <span className="count">{visibles.length}</span>
+        <CountBadge>{visibles.length}</CountBadge>
       </div>
       <div className="toolbar-row" style={{ marginBottom: 12, gap: 10 }}>
         <select className="field-input" style={{ maxWidth: 180 }} value={filtre} onChange={(e) => setFiltre(e.target.value as any)}>
@@ -910,7 +910,7 @@ export function ViewControle_echantillonnage() {
   return (
     <>
       <div className="panel">
-        <div className="panel-head"><h3>Échantillonnage mensuel</h3><span className="count">Campagnes signées</span></div>
+        <div className="panel-head"><h3>Échantillonnage mensuel</h3><CountBadge>Campagnes signées</CountBadge></div>
         <div className="rowsub" style={{ marginBottom: 12 }}>
           Campagne persistée : tirage, checklist cochée, signature CI (audit trail dans le journal des validations).
         </div>
@@ -935,7 +935,7 @@ export function ViewControle_echantillonnage() {
         <div className="panel">
           <div className="panel-head">
             <h3>{actif.ref}</h3>
-            <span className="count">{actif.statut}{actif.signePar ? ` · signé par ${actif.signePar} le ${actif.signeLe}` : ""}</span>
+            <CountBadge>{actif.statut}{actif.signePar ? ` · signé par ${actif.signePar} le ${actif.signeLe}` : ""}</CountBadge>
           </div>
           <TableWrap>
             <table>

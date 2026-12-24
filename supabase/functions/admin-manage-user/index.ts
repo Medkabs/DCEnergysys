@@ -265,7 +265,7 @@ Deno.serve(async (req) => {
   function getTarget(profileId: string) {
     return admin
       .from("profiles")
-      .select("id, role, department, position_level, manager_id, scope, actif")
+      .select("id, role, department, position_level, manager_id, scope, actif, employee_id")
       .eq("id", profileId)
       .maybeSingle();
   }
@@ -321,6 +321,67 @@ Deno.serve(async (req) => {
       if (manager.position_level === "director" && manager.department !== input.department) {
         return "Le responsable doit appartenir à la même direction.";
       }
+    }
+    return null;
+  }
+
+  function employeeApprovalError(
+    employee: {
+      statut_validation_dg?: string | null;
+      controle_valide_par?: string | null;
+      controle_valide_le?: string | null;
+      valide_par_dg?: string | null;
+      date_validation_dg?: string | null;
+      approval_exempt?: boolean | null;
+      approval_exempt_by?: string | null;
+      approval_exempt_at?: string | null;
+      approval_exempt_reason?: string | null;
+    },
+    allowAdminExemption: boolean,
+  ): { message: string; status: number } | null {
+    if (employee.approval_exempt === true) {
+      if (!allowAdminExemption) {
+        return {
+          message: "Seul l'administrateur peut utiliser un dossier exempté du circuit de validation.",
+          status: 403,
+        };
+      }
+      if (
+        !employee.approval_exempt_by?.trim() ||
+        !employee.approval_exempt_at?.trim() ||
+        !employee.approval_exempt_reason?.trim()
+      ) {
+        return {
+          message: "La justification et la traçabilité de l'exemption administrateur sont incomplètes.",
+          status: 400,
+        };
+      }
+      return null;
+    }
+
+    if (employee.statut_validation_dg !== "valide") {
+      return {
+        message: "Le compte ne peut être créé ou activé qu'après validation par le DG/DGA.",
+        status: 400,
+      };
+    }
+    if (
+      !employee.controle_valide_par?.trim() ||
+      !employee.controle_valide_le?.trim()
+    ) {
+      return {
+        message: "La vérification du Contrôle Interne n'est pas enregistrée.",
+        status: 400,
+      };
+    }
+    if (
+      !employee.valide_par_dg?.trim() ||
+      !employee.date_validation_dg?.trim()
+    ) {
+      return {
+        message: "La validation du DG/DGA n'est pas enregistrée.",
+        status: 400,
+      };
     }
     return null;
   }
@@ -678,7 +739,7 @@ Deno.serve(async (req) => {
     }
     const { data: employeeRecord, error: employeeError } = await admin
       .from("employes")
-      .select("id, nom, poste, filiale, department, service, position_level, position_code, statut_validation_dg")
+      .select("id, nom, poste, filiale, department, service, position_level, position_code, statut_validation_dg, controle_valide_par, controle_valide_le, valide_par_dg, date_validation_dg, approval_exempt, approval_exempt_by, approval_exempt_at, approval_exempt_reason")
       .eq("id", employeeId)
       .maybeSingle();
     if (employeeError) return json({ ok: false, error: employeeError.message }, 500);
@@ -686,9 +747,8 @@ Deno.serve(async (req) => {
     if (normalizeScope(employeeRecord.filiale) !== "dcenergy") {
       return json({ ok: false, error: "Ce dossier n'appartient pas à DC Energy." }, 403);
     }
-    if (employeeRecord.statut_validation_dg !== "valide") {
-      return json({ ok: false, error: "Le compte ne peut être créé que pour un employé validé par le DG." }, 400);
-    }
+    const approvalError = employeeApprovalError(employeeRecord, isAdmin);
+    if (approvalError) return json({ ok: false, error: approvalError.message }, approvalError.status);
     const person = String(employeeRecord.nom || "").trim();
     if (!person) return json({ ok: false, error: "Le dossier employé n'a pas de nom." }, 400);
     const { data: linkedProfile, error: linkedProfileError } = await admin
@@ -813,7 +873,7 @@ Deno.serve(async (req) => {
 
     const { data: employeeRecord, error: employeeError } = await admin
       .from("employes")
-      .select("id, filiale, statut_validation_dg, approval_exempt")
+      .select("id, filiale, statut_validation_dg, controle_valide_par, controle_valide_le, valide_par_dg, date_validation_dg, approval_exempt, approval_exempt_by, approval_exempt_at, approval_exempt_reason")
       .eq("id", employeeId)
       .maybeSingle();
     if (employeeError) return json({ ok: false, error: employeeError.message }, 500);
@@ -821,9 +881,8 @@ Deno.serve(async (req) => {
     if (normalizeScope(employeeRecord.filiale) !== "dcenergy") {
       return json({ ok: false, error: "Ce dossier n'appartient pas à DC Energy." }, 403);
     }
-    if (!employeeRecord.approval_exempt && employeeRecord.statut_validation_dg !== "valide") {
-      return json({ ok: false, error: "Le dossier employé doit être validé avant le rattachement." }, 400);
-    }
+    const approvalError = employeeApprovalError(employeeRecord, isAdmin);
+    if (approvalError) return json({ ok: false, error: approvalError.message }, approvalError.status);
 
     const { data: linkedProfile, error: linkedProfileError } = await admin
       .from("profiles")
@@ -860,10 +919,10 @@ Deno.serve(async (req) => {
     const password = String(body.password || "");
     const role = String(body.role || "");
     const person = String(body.person || "").trim();
-    if (role === "administrateur" && !isAdmin) {
+    if (!isAdmin || role !== "administrateur") {
       return json({
         ok: false,
-        error: "Seul l'administrateur peut créer un autre compte administrateur.",
+        error: "La création directe est réservée à un compte administrateur système. Les autres comptes nécessitent un dossier employé validé ou la création conjointe réservée à l'administrateur.",
       }, 403);
     }
     const department = typeof body.department === "string" ? body.department : null;
@@ -1018,6 +1077,26 @@ Deno.serve(async (req) => {
         return json({ ok: false, error: "Le statut actif/inactif doit être indiqué." }, 400);
       }
       const actif = body.actif === true;
+      if (actif) {
+        if (!target.employee_id) {
+          if (!isAdmin || target.role !== "administrateur") {
+            return json({
+              ok: false,
+              error: "Un compte sans dossier employé ne peut pas être activé sans l'intervention de l'administrateur.",
+            }, 403);
+          }
+        } else {
+          const { data: employeeRecord, error: employeeError } = await admin
+            .from("employes")
+            .select("statut_validation_dg, controle_valide_par, controle_valide_le, valide_par_dg, date_validation_dg, approval_exempt, approval_exempt_by, approval_exempt_at, approval_exempt_reason")
+            .eq("id", target.employee_id)
+            .maybeSingle();
+          if (employeeError) return json({ ok: false, error: employeeError.message }, 500);
+          if (!employeeRecord) return json({ ok: false, error: "Dossier employé introuvable." }, 404);
+          const approvalError = employeeApprovalError(employeeRecord, isAdmin);
+          if (approvalError) return json({ ok: false, error: approvalError.message }, approvalError.status);
+        }
+      }
       if (!actif && target.role === "administrateur") {
         try {
           if (!(await hasOtherActiveAdministrator(profileId))) {

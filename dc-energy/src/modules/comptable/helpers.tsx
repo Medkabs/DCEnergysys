@@ -6,7 +6,7 @@ import { toast } from "@/lib/ui";
 import { PJ, ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { fmtGNF } from "@/lib/format";
 import { CATEGORIES, CAT_COLOR, CatTag } from "@/lib/statuts";
-import { EmptyRow, TableWrap } from "@/components/kit";
+import { CountBadge, EmptyRow, TableWrap } from "@/components/kit";
 
 /** Removes an item from a DATA collection and from the database, restoring it on failure. */
 export async function supprimerDeCollection(collection: string, id: any, opts: { label?: string; dbTable?: string; dbRefField?: string; dbRefCol?: string } = {}) {
@@ -42,7 +42,7 @@ export function SimpleTablePanel({ title, rows }: { title: ReactNode; rows: Simp
   const hasCat = rows.some((r) => r.cat);
   return (
     <div className="panel">
-      <div className="panel-head"><h3>{title}</h3><span className="count">{rows.length} dossiers</span></div>
+      <div className="panel-head"><h3>{title}</h3><CountBadge>{rows.length} dossiers</CountBadge></div>
       <TableWrap>
         <table>
           <thead><tr><th>Référence</th><th>Dossier</th>{hasCat ? <th>Catégorie</th> : null}{hasDate ? <th>Date d'émission</th> : null}<th>Montant</th><th></th></tr></thead>

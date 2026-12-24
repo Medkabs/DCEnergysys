@@ -149,8 +149,8 @@ export function supprimerGapd(idOrRef: string) {
 
 export function gapdLettreBadge(g: any) {
   const s = g.lettreStatut || "non_redigee";
-  if (s === "non_redigee") return <span className="tag tag-neutral">Lettre non rédigée</span>;
-  if (s === "attente_signature_dg") return <Tag {...TONES.blue}>En attente signature DG</Tag>;
+  if (s === "non_redigee") return <span className="tag tag-danger">Lettre non rédigée</span>;
+  if (s === "attente_signature_dg") return <Tag {...TONES.warning}>En attente signature DG</Tag>;
   if (s === "rejetee") return <Tag {...TONES.red}>Rejetée par la Direction</Tag>;
   return <Tag {...TONES.green}>Signée &amp; archivée</Tag>;
 }

@@ -7,7 +7,7 @@ import { toast, openModal, closeModal, Modal, openErrorBanner } from "@/lib/ui";
 import { exportToExcel, PJ } from "@/lib/documents";
 import { fmtGNF, uid } from "@/lib/format";
 import { CatTag, Late, demandeStatutDetaille, demandeStatutDetailleClass } from "@/lib/statuts";
-import { Kpi, KpiGrid, TableWrap, EmptyRow, Distrib } from "@/components/kit";
+import { Kpi, KpiGrid, TableWrap, EmptyRow, Distrib, CountBadge } from "@/components/kit";
 import { simpleTablePanel } from "@/modules/shared";
 import { archiverSuppression } from "@/modules/manuel/manuelViews";
 import { openControleModal } from "@/modules/comptable";
@@ -88,7 +88,7 @@ export function ViewControle_dashboard() {
       </KpiGrid>
       <div className="layout2">
         <div className="panel">
-          <div className="panel-head"><h3>Dossiers à vérifier</h3><span className="count">{aVerifier.length} dossiers — validés par le Comptable, en attente de contrôle</span></div>
+          <div className="panel-head"><h3>Dossiers à vérifier</h3><CountBadge>{aVerifier.length} dossiers — validés par le Comptable, en attente de contrôle</CountBadge></div>
           <TableWrap>
             <table>
               <thead><tr><th>Référence</th><th>Dossier</th><th>Catégorie</th><th>Montant</th><th></th></tr></thead>
@@ -163,7 +163,7 @@ export function ViewControle_daView() {
   const list = filtreStatut === "verifiees" ? verifiees : filtreStatut === "modifiees" ? modifiees : all;
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Demandes d'achat — historique</h3><span className="count">{list.length} dossier{list.length > 1 ? "s" : ""}</span></div>
+      <div className="panel-head"><h3>Demandes d'achat — historique</h3><CountBadge>{list.length} dossier{list.length > 1 ? "s" : ""}</CountBadge></div>
       {modifiees.length ? (
         <div className="rowsub" style={{ marginBottom: 10, color: "var(--gold2-dark)" }}>
           ⚠ {modifiees.length} dossier{modifiees.length > 1 ? "s" : ""} modifié{modifiees.length > 1 ? "s" : ""} par les Achats après coup — pour information, voir la colonne "Modifié après coup".
@@ -230,7 +230,7 @@ export function ViewControle_anomalies() {
     <div className="panel">
       <div className="panel-head">
         <h3>Anomalies détectées</h3>
-        <span className="count">{list.length} dossier{list.length > 1 ? "s" : ""}{enRetard > 0 ? ` — ${enRetard} en retard` : ""}</span>
+        <CountBadge>{list.length} dossier{list.length > 1 ? "s" : ""}{enRetard > 0 ? ` — ${enRetard} en retard` : ""}</CountBadge>
       </div>
       <div className="toolbar-row">
         <select className="field-input" style={{ maxWidth: 220 }} value={filtreFiliale} onChange={(e) => { anomFiltreFiliale = e.target.value; setFiltreFiliale(e.target.value); }}>
@@ -402,7 +402,7 @@ export function ViewControle_cartographieRisques() {
     <div className="panel">
       <div className="panel-head">
         <h3>Cartographie des risques</h3>
-        <span className="count">{list.length} risque{list.length > 1 ? "s" : ""} identifié{list.length > 1 ? "s" : ""}</span>
+        <CountBadge>{list.length} risque{list.length > 1 ? "s" : ""} identifié{list.length > 1 ? "s" : ""}</CountBadge>
       </div>
       <div className="rowsub" style={{ marginBottom: 12 }}>Niveau de criticité = Probabilité × Impact (échelle 1 à 5 chacun).</div>
       <div style={{ marginBottom: 16, padding: 14, border: "1px solid var(--gray-100)", borderRadius: 8 }}>
@@ -487,7 +487,7 @@ export function ViewControle_evaluationFournisseurs() {
   const list = scoped(data.fournisseursTransport || []);
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Évaluation fournisseurs/transporteurs</h3><span className="count">{list.length} fournisseur{list.length > 1 ? "s" : ""}</span></div>
+      <div className="panel-head"><h3>Évaluation fournisseurs/transporteurs</h3><CountBadge>{list.length} fournisseur{list.length > 1 ? "s" : ""}</CountBadge></div>
       <div className="rowsub" style={{ marginBottom: 12 }}>
         Seuil d'alerte : {getSeuilIncidentsAlerte()} incidents. Un fournisseur au-delà apparaît en rouge ici et avec une alerte visible avant sélection sur une commande.
       </div>
@@ -595,7 +595,7 @@ export function renderConformitePanel(moisFiltre?: string) {
     <div className="panel">
       <div className="panel-head">
         <h3>Rapport de conformité</h3>
-        <span className="count">{moisFiltre ? `Période ${moisFiltre}` : "Depuis le premier dossier"} · DC Energy</span>
+        <CountBadge>{moisFiltre ? `Période ${moisFiltre}` : "Depuis le premier dossier"} · DC Energy</CountBadge>
       </div>
       <div className="stat-row"><span>Dossiers conformes transmis</span><span className="v pos">{total.conformes}</span></div>
       <div className="stat-row"><span>Dossiers non conformes retournés</span><span className="v neg">{total.nonConformes}</span></div>
@@ -669,7 +669,7 @@ export function ViewConformite() {
       <div className="panel">
         <div className="panel-head">
           <h3>Rapport de conformité</h3>
-          <span className="count">{snap ? `Snapshot ${mois}` : mois ? `Période ${mois} (live)` : "Cumul live"} · DC Energy</span>
+          <CountBadge>{snap ? `Snapshot ${mois}` : mois ? `Période ${mois} (live)` : "Cumul live"} · DC Energy</CountBadge>
         </div>
         <div className="stat-row"><span>Dossiers conformes transmis</span><span className="v pos">{total.conformes}</span></div>
         <div className="stat-row"><span>Dossiers non conformes retournés</span><span className="v neg">{total.nonConformes}</span></div>

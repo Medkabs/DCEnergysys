@@ -174,10 +174,10 @@ export function auditCarburantData() {
 /* ---------------------------------------------------------------------- */
 export function intentionStatutBadge(it: any): ReactNode {
   const m: Record<string, { l: string; bg: string; c: string }> = {
-    attente_dg: { l: "En attente DG/DGA", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" },
+    attente_dg: { l: "En attente DG/DGA", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
     rejetee: { l: "Rejetée", bg: "var(--red-bg)", c: "var(--red-dark)" },
-    validee: { l: "Validée — à envoyer", bg: "var(--blue-bg)", c: "var(--blue-dark)" },
-    envoyee_sonap: { l: "Envoyée à SONAP", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" },
+    validee: { l: "Validée — à envoyer", bg: "var(--green-bg)", c: "var(--green-dark)" },
+    envoyee_sonap: { l: "Envoyée à SONAP", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
     validee_sonap: { l: "Validée par SONAP", bg: "var(--green-bg)", c: "var(--green-dark)" },
   };
   const x = m[it.statut] || m.attente_dg;

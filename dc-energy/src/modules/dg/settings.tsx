@@ -21,7 +21,7 @@ import { canEditDomainSettings, currentIsDirector } from "@/store/positionAccess
 import { envoyerAuxRoles } from "@/app/Messagerie";
 import { renderParametresGroupePanel } from "@/modules/comptable/tresorerie";
 import { ViewRH_parametres } from "@/modules/sgrh/rh";
-import { MoneyInput } from "@/components/kit";
+import { CountBadge, MoneyInput } from "@/components/kit";
 
 function roleLabelCourt(role: string) {
   if (role === "dg") return "DG";
@@ -36,7 +36,7 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
       <div className="panel-head">
         <div className="panel-title">
           <h3>{title}</h3>
-          {sub ? <span className="count">{sub}</span> : null}
+          {sub ? <CountBadge>{sub}</CountBadge> : null}
         </div>
       </div>
       {children}

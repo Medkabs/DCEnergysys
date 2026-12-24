@@ -127,7 +127,7 @@ export function ViewDeletionRequests() {
                   <div>{request.created_at ? new Date(request.created_at).toLocaleString("fr-FR") : "—"}</div>
                 </td>
                 <td className="rowsub">{request.reason}</td>
-                <td><span className={`tag ${request.status === "pending" ? "tag-neutral" : ""}`}>{statusLabel(request.status)}</span></td>
+                <td><span className={`tag ${["approved", "executed"].includes(request.status) ? "tag-complete" : request.status === "pending" ? "tag-warning" : "tag-danger"}`}>{statusLabel(request.status)}</span></td>
                 <td className="rowsub">
                   {request.reviewed_by_name || "—"}
                   {request.reviewed_at ? <div>{new Date(request.reviewed_at).toLocaleString("fr-FR")}</div> : null}

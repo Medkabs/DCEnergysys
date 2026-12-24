@@ -7,7 +7,7 @@ import { currentPerson, go } from "@/store/session";
 import { PJ } from "@/lib/documents";
 import { fmtGNF, fmtM } from "@/lib/format";
 import { CatTag, Late } from "@/lib/statuts";
-import { EmptyRow, TableWrap } from "@/components/kit";
+import { CountBadge, EmptyRow, TableWrap } from "@/components/kit";
 import { ouvrirNouvelleAPTransportManuelle } from "@/modules/finance";
 import { rattraperFacturationLivraisons } from "@/modules/ventes";
 import { contratActifPour } from "@/modules/commercial";
@@ -91,7 +91,7 @@ export function ViewComptable_dashboard() {
       <div className="layout2">
         <div>
           <div className="panel">
-            <div className="panel-head"><h3>Autorisations de paiement</h3><span className="count">{rows.length} dossiers</span></div>
+            <div className="panel-head"><h3>Autorisations de paiement</h3><CountBadge>{rows.length} dossiers</CountBadge></div>
             <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
               {chip("urgence", "Urgence")}
               {chip("a_valider", "À valider", aValider.length)}
@@ -126,7 +126,7 @@ export function ViewComptable_dashboard() {
           <div className="panel">
             <div className="panel-head">
               <h3>Créances urgentes</h3>
-              <span className="count">{creancesUrgentes.length} échues · <button type="button" className="btn ghost sm" onClick={() => go("recouvrement_consult")}>Tout voir</button></span>
+              <CountBadge>{creancesUrgentes.length} échues · <button type="button" className="btn ghost sm" onClick={() => go("recouvrement_consult")}>Tout voir</button></CountBadge>
             </div>
             <TableWrap>
               <table>
@@ -175,7 +175,7 @@ export function ViewComptable_facturesFournisseurs() {
   const list = scoped(DATA.paiements);
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Factures fournisseurs</h3><span className="count">{list.length} facture{list.length > 1 ? "s" : ""} — toutes situations</span></div>
+      <div className="panel-head"><h3>Factures fournisseurs</h3><CountBadge>{list.length} facture{list.length > 1 ? "s" : ""} — toutes situations</CountBadge></div>
       <TableWrap>
         <table>
           <thead><tr><th>Référence</th><th>Fournisseur</th><th>Dossier</th><th>Catégorie</th><th>Montant</th><th>Statut</th><th></th></tr></thead>
@@ -234,7 +234,7 @@ export function ViewComptable_facturesClients() {
   const creances = scoped(DATA.creances).filter((c: any) => c.produit !== "Transport" && (!c.factureImprimeeAt || c.paiementSignaleAt));
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Factures clients</h3><span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""} à suivre</span></div>
+      <div className="panel-head"><h3>Factures clients</h3><CountBadge>{creances.length} facture{creances.length > 1 ? "s" : ""} à suivre</CountBadge></div>
       <div className="rowsub" style={{ marginBottom: 10 }}>Le responsable commercial enregistre le ou les chèques et joint la preuve physique. Le paiement peut être partiel. L’encaissement reste verrouillé jusqu’à cette déclaration, puis se valide après rapprochement bancaire avec le reçu de la Banque. Le transport n’est pas facturé au client.</div>
       <button className="btn ghost sm" style={{ marginBottom: 12 }} onClick={() => rattraperFacturationLivraisons()}><RefreshCw size={14} /> Générer les factures manquantes (livraisons déjà effectuées)</button>
       <TableWrap>
@@ -255,7 +255,7 @@ export function ViewComptable_facturesClients() {
                 <td>
                   {c.paiementSignaleAt ? (
                     <>
-                      <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>
+                      <span className="tag tag-warning">
                         Paiement signalé · {fmtGNF(c.montantPaiementSignale || 0)}
                       </span>
                       <div className="rowsub" style={{ marginTop: 4 }}>
@@ -263,11 +263,11 @@ export function ViewComptable_facturesClients() {
                       </div>
                     </>
                   ) : c.statut === "a_facturer" ? (
-                    <span className="tag tag-neutral">À imprimer</span>
+                    <span className="tag tag-warning">À imprimer</span>
                   ) : c.statut === "encaissee" ? (
                     <span className="tag tag-complete">Encaissée</span>
                   ) : (
-                    <span className="tag tag-neutral">À payer</span>
+                    <span className="tag tag-warning">À payer</span>
                   )}
                 </td>
                 <td style={{ whiteSpace: "nowrap" }}>
@@ -297,7 +297,7 @@ export function ViewCommercial_facturesClients() {
     <div className="panel">
       <div className="panel-head">
         <h3>Factures clients</h3>
-        <span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""}</span>
+        <CountBadge>{creances.length} facture{creances.length > 1 ? "s" : ""}</CountBadge>
       </div>
       <div className="rowsub" style={{ marginBottom: 10 }}>
         Après livraison, le responsable commercial enregistre ici le ou les chèques reçus et joint la preuve physique. Le paiement peut être partiel. La Comptabilité valide ensuite l’encaissement après rapprochement bancaire.
@@ -330,7 +330,7 @@ export function ViewCommercial_facturesClients() {
                       </span>
                     ) : signale ? (
                       <>
-                        <span className="tag" style={{ color: "var(--gold2-dark)", background: "var(--gold2-bg)" }}>
+                        <span className="tag tag-warning">
                           Paiement signalé · {fmtGNF(c.montantPaiementSignale || 0)}
                         </span>
                         <div className="rowsub" style={{ marginTop: 4 }}>
@@ -340,7 +340,7 @@ export function ViewCommercial_facturesClients() {
                       </>
                     ) : (
                       <>
-                        <span className="tag tag-neutral">À payer</span>
+                        <span className="tag tag-warning">À payer</span>
                         {encaisse > 0 && <div className="rowsub" style={{ marginTop: 4 }}>Paiements confirmés : {fmtGNF(encaisse)}</div>}
                         {c.retard > 0 && <div className="rowsub" style={{ color: "var(--red)" }}>Échue {c.retard} j</div>}
                       </>
@@ -370,7 +370,7 @@ export function ViewComptable_recouvrement({ consultation = false }: { consultat
   const creances = scoped(DATA.creances).filter((c: any) => c.produit !== "Transport" && c.statut !== "a_facturer");
   return (
     <div className="panel">
-      <div className="panel-head"><h3>{consultation ? "Encaissements & recouvrement — consultation" : "Recouvrement"}</h3><span className="count">{creances.length} facture{creances.length > 1 ? "s" : ""}</span></div>
+      <div className="panel-head"><h3>{consultation ? "Encaissements & recouvrement — consultation" : "Recouvrement"}</h3><CountBadge>{creances.length} facture{creances.length > 1 ? "s" : ""}</CountBadge></div>
       <div className="rowsub" style={{ marginBottom: 10 }}>
         {consultation
           ? "Historique en consultation. La Comptabilité valide l’encaissement des chèques enregistrés par le responsable commercial, après rapprochement bancaire et reçu de la Banque."
@@ -397,7 +397,7 @@ export function ViewComptable_recouvrement({ consultation = false }: { consultat
                     </>
                   ) : c.retard > 0
                     ? <span className="tag" style={{ color: "var(--red)", background: "var(--red-bg)" }}>Échue {c.retard}j</span>
-                    : <span className="tag tag-neutral">À échoir</span>}
+                    : <span className="tag tag-warning">À échoir</span>}
                   {c.statut !== "encaissee" && c.montantEncaisse > 0 ? <div className="rowsub" style={{ marginTop: 4, color: "var(--green-dark)" }}>Déjà encaissé : {fmtGNF(c.montantEncaisse)} — reste {fmtGNF(c.montant - c.montantEncaisse)}</div> : null}
                 </td>
                 <td style={{ whiteSpace: "nowrap" }}>

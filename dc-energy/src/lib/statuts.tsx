@@ -45,6 +45,7 @@ export const TONES = {
   red: { bg: "var(--red-bg)", color: "var(--red-dark)" },
   blue: { bg: "var(--blue-bg)", color: "var(--blue-dark)" },
   gold: { bg: "var(--gold2-bg)", color: "var(--gold2-dark)" },
+  warning: { bg: "var(--gold2-bg)", color: "var(--status-yellow)" },
   purple: { bg: "var(--purple-bg)", color: "var(--purple-dark)" },
   gray: { bg: "var(--gray-100)", color: "var(--gray-600)" },
 };
@@ -69,9 +70,24 @@ export function statutLabel(s: string): string {
   return m[s] || s;
 }
 export function statutTagClass(s: string): string {
-  if (["decaisse", "payee", "livree", "liquidee"].includes(s)) return "tag-complete";
-  if (["cloture_achat", "transmis_paiement", "autorisee"].includes(s)) return "tag-marchandises";
-  if (["attente_achats", "attente_dg", "attente_comptable", "attente_comptable_pm", "attente_controle", "attente_controle_interne", "attente_decaissement", "consultation_fournisseurs", "attente_achats_justificatif"].includes(s)) return "tag-transport";
+  const statut = String(s ?? "").trim().toLowerCase();
+  if ([
+    "rejetee", "rejete", "rejetee_client", "refuse", "refusee", "refusee_seuil", "refusee_bc", "refusee_dg",
+    "annule", "annulee", "bloquee", "suspendu", "inactif", "desactive", "expire", "echoue", "failed", "rejected",
+    "incomplet", "incomplete", "a_completer", "non_complet", "non_complete", "not_completed", "non_conforme",
+    "manquant", "retard", "en_retard", "late", "litige", "attente_achats_justificatif", "facture_manquante",
+    "non_facture", "non_facturee", "sans_justificatif",
+  ].includes(statut)) return "tag-danger";
+  if ([
+    "decaisse", "payee", "livree", "liquidee", "actif", "active", "valide", "validee", "approuve", "approuvee",
+    "cloture_achat", "exempt_admin", "complete", "completed", "approved", "accepted", "livre", "encaissee",
+    "signe", "validee_sonap",
+  ].includes(statut)) return "tag-complete";
+  if (statut.startsWith("attente") || statut.startsWith("waiting") || statut.startsWith("pending") || [
+    "attente", "en_attente", "pending", "en_cours", "en_cours_de_traitement", "en_route", "chargee", "en_livraison",
+    "consultation_fournisseurs", "envoyee_sonap", "transmis_paiement", "autorisee", "a_declarer", "a_payer",
+    "a_facturer", "in_progress",
+  ].includes(statut)) return "tag-warning";
   return "tag-neutral";
 }
 export function paiementLiePourDemande(d: any) {
@@ -126,7 +142,10 @@ export function ctStatutLabel(ct: any): string {
   return ({ en_attente: "En attente", liquidee: "Liquidé", chargee: "Chargé", en_livraison: "En cours de livraison", livree: "Livré" } as any)[ctStatut(ct)] || ctStatut(ct);
 }
 export function ctStatutColor(ct: any): string {
-  return ({ en_attente: "var(--text-2)", liquidee: "var(--gold-dark)", chargee: "var(--blue-dark)", en_livraison: "var(--blue)", livree: "var(--green-dark)" } as any)[ctStatut(ct)] || "var(--text-2)";
+  const tone = statutTagClass(ctStatut(ct));
+  if (tone === "tag-complete") return "var(--green-dark)";
+  if (tone === "tag-danger") return "var(--red-dark)";
+  return "var(--gold-dark)";
 }
 /** Citerne déjà chargée, en route ou livrée — elle ne revient plus dans « à charger ». */
 export function citerneDejaChargee(ct: any): boolean {

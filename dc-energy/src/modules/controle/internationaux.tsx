@@ -55,13 +55,13 @@ function enGNF(montant: number, taux: number) {
 
 function Statut({ s }: { s: string }) {
   const map: Record<string, [string, string]> = {
-    attente_controle: ["En attente Contrôle Interne", "tag-transport"],
-    attente_dpm: ["En attente Projets & Marchés", "tag-transport"],
+    attente_controle: ["En attente Contrôle Interne", "tag-warning"],
+    attente_dpm: ["En attente Projets & Marchés", "tag-warning"],
     valide: ["Visé", "tag-marchandises"],
     validee: ["Validée", "tag-marchandises"],
-    refuse: ["Refusé", "tag-neutral"],
-    refusee: ["Refusée", "tag-neutral"],
-    bloquee: ["Bloquée", "tag-neutral"],
+    refuse: ["Refusé", "tag-danger"],
+    refusee: ["Refusée", "tag-danger"],
+    bloquee: ["Bloquée", "tag-danger"],
   };
   const [label, cls] = map[s] || [s, "tag-neutral"];
   return <span className={`tag ${cls}`}>{label}</span>;

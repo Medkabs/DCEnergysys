@@ -10,7 +10,7 @@ import { AckChecks, VisaLigne } from "./decisionAck";
 import { getAppConfig } from "@/store/appConfig";
 import { fmtGNF, fmtLitres, fmtM } from "@/lib/format";
 import { CatTag, TypeTag, statutLabel, statutCommandeLabel } from "@/lib/statuts";
-import { Kpi, KpiGrid, Greet, Panel, TableWrap, EmptyRow } from "@/components/kit";
+import { Kpi, KpiGrid, Greet, Panel, TableWrap, EmptyRow, CountBadge } from "@/components/kit";
 import { simpleTablePanel } from "@/modules/shared";
 import { dgConfirmerAchat, dgRejeterAchat, dgRejeterFournisseurAchat, dgValiderFournisseurAchat, montantDemandeAchat } from "@/modules/achats";
 import { dgRejeterPaiement, openDGPaiementModal } from "@/modules/comptable";
@@ -192,7 +192,7 @@ export function ViewDG_dashboardActivite() {
           <div className="panel">
             <div className="panel-head">
               <h3>En attente de votre décision</h3>
-              <span className="count">{totalAttente} dossier{totalAttente > 1 ? "s" : ""}</span>
+              <CountBadge>{totalAttente} dossier{totalAttente > 1 ? "s" : ""}</CountBadge>
             </div>
             <TableWrap>
               <table>
@@ -455,7 +455,7 @@ export function ViewDG_procedureAchats() {
     <div className="panel">
       <div className="panel-head">
         <h3>Procédure Achats — vue complète — {currentFiliale()}</h3>
-        <span className="count">{rows.length} dossiers actifs, toutes étapes confondues</span>
+        <CountBadge>{rows.length} dossiers actifs, toutes étapes confondues</CountBadge>
       </div>
       <div className="rowsub" style={{ marginBottom: 4 }}>
         De l'expression de besoin au paiement exécuté — 10 étapes, 6 acteurs (Service demandeur, Responsable Achats, Directeur Général, Fournisseurs, Comptable, Contrôle Interne).
@@ -815,7 +815,7 @@ export function ViewDG_transitaire() {
 
   const statutTag = (st: string) => {
     if (st === "livre") return <span className="tag tag-complete">Livré</span>;
-    if (st === "en_route") return <span className="tag" style={{ background: "var(--gold2-bg)", color: "var(--gold2-dark)" }}>En route</span>;
+    if (st === "en_route") return <span className="tag tag-warning">En route</span>;
     return <span className="tag" style={{ background: "var(--red-bg)", color: "var(--red-dark)" }}>À charger</span>;
   };
 
@@ -943,7 +943,7 @@ export function ViewDG_procedureVente() {
     <div className="panel">
       <div className="panel-head">
         <h3>Procédure Vente — vue complète — {currentFiliale()}</h3>
-        <span className="count">{rows.length} commandes actives, produits et services</span>
+        <CountBadge>{rows.length} commandes actives, produits et services</CountBadge>
       </div>
       <div className="rowsub" style={{ marginBottom: 4 }}>
         De la commande client à la livraison ou réalisation — tronc commun jusqu'aux Opérations, puis embranchement : les produits (carburant) génèrent des bons de livraison, les services sont exécutés directement.

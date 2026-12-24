@@ -43,9 +43,9 @@ export function achatsActionBtn(d: any): ReactNode {
 
 export function receptionStatutTag(d: any): ReactNode {
   if (d.statut !== "bc_emis") return <span className="tag tag-marchandises">Facture reçue — AP créée</span>;
-  if (!d.receptionStatut) return <span className="tag tag-neutral">En attente de réception</span>;
+  if (!d.receptionStatut) return <span className="tag tag-warning">En attente de réception</span>;
   if (d.receptionStatut === "conforme") return <span className="tag tag-marchandises">Réception conforme</span>;
-  if (d.receptionStatut === "partielle") return <span className="tag tag-neutral" style={{ color: "var(--gold-dark,#946200)" }}>Réception partielle</span>;
+  if (d.receptionStatut === "partielle") return <span className="tag tag-warning">Réception partielle</span>;
   return <span className="tag" style={{ background: "var(--red-bg)", color: "var(--red-dark)" }}>⚠ Litige livraison</span>;
 }
 

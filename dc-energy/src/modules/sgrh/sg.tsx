@@ -679,7 +679,7 @@ export function ViewDirection_demandeImpression() {
                   <td className="rowtitle">{i.document}</td>
                   <td>{i.quantite}</td>
                   <td>
-                    <span className="tag" style={i.statut === "traitee" ? { background: "var(--green-bg)", color: "var(--green-dark)" } : { background: "var(--gray-100)", color: "var(--text-2)" }}>
+                    <span className={`tag ${i.statut === "traitee" ? "tag-complete" : "tag-warning"}`}>
                       {i.statut === "traitee" ? "Traitée" : "En attente"}
                     </span>
                   </td>
@@ -750,7 +750,7 @@ export function ViewSG_impressions() {
                 <td>{i.demandeur}</td>
                 <td className="rowtitle">{i.document}</td>
                 <td>{i.quantite}</td>
-                <td><span className="tag tag-neutral">{late ? `Retard (${ageJ(i.dateCreation)} j)` : "En attente"}</span></td>
+                <td><span className={`tag ${late ? "tag-danger" : "tag-warning"}`}>{late ? `Retard (${ageJ(i.dateCreation)} j)` : "En attente"}</span></td>
                 <td>
                   <button className="btn gold sm" onClick={() => sgImpressionTraiter(i.id)}>Marquer traitée</button>{" "}
                   <button className="btn danger sm" onClick={() => supprimerSG("demandesImpression", i.id, i.ref)}>Supprimer</button>

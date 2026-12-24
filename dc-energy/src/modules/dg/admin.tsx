@@ -15,7 +15,7 @@ import {
 import { buildRole, DIRECTION_LABELS, menuGroupKey, ROLES_DISPONIBLES } from "@/store/roles";
 import type { Department, PositionLevel } from "@/types/auth";
 import { toast, openModal, closeModal, Modal, promptDialog, confirmDialog } from "@/lib/ui";
-import { TableWrap, EmptyRow, AsyncButton, Kpi, KpiGrid, MoneyInput, Panel } from "@/components/kit";
+import { TableWrap, EmptyRow, AsyncButton, Kpi, KpiGrid, MoneyInput, Panel, CountBadge } from "@/components/kit";
 import { ViewPilotage } from "./pilotage";
 import { ViewAdminBoard } from "@/modules/roleDashboards";
 
@@ -134,7 +134,7 @@ export function ViewAdministration_comptes() {
     <div className="panel">
       <div className="panel-head">
         <h3>Comptes & accès</h3>
-        <span className="count">{comptes.length} compte{comptes.length > 1 ? "s" : ""}</span>
+        <CountBadge>{comptes.length} compte{comptes.length > 1 ? "s" : ""}</CountBadge>
         <button className="btn gold sm" onClick={() => openCreateAccountModal(comptes)}>
           ➕ Créer un compte
         </button>

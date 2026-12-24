@@ -448,17 +448,22 @@ html[data-theme="dark"] .da-av, html[data-theme="dark"] .crm-client-av {
 .panel { padding: 22px 24px; margin-bottom: 18px; }
 .panel-head { margin-bottom: 16px; }
 .panel-head h3 { font-size: 16px; font-weight: 600; letter-spacing: -.025em; }
-.panel-head .count, html[data-theme="dark"] .panel-head .count {
+.panel-head .count {
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  color: #d00000;
+  color: var(--count-zero);
   font-weight: 750;
 }
-html[data-theme="dark"] .panel-head .count {
-  color: #ff3333;
+.panel-head .count.count-positive { color: var(--count-positive); }
+.panel-head .count.count-static {
+  color: var(--text-2);
+  font-weight: 550;
+}
+.panel-head .count.count-static::before {
+  display: none;
 }
 .panel-head .count::before {
   content: "";
@@ -620,15 +625,30 @@ tbody tr:hover td:last-child { border-top-right-radius: 14px; border-bottom-righ
   border: 0;
   border-radius: 0;
   background: transparent !important;
-  color: #b00020 !important;
+  color: var(--text-2);
   box-shadow: none !important;
 }
-html[data-theme="dark"] .tag,
 html[data-theme="dark"] .tag-neutral {
-  color: #ff3333 !important;
+  color: var(--text-2);
 }
-.tag.tag-complete { color: var(--green-dark) !important; }
-html[data-theme="dark"] .tag.tag-complete { color: var(--green-dark) !important; }
+.tag.tag-immobilisations, .tag.tag-blue, .tag.tag-info { color: var(--blue-dark); }
+.tag.tag-consommations, .tag.tag-transport, .tag.tag-gold, .tag.tag-warn, .tag.tag-warning { color: var(--gold-dark); }
+.tag.tag-warn, .tag.tag-warning { color: var(--status-yellow); }
+.tag.tag-fournitures, .tag.tag-purple { color: var(--purple-dark); }
+.tag.tag-marchandises, .tag.tag-complete, .tag.tag-green, .tag.tag-ok, .tag.tag-success { color: var(--green-dark); }
+.tag.tag-red, .tag.tag-danger { color: var(--red-dark); }
+.tag.tag-complete, .tag.tag-green, .tag.tag-ok, .tag.tag-success {
+  font-weight: 700;
+  text-shadow: 0 0 7px color-mix(in srgb, var(--green-dark) 38%, transparent);
+}
+.tag.tag-danger, .tag.tag-red {
+  font-weight: 700;
+  text-shadow: 0 0 7px color-mix(in srgb, var(--red-dark) 38%, transparent);
+}
+.tag.tag-warning, .tag.tag-warn {
+  font-weight: 700;
+  text-shadow: 0 0 7px color-mix(in srgb, var(--status-yellow) 38%, transparent);
+}
 .tag-immobilisations, .tag-consommations, .tag-fournitures, .tag-marchandises, .tag-transport,
 .tag-green, .tag-ok, .tag-success, .tag-red, .tag-danger, .tag-blue, .tag-info,
 .tag-gold, .tag-warn, .tag-warning, .tag-purple { box-shadow: none; }
@@ -1108,6 +1128,10 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
   border: 1px solid var(--accent-soft, rgba(30,167,242,.35)); background: var(--accent-soft, rgba(30,167,242,.10));
 }
 .ordre-dg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.crm-content > .ordre-dg-banner > .ordre-dg-head > .rowsub {
+  color: var(--status-attention-orange);
+  font-weight: 700;
+}
 .ordre-dg-head .btn { margin-left: auto; }
 .ordre-dg-count { background: var(--accent-ink, #0d6eaa); color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; }
 .ordre-dg-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px dashed var(--divider, rgba(0,0,0,.1)); flex-wrap: wrap; }

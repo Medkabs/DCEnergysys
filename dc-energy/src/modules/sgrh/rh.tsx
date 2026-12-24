@@ -148,8 +148,8 @@ function bulletinOf(id: any) {
 }
 
 const EMP_STATUT: Record<string, { l: string; c: string }> = {
-  attente_controle_interne: { l: "En attente Contrôle Interne", c: "var(--gold-dark)" },
-  attente_dg: { l: "En attente DG", c: "var(--gold-dark)" },
+  attente_controle_interne: { l: "En attente Contrôle Interne", c: "var(--status-yellow)" },
+  attente_dg: { l: "En attente DG", c: "var(--status-yellow)" },
   valide: { l: "Validé (DG/DGA)", c: "var(--green-dark)" },
   exempt_admin: { l: "Créé par admin — validation non requise", c: "var(--green-dark)" },
   actif: { l: "Actif", c: "var(--green-dark)" },
@@ -168,8 +168,8 @@ function contratTravailValidationBadge(c: any): ReactNode {
 }
 function congeStatutBadge(c: any): ReactNode {
   const m: Record<string, { l: string; color: string }> = {
-    attente_controle_interne: { l: "En attente Contrôle Interne", color: "var(--gold-dark)" },
-    attente_dg: { l: "En attente DG", color: "var(--gold-dark)" },
+    attente_controle_interne: { l: "En attente Contrôle Interne", color: "var(--status-yellow)" },
+    attente_dg: { l: "En attente DG", color: "var(--status-yellow)" },
     valide: { l: "Validé", color: "var(--green-dark)" },
     rejete: { l: "Rejeté", color: "var(--red-dark)" },
   };

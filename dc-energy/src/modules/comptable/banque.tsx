@@ -14,18 +14,18 @@ import {
 } from "@/lib/sageImport";
 import { fmtGNF, uid, todayISOGuinee } from "@/lib/format";
 import { FILIALE } from "@/lib/config";
-import { EmptyRow, Kpi, KpiGrid, MoneyInput, Panel, TableWrap } from "@/components/kit";
+import { CountBadge, EmptyRow, Kpi, KpiGrid, MoneyInput, Panel, TableWrap } from "@/components/kit";
 import { supprimerDeCollection, PickFile } from "./helpers";
 import { DelaiCI, controleNePeutPasDecider, logValidation } from "@/modules/manuel/manuelViews";
 
 export const BANQUE_STATUT_DECAISSEMENT: Record<string, { l: string; bg: string; c: string }> = {
   rejete: { l: "Rejeté", bg: "var(--red-bg)", c: "var(--red-dark)" },
-  en_cours: { l: "En cours", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" },
+  en_cours: { l: "En cours", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
   decaisse: { l: "Décaissé", bg: "var(--green-bg)", c: "var(--green-dark)" },
 };
 export const BANQUE_STATUT_ENCAISSEMENT: Record<string, { l: string; bg: string; c: string }> = {
   rejete: { l: "Rejeté", bg: "var(--red-bg)", c: "var(--red-dark)" },
-  en_cours: { l: "En cours", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" },
+  en_cours: { l: "En cours", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
   encaisse: { l: "Encaissé", bg: "var(--green-bg)", c: "var(--green-dark)" },
 };
 export function banqueStatutBadge(statut: string, map: Record<string, { l: string; bg: string; c: string }>) {
@@ -417,9 +417,9 @@ export function banqueChangerStatut(collection: string, id: any, nouveauStatut: 
 /* Rapprochement bancaire                                                  */
 /* ---------------------------------------------------------------------- */
 export function rapprochementStatutBadge(r: any) {
-  if (r.statut === "valide") return <span className="tag tag-neutral">Validé par le Contrôle</span>;
-  if (r.statut === "rejete") return <span className="tag" style={{ color: "var(--red-dark)" }}>Rejeté — à corriger</span>;
-  return <span className="tag">En attente Contrôle Interne</span>;
+  if (r.statut === "valide") return <span className="tag tag-complete">Validé par le Contrôle</span>;
+  if (r.statut === "rejete") return <span className="tag tag-danger">Rejeté — à corriger</span>;
+  return <span className="tag tag-warning">En attente Contrôle Interne</span>;
 }
 
 const IMPORT_SOURCES: { value: string; label: string }[] = [
@@ -823,7 +823,7 @@ export function ViewControle_chequesVirements() {
   return (
     <>
       <div className="panel">
-        <div className="panel-head"><h3>Chèques fournisseurs</h3><span className="count">{chf.length}</span></div>
+        <div className="panel-head"><h3>Chèques fournisseurs</h3><CountBadge>{chf.length}</CountBadge></div>
         <div className="rowsub" style={{ marginBottom: 10 }}>Consultation seule — émis par la Comptabilité, aucune action possible ici.</div>
         <TableWrap>
           <table>
@@ -836,7 +836,7 @@ export function ViewControle_chequesVirements() {
         </TableWrap>
       </div>
       <div className="panel">
-        <div className="panel-head"><h3>Ordres de virement</h3><span className="count">{ov.length}</span></div>
+        <div className="panel-head"><h3>Ordres de virement</h3><CountBadge>{ov.length}</CountBadge></div>
         <TableWrap>
           <table>
             <thead><tr><th>Référence</th><th>Fournisseur</th><th>Montant</th><th>Statut</th><th>Date décaissement</th><th>Preuve</th></tr></thead>
@@ -848,7 +848,7 @@ export function ViewControle_chequesVirements() {
         </TableWrap>
       </div>
       <div className="panel">
-        <div className="panel-head"><h3>Chèques clients</h3><span className="count">{chc.length}</span></div>
+        <div className="panel-head"><h3>Chèques clients</h3><CountBadge>{chc.length}</CountBadge></div>
         <TableWrap>
           <table>
             <thead><tr><th>Référence</th><th>Client</th><th>Montant</th><th>Statut</th><th>Date encaissement</th><th>Preuve</th></tr></thead>
@@ -870,7 +870,7 @@ export function ViewControle_rapprochementsAValider() {
   return (
     <>
       <div className="panel">
-        <div className="panel-head"><h3>Rapprochements bancaires à valider</h3><span className="count">{list.length} en attente</span></div>
+        <div className="panel-head"><h3>Rapprochements bancaires à valider</h3><CountBadge>{list.length} en attente</CountBadge></div>
         <div className="rowsub" style={{ marginBottom: 10 }}>Import Excel/CSV par la Comptabilité — revoir les écarts (orphelins fichier / app) avant clôture. Séparation des tâches : celui qui tient la caisse/banque ne valide pas seul son propre rapprochement.</div>
         <TableWrap>
           <table>
@@ -898,7 +898,7 @@ export function ViewControle_rapprochementsAValider() {
         </TableWrap>
       </div>
       <div className="panel">
-        <div className="panel-head"><h3>Historique</h3><span className="count">{traites.length}</span></div>
+        <div className="panel-head"><h3>Historique</h3><CountBadge>{traites.length}</CountBadge></div>
         <TableWrap>
           <table>
             <thead><tr><th>Référence</th><th>Période</th><th>Statut</th><th>Vérifié par</th></tr></thead>
@@ -908,7 +908,7 @@ export function ViewControle_rapprochementsAValider() {
                 <tr key={r.id}>
                   <td className="ref">{r.ref}</td>
                   <td className="rowsub">{r.periode}</td>
-                  <td><span className={`tag ${r.statut === "valide" ? "tag-neutral" : ""}`} style={r.statut === "rejete" ? { color: "var(--red-dark)" } : undefined}>{r.statut === "valide" ? "Validé" : "Rejeté — à corriger"}</span></td>
+                  <td><span className={`tag ${r.statut === "valide" ? "tag-complete" : "tag-danger"}`}>{r.statut === "valide" ? "Validé" : "Rejeté — à corriger"}</span></td>
                   <td className="rowsub">{r.controleVerifiePar || "—"}</td>
                 </tr>
               ))}

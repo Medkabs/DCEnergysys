@@ -5,7 +5,7 @@ import { envoyerAuxRoles } from "@/app/Messagerie";
 import { toast } from "@/lib/ui";
 import { fmtGNF, fmtM, parseFrenchDateSort } from "@/lib/format";
 import { CatTag } from "@/lib/statuts";
-import { EmptyRow, MoneyInput, TableWrap } from "@/components/kit";
+import { CountBadge, EmptyRow, MoneyInput, TableWrap } from "@/components/kit";
 import { supprimerAutorisationPaiement } from "./paiements";
 
 const parseMontant = (v: any) => parseFloat(String(v).replace(/[^\d,.\-]/g, "").replace(",", ".")) || 0;
@@ -240,7 +240,7 @@ export function renderTresoreriePanelInner() {
         <div className="stat-row" style={{ marginTop: 6 }}><span>Créances clients encore en retard (non encaissées)</span><span className="v neg">{fmtGNF(creancesRetard)}</span></div>
       </div>
       <div className="panel">
-        <div className="panel-head"><h3>Tableau de flux de trésorerie</h3><span className="count">Caisse et banques, par ordre chronologique</span></div>
+        <div className="panel-head"><h3>Tableau de flux de trésorerie</h3><CountBadge>Caisse et banques, par ordre chronologique</CountBadge></div>
         <TableWrap>
           <table>
             <thead><tr><th>Date</th><th>Type</th><th>Compte</th><th>Tiers / libellé</th><th>Référence</th><th>Source</th><th>Montant</th><th>Solde du compte</th><th></th></tr></thead>
@@ -416,7 +416,7 @@ function ParametresPanel() {
     <div className="panel">
       <div className="panel-head">
         <h3>Paramètres DC Energy</h3>
-        <span className="count">Valeurs de référence utilisées pour que les chiffres du tableau de bord reflètent la réalité</span>
+        <CountBadge>Valeurs de référence utilisées pour que les chiffres du tableau de bord reflètent la réalité</CountBadge>
       </div>
       {isDirection ? (
         <div className="rowsub" style={{ marginBottom: 12 }}>

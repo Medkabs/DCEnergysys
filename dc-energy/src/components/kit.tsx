@@ -4,6 +4,29 @@ import { Inbox, LayoutGrid, List, Loader2, Upload } from "lucide-react";
 import { uploadAttachment, PJ, ACCEPT_DOCUMENTS } from "@/lib/documents";
 import { formatMoneyInputValue, normalizeMoneyInputValue } from "@/lib/format";
 
+function numericCount(value: ReactNode): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(text)) return null;
+    const match = text.match(/^(-?\d+(?:[.,]\d+)?)(?=\s|$|[·/])/);
+    return match ? Number(match[1].replace(",", ".")) : null;
+  }
+  if (Array.isArray(value)) {
+    for (const child of value) {
+      const count = numericCount(child);
+      if (count != null) return count;
+    }
+  }
+  return null;
+}
+
+export function CountBadge({ children }: { children: ReactNode }) {
+  const count = numericCount(children);
+  const tone = count == null ? "count-static" : count === 0 ? "count-zero" : "count-positive";
+  return <span className={`count ${tone}`}>{children}</span>;
+}
+
 export function Panel(props: { title?: ReactNode; count?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string; style?: CSSProperties; sub?: ReactNode }) {
   return (
     <section className={`panel ${props.className || ""}`} style={props.style}>
@@ -11,7 +34,7 @@ export function Panel(props: { title?: ReactNode; count?: ReactNode; actions?: R
         <div className="panel-head">
           <div className="panel-title">
             {props.title ? <h3>{props.title}</h3> : null}
-            {props.count != null ? <span className="count">{props.count}</span> : null}
+            {props.count != null ? <CountBadge>{props.count}</CountBadge> : null}
           </div>
           {props.actions ? <div className="panel-actions">{props.actions}</div> : null}
         </div>

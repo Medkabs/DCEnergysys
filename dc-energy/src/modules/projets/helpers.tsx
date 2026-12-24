@@ -6,14 +6,14 @@ import { parseFrenchDateObj, parseFrenchDateSort, todayISOGuinee, uid } from "@/
 /* ---- Marchés ---- */
 export const MARCHE_TYPE_LABELS: Record<string, string> = { appel_offre: "Appel d'offre", cotation: "Cotation", exceptionnel: "Activité exceptionnelle" };
 export const MARCHE_STATUT_LABELS: Record<string, { l: string; bg: string; c: string }> = {
-  negociation: { l: "En négociation", bg: "var(--gray-100)", c: "var(--text-2)" },
-  evaluation: { l: "En évaluation", bg: "var(--gray-100)", c: "var(--text-2)" },
-  attribue: { l: "Attribué", bg: "var(--blue-bg)", c: "var(--blue-dark)" },
-  en_cours: { l: "En cours d'exécution", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" },
-  execute_attente_paiement: { l: "Exécuté — attente paiement", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" },
+  negociation: { l: "En négociation", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
+  evaluation: { l: "En évaluation", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
+  attribue: { l: "Attribué", bg: "var(--green-bg)", c: "var(--green-dark)" },
+  en_cours: { l: "En cours d'exécution", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
+  execute_attente_paiement: { l: "Exécuté — attente paiement", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
   paye_integralement: { l: "Payé intégralement", bg: "var(--green-bg)", c: "var(--green-dark)" },
   bloque: { l: "Bloqué", bg: "var(--red-bg)", c: "var(--red-dark)" },
-  perdu: { l: "Perdu", bg: "var(--gray-100)", c: "var(--text-2)" },
+  perdu: { l: "Perdu", bg: "var(--red-bg)", c: "var(--red-dark)" },
 };
 export function marcheStatutBadge(m: any) {
   const x = MARCHE_STATUT_LABELS[m.statut] || MARCHE_STATUT_LABELS.negociation;
@@ -33,9 +33,9 @@ export function marchesPourActivite(filiale: string): any[] {
 
 /* ---- Projets d'extension ---- */
 export const PROJET_STATUT_LABELS: Record<string, { l: string; bg: string; c: string }> = {
-  prospect: { l: "Prospect", bg: "var(--blue-bg)", c: "var(--blue-dark)" },
-  planification: { l: "Prospect / planification", bg: "var(--blue-bg)", c: "var(--blue-dark)" },
-  en_cours: { l: "En cours", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" },
+  prospect: { l: "Prospect", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
+  planification: { l: "Prospect / planification", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
+  en_cours: { l: "En cours", bg: "var(--gold2-bg)", c: "var(--status-yellow)" },
   suspendu: { l: "Suspendu", bg: "var(--red-bg)", c: "var(--red-dark)" },
   termine: { l: "Terminé", bg: "var(--green-bg)", c: "var(--green-dark)" },
 };
@@ -219,8 +219,8 @@ export function procedureAOStatutGlobal(p: any): { l: string; bg: string; c: str
   const avg = procedureAOAvancement(p);
   if (avg === 100) return { l: "Terminée", bg: "var(--green-bg)", c: "var(--green-dark)" };
   if ((p.etapes || []).some((e: any) => e.resultat === "perdu")) return { l: "Perdue", bg: "var(--red-bg)", c: "var(--red-dark)" };
-  if (avg === 0) return { l: "À démarrer", bg: "var(--gray-100)", c: "var(--text-2)" };
-  return { l: "En cours", bg: "var(--gold2-bg)", c: "var(--gold2-dark)" };
+  if (avg === 0) return { l: "À démarrer", bg: "var(--gold2-bg)", c: "var(--status-yellow)" };
+  return { l: "En cours", bg: "var(--gold2-bg)", c: "var(--status-yellow)" };
 }
 
 /* ---- Documents administratifs ---- */
@@ -252,7 +252,7 @@ export function docAdminStatut(d: any): { l: string; bg: string; c: string } {
   const y2 = Math.floor(expKey / 10000), m2 = Math.floor((expKey % 10000) / 100), j2 = expKey % 100;
   const joursRestants = Math.round((new Date(y2, m2 - 1, j2).getTime() - new Date(y1, m1 - 1, j1).getTime()) / 86400000);
   const alerteJ = Math.max(1, Number(getAppConfig().pmDocExpireAlerteJours) || 30);
-  if (joursRestants <= alerteJ) return { l: `Expire dans ${joursRestants}j`, bg: "var(--gold2-bg)", c: "var(--gold2-dark)" };
+  if (joursRestants <= alerteJ) return { l: `Expire dans ${joursRestants}j`, bg: "var(--gold2-bg)", c: "var(--status-yellow)" };
   return { l: "Valide", bg: "var(--green-bg)", c: "var(--green-dark)" };
 }
 export function findDocAdmin(idOrType: any): any {

@@ -43,8 +43,8 @@ export function findFournisseurTransport(id: any) {
 
 export function fournisseurStatutBadge(t: any): ReactNode {
   const m: Record<string, { l: string; tone: keyof typeof TONES }> = {
-    attente_controle: { l: "En attente Contrôle Interne", tone: "gold" },
-    attente_comptable: { l: "En attente Comptabilité", tone: "blue" },
+    attente_controle: { l: "En attente Contrôle Interne", tone: "warning" },
+    attente_comptable: { l: "En attente Comptabilité", tone: "warning" },
     actif: { l: "Actif — enregistré", tone: "green" },
     rejete: { l: "Rejeté — à corriger", tone: "red" },
   };
