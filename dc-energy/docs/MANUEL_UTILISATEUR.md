@@ -48,7 +48,7 @@ Expression de besoin → Achats → (Contrôle Interne) → (DG / DGA) → Compt
 - **Lancer un appel** : bouton **téléphone** de la barre du haut → cocher une personne (appel direct) ou plusieurs (appel de groupe) → *Appel vocal* ou *Appel vidéo*. Depuis la **Messagerie**, les boutons *Appeler* / *Vidéo* de l'en-tête de conversation appellent la personne ou tout le groupe.
 - **Recevoir** : une alerte sonore apparaît en haut de l'écran → *Répondre* (vert) ou *Refuser* (rouge). Si vous n'étiez pas connecté, un message « Appel lancé par… » reste dans la Messagerie.
 - **Pendant l'appel** : couper le micro, couper la caméra, **ajouter quelqu'un** à l'appel en cours (il devient un appel de groupe), raccrocher. Un appel individuel se termine quand l'autre raccroche.
-- Prérequis : navigateur récent, **accès https**, autorisation micro (et caméra). Les appels passent poste à poste ; sur des réseaux d'entreprise très restrictifs un serveur TURN peut être nécessaire (variables `VITE_TURN_URL`, `VITE_TURN_USER`, `VITE_TURN_CREDENTIAL`).
+- Prérequis : navigateur récent, **accès https**, autorisation micro (et caméra). Les appels passent directement entre participants lorsque c'est possible ; Cloudflare TURN relaie les appels si le réseau bloque la connexion directe.
 
 ### A.7 « Ordre DG » — décisions du DG / DGA visibles de tous
 

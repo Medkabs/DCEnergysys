@@ -3,7 +3,7 @@
  * Signalisation : canaux « broadcast » Supabase Realtime ; historique : table appel_logs.
  *  - appel-inbox:<profil>  : sonnerie (invitation, annulation, refus) d'un utilisateur
  *  - appel-room:<salle>    : échanges SDP / ICE entre les participants d'une salle
- * Le média passe directement de poste à poste (STUN public ; TURN optionnel via VITE_TURN_*).
+ * Le média passe directement de poste à poste lorsque possible ; TURN Cloudflare sert de relais.
  */
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { sb } from "@/lib/db";
@@ -50,11 +50,9 @@ export function appelSnapshot() {
 const ICE: RTCConfiguration = {
   iceServers: [
     { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
-    ...(import.meta.env.VITE_TURN_URL
-      ? [{ urls: String(import.meta.env.VITE_TURN_URL), username: String(import.meta.env.VITE_TURN_USER || ""), credential: String(import.meta.env.VITE_TURN_CREDENTIAL || "") }]
-      : []),
   ],
 };
+let iceConfiguration = ICE;
 const DELAI_SONNERIE_MS = 45_000;
 
 type PeerEntry = { pc: RTCPeerConnection; nom: string; pending: RTCIceCandidateInit[]; remote: boolean; chain: Promise<void>; quitte: boolean; timeout: ReturnType<typeof setTimeout> };
@@ -120,6 +118,45 @@ function journaliserSansBloquer(operation: Promise<void>) {
 
 export function appelsSupportes() {
   return typeof RTCPeerConnection !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+}
+
+function estListeServeursIce(value: unknown): value is RTCIceServer[] {
+  return Array.isArray(value)
+    && value.length > 0
+    && value.every((server) => {
+      if (!server || typeof server !== "object" || !("urls" in server)) return false;
+      const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+      return urls.every((url) => typeof url === "string")
+        && urls.some((url) => typeof url === "string" && /^(turn|turns):/i.test(url));
+    });
+}
+
+async function chargerConfigurationIce() {
+  let result;
+  try {
+    result = await sb.functions.invoke("turn-credentials", { body: {} });
+  } catch (error) {
+    console.error("[appel] TURN credentials request failed", error);
+    iceConfiguration = ICE;
+    toast("Relais TURN indisponible — tentative de connexion directe.");
+    return;
+  }
+
+  if (result.error) {
+    console.error("[appel] TURN credentials request failed", result.error);
+    iceConfiguration = ICE;
+    toast("Relais TURN indisponible — tentative de connexion directe.");
+    return;
+  }
+
+  if (!estListeServeursIce(result.data?.iceServers)) {
+    console.error("[appel] TURN credentials response is invalid", result.data);
+    iceConfiguration = ICE;
+    toast("Configuration TURN invalide — tentative de connexion directe.");
+    return;
+  }
+
+  iceConfiguration = { iceServers: result.data.iceServers };
 }
 
 /* Inbox ----------------------------------------------------------------- */
@@ -213,6 +250,7 @@ async function capturer(kind: AppelKind): Promise<{ stream: MediaStream; kind: A
     toast("Les appels demandent un navigateur récent et une connexion sécurisée (https).");
     return null;
   }
+  await chargerConfigurationIce();
   const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   try {
     if (kind === "video") {
@@ -285,7 +323,7 @@ function majPeer(id: string, nom: string, patch: Partial<AppelPeer>) {
 function creerPeer(id: string, nom: string): PeerEntry {
   const deja = pcs.get(id);
   if (deja) return deja;
-  const pc = new RTCPeerConnection(ICE);
+  const pc = new RTCPeerConnection(iceConfiguration);
   const entry: PeerEntry = {
     pc, nom, pending: [], remote: false, chain: Promise.resolve(), quitte: false,
     timeout: setTimeout(() => {
