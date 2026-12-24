@@ -1,5 +1,5 @@
 # Configurer Cloudflare TURN pour les appels
-
+to read 
 Les appels essaient d'abord une connexion directe entre participants. Si le réseau la bloque, Cloudflare TURN relaie le média WebRTC. Le navigateur ne reçoit que des identifiants temporaires; la clé permanente reste côté serveur.
 
 ## Configuration initiale
