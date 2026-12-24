@@ -1255,6 +1255,8 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
 }
 .appel-journal { display: flex; flex: 1; flex-direction: column; gap: 0; min-height: 0; overflow: auto; padding: 10px 16px 16px; }
 .appel-journal-ligne { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-bottom: 1px solid var(--divider); }
+button.appel-journal-ligne { width: 100%; border-top: 0; border-right: 0; border-left: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.appel-journal-ligne:hover { background: rgba(255,255,255,.04); }
 .appel-journal-icone { display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: rgba(255,255,255,.06); color: var(--text-2); }
 .appel-journal-ligne.manque .appel-journal-icone { background: rgba(249,115,22,.14); color: #f97316; }
 .appel-journal-contact { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
@@ -1263,6 +1265,7 @@ html[data-theme="dark"] .aide-drawer { box-shadow: 0 24px 60px rgba(0,0,0,0.55);
 .appel-journal-ligne time { flex: 0 0 auto; text-align: right; white-space: nowrap; }
 .appel-journal-contact .appel-journal-statut.alerte { color: #b00020; font-weight: 700; }
 html[data-theme="dark"] .appel-journal-contact .appel-journal-statut.alerte { color: #ff3333; }
+.appel-journal-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 7px 14px; padding: 10px 12px 12px 48px; border-bottom: 1px solid var(--divider); color: var(--text-2); font-size: 12px; }
 .appel-journal-erreur { overflow-wrap: anywhere; }
 .appel-reunions { overflow: auto; padding: 10px 16px 16px; display: flex; flex-direction: column; gap: 10px; min-height: 0; flex: 1; }
 .appel-reu-form { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--divider); }

@@ -22,7 +22,7 @@ import { marquerNotificationLue, traiterNotificationPersistante } from "@/store/
 import { useDeviceAlerts } from "@/lib/deviceNotifications";
 import { resolveSearchTarget, runGlobalSearch } from "./globalSearch";
 import { AppelsHost, AppelsPickerHost, openAppelsPicker } from "./Appels";
-import { APPEL_LOG_UPDATED_EVENT, compterAppelsManques } from "@/lib/appelLogs";
+import { APPEL_LOG_UPDATED_EVENT, compterNotificationsAppels } from "@/lib/appelLogs";
 import { MessagerieHost, openMessagerieModal, rafraichirBadgeMessagerie, useMessagerieUnread } from "./Messagerie";
 import { getNavSeenVersion, markViewSeen, subscribeNavSeen } from "./navSeen";
 import { loadNavUsage, recordNavUsage, type NavUsage } from "./navUsage";
@@ -843,7 +843,7 @@ export function Shell() {
   const dataVersion = getDataVersion();
   useNavSeenTick();
   const unread = useMessagerieUnread();
-  const [appelsManques, setAppelsManques] = useState(0);
+  const [notificationsAppels, setNotificationsAppels] = useState(0);
   const theme = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [modsOpen, setModsOpen] = useState(false);
@@ -889,7 +889,7 @@ export function Shell() {
   }, [profile?.id]);
 
   useEffect(() => {
-    setAppelsManques(0);
+    setNotificationsAppels(0);
     if (!profile?.id) {
       return;
     }
@@ -905,10 +905,10 @@ export function Shell() {
       loading = true;
       const currentRequestId = ++requestId;
       try {
-        const count = await compterAppelsManques(profile.id);
-        if (active && currentRequestId === requestId) setAppelsManques(count);
+        const count = await compterNotificationsAppels(profile.id);
+        if (active && currentRequestId === requestId) setNotificationsAppels(count);
       } catch (error) {
-        console.error("[missed call badge]", error);
+        console.error("[call notification badge]", error);
       } finally {
         loading = false;
         if (active && refreshPending) {
@@ -921,10 +921,10 @@ export function Shell() {
       if (document.visibilityState === "visible") void refresh();
     };
     const onAppelLogUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ missedCallsRead?: boolean }>).detail;
-      if (detail?.missedCallsRead) {
+      const detail = (event as CustomEvent<{ callNotificationsRead?: boolean }>).detail;
+      if (detail?.callNotificationsRead) {
         requestId++;
-        setAppelsManques(0);
+        setNotificationsAppels(0);
       } else {
         refreshWhenVisible();
       }
@@ -1413,13 +1413,13 @@ export function Shell() {
               />
               <button
                 type="button"
-                className={`crm-icon${appelsManques > 0 ? " has-unread" : ""}`}
-                title={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
-                aria-label={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
-                onClick={openAppelsPicker}
+                className={`crm-icon${notificationsAppels > 0 ? " has-unread" : ""}`}
+                title={notificationsAppels > 0 ? `${notificationsAppels} notification${notificationsAppels > 1 ? "s" : ""} d'appel non lue${notificationsAppels > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
+                aria-label={notificationsAppels > 0 ? `${notificationsAppels} notification${notificationsAppels > 1 ? "s" : ""} d'appel non lue${notificationsAppels > 1 ? "s" : ""}` : "Appels (vocal, vidéo, groupe)"}
+                onClick={() => openAppelsPicker(notificationsAppels > 0)}
               >
                 <Phone size={17} />
-                {appelsManques > 0 && <span className="dot">{appelsManques}</span>}
+                {notificationsAppels > 0 && <span className="dot">{notificationsAppels}</span>}
               </button>
               <button
                 type="button"

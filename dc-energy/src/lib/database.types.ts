@@ -21,6 +21,7 @@ export type Database = {
           callee_read_at: string | null
           caller_name: string
           caller_profile_id: string
+          caller_read_at: string | null
           duration_seconds: number
           ended_at: string | null
           id: string
@@ -35,6 +36,7 @@ export type Database = {
           callee_read_at?: string | null
           caller_name: string
           caller_profile_id: string
+          caller_read_at?: string | null
           duration_seconds?: number
           ended_at?: string | null
           id?: string
@@ -49,6 +51,7 @@ export type Database = {
           callee_read_at?: string | null
           caller_name?: string
           caller_profile_id?: string
+          caller_read_at?: string | null
           duration_seconds?: number
           ended_at?: string | null
           id?: string

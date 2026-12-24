@@ -5,22 +5,31 @@ export type AppelLog = Database["public"]["Tables"]["appel_logs"]["Row"];
 export type AppelLogStatus = "ringing" | "missed" | "declined" | "answered" | "completed";
 export const APPEL_LOG_UPDATED_EVENT = "dce:appel-log-updated";
 
-export async function compterAppelsManques(profileId: string): Promise<number> {
-  const { count, error } = await sb
-    .from("appel_logs")
-    .select("id", { count: "exact", head: true })
-    .eq("callee_profile_id", profileId)
-    .eq("status", "missed")
-    .is("callee_read_at", null);
-  if (error) throw new Error(error.message);
-  return count || 0;
+export async function compterNotificationsAppels(profileId: string): Promise<number> {
+  const [appelsManques, appelsRefuses] = await Promise.all([
+    sb
+      .from("appel_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("callee_profile_id", profileId)
+      .eq("status", "missed")
+      .is("callee_read_at", null),
+    sb
+      .from("appel_logs")
+      .select("id", { count: "exact", head: true })
+      .eq("caller_profile_id", profileId)
+      .in("status", ["missed", "declined"])
+      .is("caller_read_at", null),
+  ]);
+  if (appelsManques.error) throw new Error(appelsManques.error.message);
+  if (appelsRefuses.error) throw new Error(appelsRefuses.error.message);
+  return (appelsManques.count || 0) + (appelsRefuses.count || 0);
 }
 
-export async function marquerAppelsManquesLus(): Promise<void> {
+export async function marquerNotificationsAppelsLues(): Promise<void> {
   const { error } = await sb.rpc("marquer_appels_manques_lus");
   if (error) throw new Error(error.message);
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(APPEL_LOG_UPDATED_EVENT, { detail: { missedCallsRead: true } }));
+    window.dispatchEvent(new CustomEvent(APPEL_LOG_UPDATED_EVENT, { detail: { callNotificationsRead: true } }));
   }
 }
 

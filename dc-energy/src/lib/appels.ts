@@ -57,7 +57,7 @@ const DELAI_SONNERIE_MS = 45_000;
 
 type PeerEntry = { pc: RTCPeerConnection; nom: string; pending: RTCIceCandidateInit[]; remote: boolean; chain: Promise<void>; quitte: boolean; timeout: ReturnType<typeof setTimeout> };
 const pcs = new Map<string, PeerEntry>();
-const DELAI_CONNEXION_MS = 20_000;
+const DELAI_CONNEXION_MS = 45_000;
 let room: RealtimeChannel | null = null;
 let roomHelloTimer: ReturnType<typeof setInterval> | null = null;
 let inbox: RealtimeChannel | null = null;
@@ -340,6 +340,10 @@ function majPeer(id: string, nom: string, patch: Partial<AppelPeer>) {
   set({ peers });
 }
 
+function signalerProblemeReseau(nom: string) {
+  toast(`Problème de réseau avec ${nom}. Vérifiez votre connexion internet et réessayez.`);
+}
+
 function creerPeer(id: string, nom: string): PeerEntry {
   const deja = pcs.get(id);
   if (deja) return deja;
@@ -349,7 +353,7 @@ function creerPeer(id: string, nom: string): PeerEntry {
     timeout: setTimeout(() => {
       if (pc.connectionState === "connected" || pc.connectionState === "closed") return;
       majPeer(id, nom, { etat: "echec" });
-      toast(`Connexion impossible avec ${nom}. Vérifiez le réseau ou la configuration TURN.`);
+      signalerProblemeReseau(nom);
     }, DELAI_CONNEXION_MS),
   };
   pcs.set(id, entry);
@@ -378,7 +382,7 @@ function creerPeer(id: string, nom: string): PeerEntry {
     } else if (pc.connectionState === "failed") {
       clearTimeout(entry.timeout);
       majPeer(id, nom, { etat: "echec" });
-      toast(`Connexion impossible avec ${nom}. Vérifiez le réseau ou la configuration TURN.`);
+      signalerProblemeReseau(nom);
     } else if (pc.connectionState === "closed") {
       clearTimeout(entry.timeout);
       retirerPeer(id);

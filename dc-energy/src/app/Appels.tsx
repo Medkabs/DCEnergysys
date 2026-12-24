@@ -14,8 +14,8 @@ import { makeInitials } from "@/lib/format";
 import {
   APPEL_LOG_UPDATED_EVENT,
   chargerJournalAppels,
-  compterAppelsManques,
-  marquerAppelsManquesLus,
+  compterNotificationsAppels,
+  marquerNotificationsAppelsLues,
   type AppelLog,
 } from "@/lib/appelLogs";
 import { DATA, loadProfiles, useData } from "@/store/data";
@@ -138,7 +138,7 @@ function Tuile({ nom, stream, local, video, etat }: { nom: string; stream: Media
       {!avecImage && <div className="appel-avatar">{makeInitials(nom)}</div>}
       <div className="appel-nom">
         {nom}{local ? " (moi)" : ""}
-        {etat === "connexion" ? " — connexion…" : etat === "echec" ? " — connexion impossible" : ""}
+        {etat === "connexion" ? " — connexion…" : etat === "echec" ? " — problème de réseau" : ""}
       </div>
     </div>
   );
@@ -360,19 +360,23 @@ export function AppelsHost() {
 }
 
 /* Annuaire d'appel (bouton de la barre) ----------------------------------- */
-let setPickerExterne: ((v: boolean) => void) | null = null;
-export function openAppelsPicker() {
-  setPickerExterne?.(true);
+let setPickerExterne: ((v: boolean, ouvrirJournal?: boolean) => void) | null = null;
+export function openAppelsPicker(ouvrirJournal = false) {
+  setPickerExterne?.(true, ouvrirJournal);
 }
 
 export function AppelsPickerHost() {
   const [open, setOpen] = useState(false);
+  const [ouvrirJournal, setOuvrirJournal] = useState(false);
   useEffect(() => {
-    setPickerExterne = setOpen;
+    setPickerExterne = (value, journal) => {
+      if (value) setOuvrirJournal(Boolean(journal));
+      setOpen(value);
+    };
     return () => { setPickerExterne = null; };
   }, []);
   if (!open) return null;
-  return <AppelsPicker onClose={() => setOpen(false)} />;
+  return <AppelsPicker key={String(ouvrirJournal)} ouvrirJournal={ouvrirJournal} onClose={() => setOpen(false)} />;
 }
 
 function formatDebut(iso: string): string {
@@ -388,25 +392,38 @@ function formatDebut(iso: string): string {
   });
 }
 
+function formatDuree(secondes: number): string {
+  if (secondes >= 3600) {
+    const heures = Math.floor(secondes / 3600);
+    const minutes = Math.floor((secondes % 3600) / 60);
+    return `${heures} h ${minutes} min`;
+  }
+  const minutes = Math.floor(secondes / 60);
+  const reste = secondes % 60;
+  return minutes ? `${minutes} min ${reste} s` : `${reste} s`;
+}
+
 function toLocalInputValue(d = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function AppelsPicker({ onClose }: { onClose: () => void }) {
+function AppelsPicker({ onClose, ouvrirJournal }: { onClose: () => void; ouvrirJournal: boolean }) {
   const data = useData();
   const me = currentProfile()?.id || "";
-  const [onglet, setOnglet] = useState<"appeler" | "reunions" | "journal">("appeler");
+  const [onglet, setOnglet] = useState<"appeler" | "reunions" | "journal">(ouvrirJournal ? "journal" : "appeler");
   const [filtreJournal, setFiltreJournal] = useState<"tous" | "recus" | "emis" | "manques" | "refuses">("tous");
   const [sel, setSel] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [chargement, setChargement] = useState(true);
   const [chargementJournal, setChargementJournal] = useState(false);
+  const [journalCharge, setJournalCharge] = useState(false);
   const [erreurJournal, setErreurJournal] = useState("");
   const [journal, setJournal] = useState<AppelLog[]>([]);
-  const [appelsManques, setAppelsManques] = useState(0);
+  const [notificationsAppels, setNotificationsAppels] = useState(0);
   const [erreurLecture, setErreurLecture] = useState("");
   const [actualisationJournal, setActualisationJournal] = useState(0);
+  const [appelDetailOuvert, setAppelDetailOuvert] = useState<string | null>(null);
   const [titre, setTitre] = useState("");
   const [debut, setDebut] = useState(() => {
     const d = new Date(Date.now() + 60 * 60_000);
@@ -429,7 +446,7 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
   const reunions = useMemo(() => reunionsAVenir(), [data.reunions, me]);
   useEffect(() => {
     if (!me) {
-      setAppelsManques(0);
+      setNotificationsAppels(0);
       return;
     }
     let active = true;
@@ -437,17 +454,17 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
     const refresh = async () => {
       const currentRequestId = ++requestId;
       try {
-        const count = await compterAppelsManques(me);
-        if (active && currentRequestId === requestId) setAppelsManques(count);
+        const count = await compterNotificationsAppels(me);
+        if (active && currentRequestId === requestId) setNotificationsAppels(count);
       } catch (error) {
-        console.error("[missed call tab badge]", error);
+        console.error("[call notification tab badge]", error);
       }
     };
     const onUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ missedCallsRead?: boolean }>).detail;
-      if (detail?.missedCallsRead) {
+      const detail = (event as CustomEvent<{ callNotificationsRead?: boolean }>).detail;
+      if (detail?.callNotificationsRead) {
         requestId++;
-        setAppelsManques(0);
+        setNotificationsAppels(0);
       } else {
         void refresh();
       }
@@ -463,9 +480,15 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
     if (onglet !== "journal") return;
     let active = true;
     setChargementJournal(true);
+    setJournalCharge(false);
     setErreurJournal("");
     void chargerJournalAppels()
-      .then((rows) => { if (active) setJournal(rows); })
+      .then((rows) => {
+        if (active) {
+          setJournal(rows);
+          setJournalCharge(true);
+        }
+      })
       .catch((error) => {
         console.error("[appel history load]", error);
         if (active) setErreurJournal(error instanceof Error ? error.message : "Le journal d'appels est indisponible.");
@@ -473,6 +496,13 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
       .finally(() => { if (active) setChargementJournal(false); });
     return () => { active = false; };
   }, [onglet, me, actualisationJournal]);
+  useEffect(() => {
+    if (onglet !== "journal" || !journalCharge || !me) return;
+    void marquerNotificationsAppelsLues().catch((error) => {
+      console.error("[mark call notifications read]", error);
+      setErreurLecture(error instanceof Error ? error.message : "Les notifications d'appels n'ont pas pu être marquées comme lues.");
+    });
+  }, [onglet, journalCharge, me]);
   const journalAffiche = journal.filter((row) => {
     if (filtreJournal === "recus") return row.callee_profile_id === me;
     if (filtreJournal === "emis") return row.caller_profile_id === me;
@@ -481,16 +511,9 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
     return true;
   });
 
-  const choisirFiltreJournal = async (filtre: typeof filtreJournal) => {
+  const choisirFiltreJournal = (filtre: typeof filtreJournal) => {
     setFiltreJournal(filtre);
     setErreurLecture("");
-    if (filtre !== "manques" || !me) return;
-    try {
-      await marquerAppelsManquesLus();
-    } catch (error) {
-      console.error("[mark missed calls read]", error);
-      setErreurLecture(error instanceof Error ? error.message : "Les appels manqués n'ont pas pu être marqués comme lus.");
-    }
   };
 
   const lancer = async (kind: AppelKind) => {
@@ -548,13 +571,13 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             data-onglet="journal"
-            title={appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : "Journal d'appels"}
-            aria-label={appelsManques > 0 ? `Journal, ${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : undefined}
+            title={notificationsAppels > 0 ? `${notificationsAppels} notification${notificationsAppels > 1 ? "s" : ""} non lue${notificationsAppels > 1 ? "s" : ""}` : "Journal d'appels"}
+            aria-label={notificationsAppels > 0 ? `Journal, ${notificationsAppels} notification${notificationsAppels > 1 ? "s" : ""} non lue${notificationsAppels > 1 ? "s" : ""}` : undefined}
             className={onglet === "journal" ? "actif" : ""}
             onClick={() => setOnglet("journal")}
           >
             <Clock size={14} /> Journal
-            {appelsManques > 0 && <span className="appel-notification-badge" aria-hidden="true">{appelsManques > 99 ? "99+" : appelsManques}</span>}
+            {notificationsAppels > 0 && <span className="appel-notification-badge" aria-hidden="true">{notificationsAppels > 99 ? "99+" : notificationsAppels}</span>}
           </button>
         </div>
         {!appelsSupportes() && <div className="appel-alerte">Ce navigateur ne permet pas les appels (micro / https requis).</div>}
@@ -599,12 +622,9 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
                   data-filtre={filtre}
                   className={filtreJournal === filtre ? "actif" : ""}
                   aria-pressed={filtreJournal === filtre}
-                  aria-label={filtre === "manques" && appelsManques > 0 ? `Manqués, ${appelsManques} appel${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : undefined}
-                  title={filtre === "manques" && appelsManques > 0 ? `${appelsManques} appel${appelsManques > 1 ? "s" : ""} manqué${appelsManques > 1 ? "s" : ""} non lu${appelsManques > 1 ? "s" : ""}` : undefined}
-                  onClick={() => void choisirFiltreJournal(filtre)}
+                  onClick={() => choisirFiltreJournal(filtre)}
                 >
                   {label}
-                  {filtre === "manques" && appelsManques > 0 && <span className="appel-notification-badge" aria-hidden="true">{appelsManques > 99 ? "99+" : appelsManques}</span>}
                 </button>
               ))}
             </div>
@@ -635,19 +655,40 @@ function AppelsPicker({ onClose }: { onClose: () => void }) {
                     : row.status === "completed" ? "Terminé"
                       : row.status === "answered" ? "Répondu"
                         : "Sonnerie";
+                const detailId = `appel-detail-${row.id}`;
+                const detailOuvert = appelDetailOuvert === row.id;
                 return (
-                  <div key={row.id} className={`appel-journal-ligne${row.status === "missed" ? " manque" : ""}`}>
-                    <span className="appel-journal-icone">
-                      {row.status === "missed" ? <PhoneOff size={16} /> : row.kind === "video" ? <Video size={16} /> : <Phone size={16} />}
-                    </span>
-                    <span className="appel-journal-contact">
-                      <b>{nom || "Correspondant"}</b>
-                      <span>
-                        {entrant ? "Appel reçu" : "Appel émis"} · {row.kind === "video" ? "Vidéo" : "Vocal"} ·
-                        <span className={`appel-journal-statut${statutAlerte ? " alerte" : ""}`}>{statut}</span>
+                  <div key={row.id}>
+                    <button
+                      type="button"
+                      className={`appel-journal-ligne${row.status === "missed" ? " manque" : ""}`}
+                      aria-expanded={detailOuvert}
+                      aria-controls={detailId}
+                      onClick={() => setAppelDetailOuvert(detailOuvert ? null : row.id)}
+                    >
+                      <span className="appel-journal-icone">
+                        {row.status === "missed" ? <PhoneOff size={16} /> : row.kind === "video" ? <Video size={16} /> : <Phone size={16} />}
                       </span>
-                    </span>
-                    <time>{formatDebut(row.started_at)}</time>
+                      <span className="appel-journal-contact">
+                        <b>{nom || "Correspondant"}</b>
+                        <span>
+                          {entrant ? "Appel reçu" : "Appel émis"} · {row.kind === "video" ? "Vidéo" : "Vocal"} ·
+                          <span className={`appel-journal-statut${statutAlerte ? " alerte" : ""}`}>{statut}</span>
+                        </span>
+                      </span>
+                      <time>{formatDebut(row.started_at)}</time>
+                    </button>
+                    {detailOuvert && (
+                      <div id={detailId} className="appel-journal-detail">
+                        <span><b>Appelant :</b> {row.caller_name || "Correspondant"}</span>
+                        <span><b>Destinataire :</b> {row.callee_name || "Correspondant"}</span>
+                        <span><b>Début :</b> {formatDebut(row.started_at)}</span>
+                        <span><b>Fin :</b> {row.ended_at ? formatDebut(row.ended_at) : "Non renseignée"}</span>
+                        <span><b>Durée :</b> {formatDuree(row.duration_seconds)}</span>
+                        <span><b>Type :</b> {row.kind === "video" ? "Vidéo" : "Vocal"}</span>
+                        <span><b>Statut :</b> {statut}</span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
