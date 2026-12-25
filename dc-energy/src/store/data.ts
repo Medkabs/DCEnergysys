@@ -120,7 +120,6 @@ export function seedData(): any {
     ordresDG: [] as any[],
     notifications: [] as PersistentNotification[],
     notificationsProfileId: null as string | null,
-    notificationsIsAdmin: false,
     notificationsReady: false,
     notificationsError: null as string | null,
     clientsParametres: {} as Record<string, any>,
@@ -180,7 +179,6 @@ export function prepareNotificationsForProfile(profileId: string | null) {
   if (DATA.notificationsProfileId === profileId) return;
   notificationsLoadSequence++;
   DATA.notificationsProfileId = profileId;
-  DATA.notificationsIsAdmin = false;
   DATA.notifications = [];
   DATA.notificationsReady = false;
   DATA.notificationsError = null;
@@ -561,10 +559,8 @@ export async function loadAll(): Promise<boolean> {
   }
 
   const profileId = authData.user.id;
-  const isAdmin = role === "administrateur";
   if (notificationsRequest === notificationsLoadSequence) {
     DATA.notificationsProfileId = profileId;
-    DATA.notificationsIsAdmin = Boolean(isAdmin);
   }
   if (notificationsRequest !== notificationsLoadSequence) {
     // A profile/session change superseded this load; do not overwrite its inbox.
@@ -575,7 +571,7 @@ export async function loadAll(): Promise<boolean> {
     DATA.notificationsReady = false;
     DATA.notificationsError = message;
   } else {
-    const result = await loadPersistentNotifications(profileId, Boolean(isAdmin));
+    const result = await loadPersistentNotifications(profileId);
     if (notificationsRequest === notificationsLoadSequence && DATA.notificationsProfileId === profileId) {
       if (result.error) {
         console.error("[notifications initial load]", result.error.message);
@@ -919,7 +915,7 @@ function handleRealtimeListEvent(cfg: (typeof REALTIME_SYNC_TABLES)[number], pay
   if (row?.filiale && row.filiale !== FILIALE) return;
   if (cfg.table === "notifications") {
     if (row?.scope !== SCOPE_KEY) return;
-    if (!DATA.notificationsIsAdmin && row?.profile_id !== DATA.notificationsProfileId) return;
+    if (row?.profile_id !== DATA.notificationsProfileId) return;
   }
   if (
     row && !row.filiale && EMPLOYEE_SCOPED_REALTIME_TABLES.has(cfg.table) &&

@@ -172,7 +172,7 @@ function persistentNotificationAlerts(direction: string, status: string): AppAle
     .filter((notification) =>
       notification.scope === SCOPE_KEY
       && notification.status === status
-      && (DATA.notificationsIsAdmin || notification.profile_id === me)
+      && notification.profile_id === me
       && !(status === "active" && notification.type === "ordre_dg" &&
         (direction === "dg" || roleKey === "dg" || roleKey === "dga" || roleKey === "administrateur"))
     )

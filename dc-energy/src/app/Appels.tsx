@@ -417,7 +417,6 @@ function AppelsPicker({ onClose, ouvrirJournal }: { onClose: () => void; ouvrirJ
   const [q, setQ] = useState("");
   const [chargement, setChargement] = useState(true);
   const [chargementJournal, setChargementJournal] = useState(false);
-  const [journalCharge, setJournalCharge] = useState(false);
   const [erreurJournal, setErreurJournal] = useState("");
   const [journal, setJournal] = useState<AppelLog[]>([]);
   const [notificationsAppels, setNotificationsAppels] = useState(0);
@@ -461,12 +460,15 @@ function AppelsPicker({ onClose, ouvrirJournal }: { onClose: () => void; ouvrirJ
       }
     };
     const onUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ callNotificationsRead?: boolean }>).detail;
-      if (detail?.callNotificationsRead) {
+      const detail = (event as CustomEvent<{ callNotificationsCount?: number }>).detail;
+      if (typeof detail?.callNotificationsCount === "number") {
         requestId++;
-        setNotificationsAppels(0);
+        setNotificationsAppels(detail.callNotificationsCount);
       } else {
         void refresh();
+        if (onglet === "journal") {
+          setActualisationJournal((version) => version + 1);
+        }
       }
     };
     void refresh();
@@ -475,34 +477,34 @@ function AppelsPicker({ onClose, ouvrirJournal }: { onClose: () => void; ouvrirJ
       active = false;
       window.removeEventListener(APPEL_LOG_UPDATED_EVENT, onUpdated);
     };
-  }, [me]);
+  }, [me, onglet]);
   useEffect(() => {
     if (onglet !== "journal") return;
     let active = true;
     setChargementJournal(true);
-    setJournalCharge(false);
     setErreurJournal("");
-    void chargerJournalAppels()
-      .then((rows) => {
-        if (active) {
-          setJournal(rows);
-          setJournalCharge(true);
+    setErreurLecture("");
+    void (async () => {
+      try {
+        const rows = await chargerJournalAppels();
+        if (!active) return;
+        setJournal(rows);
+        setChargementJournal(false);
+        try {
+          await marquerNotificationsAppelsLues(me);
+        } catch (error) {
+          console.error("[mark call notifications read]", error);
+          setErreurLecture(error instanceof Error ? error.message : "Les notifications d'appels n'ont pas pu être marquées comme lues.");
         }
-      })
-      .catch((error) => {
+      } catch (error) {
         console.error("[appel history load]", error);
         if (active) setErreurJournal(error instanceof Error ? error.message : "Le journal d'appels est indisponible.");
-      })
-      .finally(() => { if (active) setChargementJournal(false); });
+      } finally {
+        if (active) setChargementJournal(false);
+      }
+    })();
     return () => { active = false; };
   }, [onglet, me, actualisationJournal]);
-  useEffect(() => {
-    if (onglet !== "journal" || !journalCharge || !me) return;
-    void marquerNotificationsAppelsLues().catch((error) => {
-      console.error("[mark call notifications read]", error);
-      setErreurLecture(error instanceof Error ? error.message : "Les notifications d'appels n'ont pas pu être marquées comme lues.");
-    });
-  }, [onglet, journalCharge, me]);
   const journalAffiche = journal.filter((row) => {
     if (filtreJournal === "recus") return row.callee_profile_id === me;
     if (filtreJournal === "emis") return row.caller_profile_id === me;
@@ -650,7 +652,12 @@ function AppelsPicker({ onClose, ouvrirJournal }: { onClose: () => void; ouvrirJ
                 const entrant = row.callee_profile_id === me;
                 const nom = entrant ? row.caller_name : row.callee_name;
                 const statutAlerte = row.status === "missed" || row.status === "declined";
-                const statut = row.status === "missed" ? "Manqué"
+                const dateDebut = Date.parse(row.started_at);
+                const historiqueIncomplet = row.status === "ringing"
+                  && !Number.isNaN(dateDebut)
+                  && Date.now() - dateDebut > 45_000;
+                const statut = historiqueIncomplet ? "Historique incomplet"
+                  : row.status === "missed" ? "Manqué"
                   : row.status === "declined" ? "Refusé"
                     : row.status === "completed" ? "Terminé"
                       : row.status === "answered" ? "Répondu"
@@ -683,8 +690,8 @@ function AppelsPicker({ onClose, ouvrirJournal }: { onClose: () => void; ouvrirJ
                         <span><b>Appelant :</b> {row.caller_name || "Correspondant"}</span>
                         <span><b>Destinataire :</b> {row.callee_name || "Correspondant"}</span>
                         <span><b>Début :</b> {formatDebut(row.started_at)}</span>
-                        <span><b>Fin :</b> {row.ended_at ? formatDebut(row.ended_at) : "Non renseignée"}</span>
-                        <span><b>Durée :</b> {formatDuree(row.duration_seconds)}</span>
+                        <span><b>Fin :</b> {row.ended_at ? formatDebut(row.ended_at) : historiqueIncomplet ? "Non enregistrée" : "En cours"}</span>
+                        <span><b>Durée :</b> {historiqueIncomplet ? "Non enregistrée" : row.status === "ringing" ? "En cours" : formatDuree(row.duration_seconds)}</span>
                         <span><b>Type :</b> {row.kind === "video" ? "Vidéo" : "Vocal"}</span>
                         <span><b>Statut :</b> {statut}</span>
                       </div>

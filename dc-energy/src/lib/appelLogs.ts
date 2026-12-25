@@ -11,7 +11,7 @@ export async function compterNotificationsAppels(profileId: string): Promise<num
       .from("appel_logs")
       .select("id", { count: "exact", head: true })
       .eq("callee_profile_id", profileId)
-      .eq("status", "missed")
+      .in("status", ["missed", "declined"])
       .is("callee_read_at", null),
     sb
       .from("appel_logs")
@@ -25,11 +25,17 @@ export async function compterNotificationsAppels(profileId: string): Promise<num
   return (appelsManques.count || 0) + (appelsRefuses.count || 0);
 }
 
-export async function marquerNotificationsAppelsLues(): Promise<void> {
+export async function marquerNotificationsAppelsLues(profileId: string): Promise<void> {
   const { error } = await sb.rpc("marquer_appels_manques_lus");
   if (error) throw new Error(error.message);
+  const remaining = await compterNotificationsAppels(profileId);
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(APPEL_LOG_UPDATED_EVENT, { detail: { callNotificationsRead: true } }));
+    window.dispatchEvent(new CustomEvent(APPEL_LOG_UPDATED_EVENT, {
+      detail: { callNotificationsCount: remaining },
+    }));
+  }
+  if (remaining > 0) {
+    throw new Error(`${remaining} notification${remaining > 1 ? "s restent" : " reste"} non lue${remaining > 1 ? "s" : ""} après la mise à jour.`);
   }
 }
 
@@ -77,6 +83,7 @@ export async function mettreAJourJournalAppel(input: {
   endedAt?: string | null;
   durationSeconds?: number;
   onlyIfStatus?: AppelLogStatus;
+  requireMatch?: boolean;
 }): Promise<void> {
   if (!input.calleeIds.length) return;
   let query = sb
@@ -90,8 +97,11 @@ export async function mettreAJourJournalAppel(input: {
     .eq("caller_profile_id", input.callerId)
     .in("callee_profile_id", input.calleeIds);
   if (input.onlyIfStatus) query = query.eq("status", input.onlyIfStatus);
-  const { error } = await query;
+  const { data, error } = await query.select("id");
   if (error) throw new Error(error.message);
+  if (input.requireMatch && !data?.length) {
+    throw new Error("Aucune ligne d'historique d'appel correspondante n'a été mise à jour.");
+  }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(APPEL_LOG_UPDATED_EVENT));
 }
 

@@ -7,17 +7,17 @@ export type OrdreDGNotification = PersistentNotification;
 
 export const ordreDGNotificationKey = (orderId: string) => `ordre-dg:${orderId}`;
 
-export async function loadPersistentNotifications(profileId: string, isAdmin: boolean) {
+export async function loadPersistentNotifications(profileId: string) {
   const rows: PersistentNotification[] = [];
   const pageSize = 500;
   for (let from = 0; ; from += pageSize) {
-    const query = sb
+    const result = await sb
       .from("notifications")
       .select("*")
-      .eq("scope", SCOPE_KEY);
-    const result = isAdmin
-      ? await query.order("created_at", { ascending: false }).range(from, from + pageSize - 1)
-      : await query.eq("profile_id", profileId).order("created_at", { ascending: false }).range(from, from + pageSize - 1);
+      .eq("scope", SCOPE_KEY)
+      .eq("profile_id", profileId)
+      .order("created_at", { ascending: false })
+      .range(from, from + pageSize - 1);
     if (result.error) return { data: null, error: result.error };
     rows.push(...(result.data || []));
     if ((result.data || []).length < pageSize) break;

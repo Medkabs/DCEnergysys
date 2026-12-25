@@ -921,10 +921,10 @@ export function Shell() {
       if (document.visibilityState === "visible") void refresh();
     };
     const onAppelLogUpdated = (event: Event) => {
-      const detail = (event as CustomEvent<{ callNotificationsRead?: boolean }>).detail;
-      if (detail?.callNotificationsRead) {
+      const detail = (event as CustomEvent<{ callNotificationsCount?: number }>).detail;
+      if (typeof detail?.callNotificationsCount === "number") {
         requestId++;
-        setNotificationsAppels(0);
+        setNotificationsAppels(detail.callNotificationsCount);
       } else {
         refreshWhenVisible();
       }
@@ -1408,7 +1408,9 @@ export function Shell() {
                 {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
               </button>
               <AlertsBell
-                direction={["dg", "dga"].includes(role.key) ? role.direction : currentDirection() || role.direction}
+                direction={role.key === "administrateur"
+                  ? "administrateur"
+                  : ["dg", "dga"].includes(role.key) ? role.direction : currentDirection() || role.direction}
                 hasAttente={hasAttente}
               />
               <button

@@ -369,15 +369,19 @@ function creerPeer(id: string, nom: string): PeerEntry {
       pairsConnectes.add(id);
       annulerExpirationInvitation(id);
       majPeer(id, nom, { etat: "connecte" });
-      journaliserSansBloquer(mettreAJourJournalAppel({
-        roomId: etat.roomId,
-        callerId: moi.id,
-        calleeIds: [id],
-        status: "answered",
-        onlyIfStatus: "ringing",
-      }));
+      if (etat.de?.id === moi.id) {
+        journaliserSansBloquer(mettreAJourJournalAppel({
+          roomId: etat.roomId,
+          callerId: moi.id,
+          calleeIds: [id],
+          status: "answered",
+          onlyIfStatus: "ringing",
+        }));
+      }
       if (etat.phase === "sortant") {
         set({ phase: "actif", debut: Date.now() });
+      } else if (etat.phase === "actif" && etat.debut === null) {
+        set({ debut: Date.now() });
       }
     } else if (pc.connectionState === "failed") {
       clearTimeout(entry.timeout);
@@ -568,7 +572,7 @@ export async function accepterAppel() {
   }
   if (timeoutSonnerie) clearTimeout(timeoutSonnerie);
   aDejaEuUnPair = false;
-  set({ phase: "actif", kind: cap.kind, local: cap.stream, debut: Date.now() });
+  set({ phase: "actif", kind: cap.kind, local: cap.stream, debut: null });
   if (etat.de?.id) {
     void envoyerInbox(etat.de.id, "accept", { roomId, id: moi.id, nom: moi.nom });
   }
@@ -614,7 +618,7 @@ export async function terminerAppel() {
       status: "completed",
       endedAt,
       durationSeconds,
-      onlyIfStatus: callerIsMe ? "answered" : undefined,
+      requireMatch: callerIsMe,
     }),
     mettreAJourJournalAppel({
       roomId,
